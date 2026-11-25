@@ -194,7 +194,7 @@ function LibraryEntryRow({
     onHoverChange({
       name: entry.name,
       subtitle,
-      x: rect.right + 22,
+      x: rect.right + 12,
       y: rect.top + rect.height / 2,
     });
   };

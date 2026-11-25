@@ -216,11 +216,11 @@ function PlayerLyricsView({
         onScroll={handleScroll}
       >
         {isLoading && lines.length === 0 ? (
-          <div className="mx-auto max-w-3xl pt-[62px] pb-6 text-lg text-[var(--player-text-secondary)]">Loading lyrics…</div>
+          <div className="mx-auto max-w-[680px] pt-[62px] pb-6 text-lg text-[var(--player-text-secondary)]">Loading lyrics…</div>
         ) : lines.length === 0 ? (
-          <div className="mx-auto max-w-3xl pt-[62px] pb-6 text-lg text-[var(--player-text-muted)]">No lyrics available for this song.</div>
+          <div className="mx-auto max-w-[680px] pt-[62px] pb-6 text-lg text-[var(--player-text-muted)]">No lyrics available for this song.</div>
         ) : (
-          <div className="mx-auto max-w-3xl space-y-5 pt-[62px] pb-[118px]">
+          <div className="mx-auto max-w-[680px] space-y-5 pt-[62px] pb-[118px]">
             {lines.map((line, index) => {
               const text = String(line?.text ?? '');
               if (!text.trim()) {

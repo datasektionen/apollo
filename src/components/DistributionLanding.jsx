@@ -11,7 +11,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import '../styles/player-theme.css';
-import { BrandWordmark } from './BrandLogo';
+import { BrandMark, BrandWordmark } from './BrandLogo';
 import { detectPlatform } from '../utils/platform';
 import { promptPwaInstall, subscribePwaInstall } from '../lib/pwa';
 import { getVersionState, subscribeVersionStatus } from '../lib/versionManager';
@@ -384,11 +384,10 @@ export default function DistributionLanding() {
       className="player-theme player-showcase-surface h-full w-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-y-auto"
       data-player-theme="dark-gold"
     >
-      {/* Header with only Apollo Brand Wordmark */}
-      <header className="relative z-20 border-b border-[var(--player-border-subtle)] bg-transparent pt-3.5 pb-4 flex items-center">
-        <div className="mx-auto w-full max-w-4xl px-4 sm:px-6 flex items-center">
-          <BrandWordmark className="h-9" />
-        </div>
+      {/* Full-bleed Header matching /player, /daw, and /admin */}
+      <header className="relative z-20 flex h-16 shrink-0 items-center border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] px-4">
+        <BrandMark className="h-7 w-7 sm:hidden" />
+        <BrandWordmark className="hidden h-8 sm:block" />
       </header>
 
       {/* Main Content */}

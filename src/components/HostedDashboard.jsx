@@ -327,7 +327,7 @@ function HostedDashboard({
       data-player-theme="dark-gold"
     >
       {/* Unified Top Bar matching /player and /admin */}
-      <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] px-4 sm:px-5">
+      <header className="relative z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] px-4">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="m-0 leading-none">
             <BrandWordmark className="hidden h-8 sm:block" />
@@ -551,7 +551,7 @@ function HostedDashboard({
             </div>
 
             {/* Studio Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:items-center shrink-0">
               <div className="relative" ref={createMenuRef}>
                 <button
                   type="button"
@@ -562,7 +562,7 @@ function HostedDashboard({
                     }
                     openNewProjectDialog();
                   }}
-                  className="player-play-cta inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="player-play-cta inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-45 disabled:cursor-not-allowed sm:w-auto"
                   disabled={createDisabled}
                   title={selectedShow ? `Create in ${selectedShow.name}` : 'Create'}
                 >
@@ -603,7 +603,7 @@ function HostedDashboard({
               </div>
 
               <label
-                className={`inline-flex items-center gap-2 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-sm font-semibold text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)] cursor-pointer ${
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-sm font-semibold text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)] cursor-pointer sm:w-auto ${
                   importDisabled ? 'pointer-events-none opacity-45' : ''
                 }`}
                 title={isImporting ? 'Importing project...' : 'Import Project (.zip)'}

@@ -124,14 +124,14 @@ function ToggleSwitch({
       className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition ${
         checked
           ? 'border-[var(--player-accent-border)] bg-[var(--player-accent)]'
-          : 'border-[var(--player-border-default)] bg-[var(--player-bg-active-segment)]'
+          : 'border-white/[0.14] bg-[#16161a]'
       } ${disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-[var(--player-accent-hover)]'}`}
     >
       <span
         className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-transform ${
           checked
             ? 'translate-x-5 bg-[var(--player-accent-foreground)]'
-            : 'translate-x-0.5 bg-[var(--player-text-muted)]'
+            : 'translate-x-0.5 bg-[#5c5c68]'
         }`}
       />
     </button>
@@ -1096,9 +1096,9 @@ export default function AdminPanel({
         ) : null}
 
         <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3 pt-2.5">
-          <div className="flex h-full flex-col gap-2.5 overflow-hidden md:flex-row">
-            <aside className="shrink-0 rounded-[10px] border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-1.5 md:w-48 md:p-2">
-              <nav className="grid grid-cols-5 gap-1 px-0.5 md:block md:space-y-1 md:px-0" aria-label="Admin Navigation">
+          <div className="flex h-full flex-col gap-3 overflow-hidden md:flex-row">
+            <aside className="shrink-0 rounded-[10px] border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-1 md:w-48 md:p-2">
+              <nav className="grid grid-cols-5 gap-1 md:block md:space-y-1" aria-label="Admin Navigation">
                 {navItems.map((item) => {
                   const active = tab === item.id;
                   return (
@@ -1132,7 +1132,7 @@ export default function AdminPanel({
               </nav>
             </aside>
 
-            <div className={`min-w-0 flex-1 overflow-auto p-0 md:rounded-[10px] md:border md:border-[var(--player-border-subtle)] md:bg-[var(--player-bg-surface)] md:p-4 ${accessDirty ? 'pb-24' : ''}`}>
+            <div className={`min-w-0 flex-1 overflow-auto p-0 md:px-1 ${accessDirty ? 'pb-24' : ''}`}>
               {loading ? (
                 <Empty>Loading...</Empty>
               ) : tab === 'artists' ? (
@@ -1199,8 +1199,8 @@ export default function AdminPanel({
                 />
               ) : tab === 'roles' ? (
                 selectedRole ? (
-                  <div className="grid min-h-full gap-3 lg:grid-cols-[12.5rem,minmax(0,1fr)]">
-                    <aside className="space-y-2 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-2">
+                  <div className="grid items-start gap-3.5 lg:grid-cols-[12.5rem,minmax(0,1fr)]">
+                    <aside className="self-start space-y-2 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-2.5">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -1279,7 +1279,7 @@ export default function AdminPanel({
                                     event.currentTarget.blur();
                                   }
                                 }}
-                                className="w-full rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] px-3.5 py-2 text-xl font-bold tracking-tight text-[var(--player-text-primary)] outline-none focus:border-[var(--player-accent-border)] disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:opacity-100"
+                                className="w-full rounded-lg border border-white/[0.18] bg-[var(--player-bg-canvas)] px-3.5 py-2 text-xl font-bold tracking-tight text-[var(--player-text-primary)] outline-none focus:border-[var(--player-accent-border)] disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:opacity-100"
                               />
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -1288,7 +1288,7 @@ export default function AdminPanel({
                                   type="button"
                                   disabled={saving}
                                   onClick={handleDeleteRole}
-                                  className="rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-3.5 py-2 text-sm font-semibold text-[var(--player-danger-text)] transition-colors hover:bg-[var(--player-danger-surface)] disabled:opacity-45"
+                                  className="rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-3.5 py-2 text-sm font-semibold text-[var(--player-danger)] transition-colors hover:bg-[var(--player-danger-surface)] disabled:opacity-45"
                                 >
                                   Delete
                                 </button>

@@ -3871,17 +3871,17 @@ function PlayerDashboard({
       className="player-theme h-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
       data-player-theme="dark-gold"
     >
-      <div className="relative z-[100] bg-[var(--player-bg-canvas)] px-4 h-16 shrink-0 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4">
+      <div className="relative z-[100] bg-[var(--player-bg-canvas)] border-b border-[var(--player-border-subtle)] px-4 h-16 shrink-0 grid grid-cols-[1fr_minmax(0,512px)_1fr] items-center gap-4">
         <button
           type="button"
           onClick={handleGoHome}
-          className="m-0 leading-none rounded-md hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+          className="m-0 justify-self-start leading-none rounded-md hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
           title="Home"
           aria-label="Home"
         >
           <BrandWordmark className="h-8" />
         </button>
-        <div className="flex min-w-0 justify-center">
+        <div className="flex w-full min-w-0 justify-center">
           <div className="w-full min-w-0 max-w-lg">
             <PlayerSearchBar
               value={searchDraft}
@@ -3895,7 +3895,7 @@ function PlayerDashboard({
             />
           </div>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center justify-self-end gap-2.5 shrink-0">
           {!isStandaloneApp() ? (
             <a
               href="/download"
@@ -4414,7 +4414,7 @@ function PlayerDashboard({
                                 handleSelectItem(PLAYER_COLLECTION_TYPES.TUTTI, collectionId, index);
                                 setProjectContextMenu({ mix, x: event.clientX, y: event.clientY });
                               }}
-                              className="player-track-row group relative grid grid-cols-[72px_minmax(0,1fr)_64px_34px] items-center rounded-lg pl-4 pr-0 py-1.5 min-h-[44px] text-sm cursor-default"
+                              className="player-track-row group relative grid grid-cols-[72px_minmax(0,1fr)_64px_34px] items-center rounded-lg pl-4 pr-0 py-2 min-h-[48px] text-sm cursor-default"
                             >
                               <div className="flex items-center justify-end pr-5 min-w-0">
                                 {isActive && isPlaying ? (
@@ -4552,25 +4552,25 @@ function PlayerDashboard({
             <button
               type="button"
               onClick={() => setLibraryMoveSubmenuOpen((previous) => !previous)}
-              className="player-menu-item flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm"
+              className="player-menu-item flex w-full items-center justify-between gap-3 px-2.5 py-2 text-left text-sm"
             >
               <span className="flex items-center gap-2.5">
                 <FolderInput size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                 <span>{label}</span>
               </span>
-              <ChevronRight size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+              <ChevronRight size={14} className="shrink-0 text-[var(--player-text-secondary)]" />
             </button>
             {libraryMoveSubmenuOpen ? (
               <div
-                className={`absolute top-0 z-[60] ${
-                  flipSubmenuLeft ? 'right-full pr-1.5' : 'left-full pl-1.5'
+                className={`absolute -top-1.5 z-[60] ${
+                  flipSubmenuLeft ? 'right-full pr-2' : 'left-full pl-2'
                 }`}
               >
-                <div className="player-menu max-h-64 min-w-[192px] overflow-auto rounded-xl py-1">
+                <div className="player-menu max-h-64 min-w-[196px] overflow-auto rounded-xl p-1.5">
                   <button
                     type="button"
                     onClick={async () => handleLibraryContextAction(createAction)}
-                    className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                    className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                   >
                     <CreateIcon size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                     <span className="truncate">{createLabel}</span>
@@ -4578,7 +4578,7 @@ function PlayerDashboard({
                   <button
                     type="button"
                     onClick={async () => handleLibraryContextAction(rootAction, null)}
-                    className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                    className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                   >
                     <Library size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                     <span className="truncate">Library root</span>
@@ -4589,13 +4589,13 @@ function PlayerDashboard({
                       key={item.id}
                       type="button"
                       onClick={async () => handleLibraryContextAction(targetAction, item.id)}
-                      className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                      className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                     >
                       <TargetIcon size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                       <span className="truncate">{item.name}</span>
                     </button>
                   )) : (
-                    <div className="px-3.5 py-1.5 text-xs text-[var(--player-text-muted)]">{emptyLabel}</div>
+                    <div className="px-2.5 py-1.5 text-xs text-[var(--player-text-muted)]">{emptyLabel}</div>
                   )}
                 </div>
               </div>
@@ -4609,11 +4609,11 @@ function PlayerDashboard({
           className="fixed z-50"
           style={libraryContextMenuStyle || undefined}
         >
-          <div className="player-menu min-w-[196px] rounded-xl py-1">
+          <div className="player-menu min-w-[204px] rounded-xl p-1.5">
             <button
               type="button"
               onClick={async () => handleLibraryContextAction('create_playlist')}
-              className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+              className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
             >
               <ListPlus size={15} className="shrink-0 text-[var(--player-text-muted)]" />
               <span>Create playlist</span>
@@ -4621,7 +4621,7 @@ function PlayerDashboard({
             <button
               type="button"
               onClick={async () => handleLibraryContextAction('create_folder')}
-              className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+              className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
             >
               <FolderPlus size={15} className="shrink-0 text-[var(--player-text-muted)]" />
               <span>Create folder</span>
@@ -4634,7 +4634,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('credits')}
-                  className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <Info size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                   <span>Show Credits</span>
@@ -4642,7 +4642,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('rename')}
-                  className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <Pencil size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                   <span>Rename</span>
@@ -4661,7 +4661,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('duplicate')}
-                  className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <Copy size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                   <span>Create duplicate</span>
@@ -4669,7 +4669,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('edit_mix')}
-                  className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <SlidersHorizontal size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                   <span>Edit mix</span>
@@ -4677,7 +4677,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('new_from_project')}
-                  className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <Plus size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                   <span>Create new mix from this project</span>
@@ -4686,7 +4686,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('delete')}
-                  className="player-menu-item player-menu-item-danger flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item player-menu-item-danger flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <Trash2 size={15} className="shrink-0" />
                   <span>Delete</span>
@@ -4711,7 +4711,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('rename')}
-                  className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <Pencil size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                   <span>Rename</span>
@@ -4720,7 +4720,7 @@ function PlayerDashboard({
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('delete')}
-                  className="player-menu-item player-menu-item-danger flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+                  className="player-menu-item player-menu-item-danger flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
                 >
                   <Trash2 size={15} className="shrink-0" />
                   <span>Delete</span>

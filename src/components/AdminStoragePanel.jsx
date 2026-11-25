@@ -678,7 +678,7 @@ function StorageBar({
   }, [hoveredId]);
 
   return (
-    <div className="rounded-2xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-5 py-3.5">
+    <div className="rounded-2xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] px-5 py-3.5">
       <div className="mb-2 flex items-end justify-between gap-3">
         <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--player-text-primary)]">
           <Icon size={16} className="text-[var(--player-accent-text)]" />
@@ -946,7 +946,7 @@ function renderStorageCell(column, item) {
   }
   if (column.key === 'format') {
     const format = formatFromItem(item);
-    return <span className="text-sm font-mono text-[var(--player-text-primary)]">{format || '—'}</span>;
+    return <span className="text-xs font-semibold tracking-wide text-[var(--player-text-secondary)]">{format || '—'}</span>;
   }
   if (column.key === 'projectCount') {
     return <span className="text-sm tabular-nums text-[var(--player-text-secondary)]">{item.projectCount}</span>;
@@ -1000,7 +1000,7 @@ function HeaderCell({
 
   return (
     <div
-      className={`relative flex h-full min-h-[2.75rem] ${isLast ? '' : 'border-r border-[var(--player-border-subtle)]'} ${
+      className={`relative flex h-full min-h-[2.75rem] ${
         dragging ? 'cursor-grabbing opacity-40' : ''
       } ${dropTargetKey === column.key && !dragging ? 'bg-[var(--player-accent-soft)]' : ''}`}
       draggable
@@ -1572,7 +1572,7 @@ export default function AdminStoragePanel({
         onDraftChange={setSearchDraft}
         onPendingChange={setSearchPending}
         suggestionLists={searchSuggestions}
-        placeholder="Search, or file: name"
+        placeholder="Search files (e.g. file: name, format: wav)"
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1583,7 +1583,7 @@ export default function AdminStoragePanel({
             onClick={requestQuarantineSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !quarantinableItems.length
-                ? 'cursor-not-allowed border-white/[0.09] bg-white/[0.02] text-white/45'
+                ? 'cursor-not-allowed border-white/[0.15] bg-white/[0.03] text-white/60 opacity-60'
                 : 'border-[var(--player-warning-border)] bg-[var(--player-warning-soft)] text-[var(--player-warning-text)] hover:bg-[var(--player-accent-soft)]'
             }`}
           >
@@ -1596,7 +1596,7 @@ export default function AdminStoragePanel({
             onClick={requestRestoreSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !restorableItems.length
-                ? 'cursor-not-allowed border-white/[0.09] bg-white/[0.02] text-white/45'
+                ? 'cursor-not-allowed border-white/[0.15] bg-white/[0.03] text-white/60 opacity-60'
                 : 'border-[var(--player-success-border)] bg-[var(--player-success-soft)] text-[var(--player-success-text)] hover:bg-[var(--player-success-surface)]'
             }`}
           >
@@ -1609,7 +1609,7 @@ export default function AdminStoragePanel({
             onClick={requestDeleteSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !selectedItems.length
-                ? 'cursor-not-allowed border-white/[0.09] bg-white/[0.02] text-white/45'
+                ? 'cursor-not-allowed border-white/[0.15] bg-white/[0.03] text-white/60 opacity-60'
                 : 'border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] text-[var(--player-danger-text)] hover:bg-[var(--player-danger-surface)]'
             }`}
           >
@@ -1629,9 +1629,10 @@ export default function AdminStoragePanel({
             disabled={busy}
             title="Quarantine unused"
             aria-label="Quarantine unused"
-            className="inline-flex items-center justify-center rounded-lg border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] p-1.5 text-[var(--player-accent-text)] hover:bg-[var(--player-bg-elevated)] disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--player-accent-text)] hover:bg-[var(--player-bg-elevated)] disabled:opacity-50 transition-colors"
           >
-            <ScanSearch size={14} className={busyAction === 'validate' ? 'animate-pulse' : ''} />
+            <ScanSearch size={13} className={busyAction === 'validate' ? 'animate-pulse' : ''} />
+            <span>Validate</span>
           </button>
           <button
             type="button"
@@ -1646,7 +1647,7 @@ export default function AdminStoragePanel({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)]">
+      <div className="overflow-x-auto rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]">
         <div className="w-full min-w-max">
           <div
             className="grid w-full min-w-max items-stretch border-b border-[var(--player-border-subtle)] text-xs font-semibold"
@@ -1654,7 +1655,7 @@ export default function AdminStoragePanel({
             onContextMenu={openColumnsMenu}
           >
             <label
-              className="inline-flex h-full min-h-[2.75rem] items-center justify-center border-r border-[var(--player-border-subtle)] px-3"
+              className="inline-flex h-full min-h-[2.75rem] items-center justify-center px-3"
               title="Right-click to choose columns"
             >
               <input
@@ -1707,7 +1708,7 @@ export default function AdminStoragePanel({
                 className={`grid w-full min-w-max items-stretch border-b border-[var(--player-border-subtle)] transition-colors ${rowTone}`}
                 style={{ gridTemplateColumns }}
               >
-                <label className="inline-flex items-center justify-center border-r border-[var(--player-border-subtle)] px-3 py-2">
+                <label className="inline-flex items-center justify-center px-3 py-2.5">
                   <input
                     type="checkbox"
                     checked={selected}
@@ -1715,17 +1716,15 @@ export default function AdminStoragePanel({
                     aria-label={`Select ${item.fileName}`}
                   />
                 </label>
-                {visibleColumns.map((column, columnIndex) => (
+                {visibleColumns.map((column) => (
                   <div
                     key={column.key}
-                    className={`flex min-w-0 items-center whitespace-nowrap px-3 py-2 ${
+                    className={`flex min-w-0 items-center whitespace-nowrap px-3 py-2.5 ${
                       column.key === 'sizeBytes'
                         ? 'justify-end text-right'
                         : (column.key === 'projectCount' || column.key === 'clipCount'
                           ? 'justify-center text-center'
                           : '')
-                    } ${
-                      columnIndex === visibleColumns.length - 1 ? '' : 'border-r border-[var(--player-border-subtle)]'
                     }`}
                   >
                     {renderStorageCell(column, item)}

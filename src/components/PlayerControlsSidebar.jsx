@@ -447,12 +447,14 @@ export function PlayerControlsSidebar({
                 Controls
               </span>
             )}
-            <HeaderToggleIcon
-              progress={progress}
-              hovering={headerHover}
-              instant={instantChrome}
-              animating={isAnimating}
-            />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--player-text-secondary)] transition-colors group-hover/toggle:text-[var(--player-text-primary)]">
+              <HeaderToggleIcon
+                progress={progress}
+                hovering={headerHover}
+                instant={instantChrome}
+                animating={isAnimating}
+              />
+            </span>
           </button>
         </div>
 
@@ -1052,7 +1054,7 @@ export function PlayerControlsSidebar({
 
           {!metronomeControlsEnabled && !practiceControlsEnabled && !fullyMinimized ? (
             <div
-              className="mx-4 mt-2 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3.5 py-4 text-center"
+              className="mx-4 my-auto rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3.5 py-5 text-center"
               style={{ opacity: sliderOpacity }}
             >
               <SlidersHorizontal size={16} className="mx-auto mb-2 text-[var(--player-text-secondary)] opacity-80" />

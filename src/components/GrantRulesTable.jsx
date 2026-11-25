@@ -22,7 +22,7 @@ function IconAction({ label, disabled, onClick, tone = 'default', children }) {
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
         tone === 'danger' ? 'hover:border-[var(--player-danger-border)] hover:text-[var(--player-danger)]' : ''
       }`}
     >
@@ -31,10 +31,10 @@ function IconAction({ label, disabled, onClick, tone = 'default', children }) {
   );
 }
 
-function ScopeValue({ cell }) {
+function ScopeValue({ cell, columnId = '' }) {
   if (cell.kind === 'na') {
     return (
-      <span className="inline-flex min-h-[22px] items-center pl-2.5 text-sm leading-none text-[var(--player-text-muted)]">
+      <span className="inline-flex min-h-[22px] items-center pl-1 text-sm leading-none text-[var(--player-text-muted)]">
         —
       </span>
     );
@@ -53,10 +53,15 @@ function ScopeValue({ cell }) {
       </span>
     );
   }
+  const isShowColumn = columnId === 'show';
   return (
     <span
       title={cell.text}
-      className="inline-flex max-w-full items-center rounded-full border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--player-accent-text)]"
+      className={`inline-flex max-w-full items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+        isShowColumn
+          ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
+          : 'border-[var(--player-border-strong)] bg-white/[0.08] text-[var(--player-text-primary)]'
+      }`}
     >
       <span className="truncate">{cell.text}</span>
     </span>
@@ -314,7 +319,7 @@ export function GrantRulesTable({
                 </td>
                 {cells.map((cell, index) => (
                   <td key={SCOPE_COLUMNS[index].id} className="overflow-hidden px-2 py-2 align-middle">
-                    <ScopeValue cell={cell} />
+                    <ScopeValue cell={cell} columnId={SCOPE_COLUMNS[index].id} />
                   </td>
                 ))}
                 <td className="px-2 py-2 align-middle text-right">
