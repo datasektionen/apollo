@@ -42,17 +42,21 @@
   --daw-marquee-border: rgba(217, 183, 109, 0.85);
   --daw-marquee-bg: rgba(198, 155, 57, 0.14);
 
-  /* Recording Red & Mute / Solo / Lyric Pills */
+  /* Recording Red & Mute / Solo / Lyric Pills (opaque track control tokens prevent seam bleed in joined Mute/Solo pairs) */
+  --daw-control-bg: #141416;
+  --daw-control-border: #353537;
+  --daw-control-hover-bg: #262628;
+  --daw-control-hover-border: #444446;
   --daw-record-bg: #dc2626;
   --daw-record-hover: #ef4444;
   --daw-record-soft: rgba(220, 38, 38, 0.16);
   --daw-record-border: rgba(239, 68, 68, 0.65);
   --daw-record-glow: 0 0 16px rgba(239, 68, 68, 0.42);
-  --daw-mute-active-bg: rgba(220, 38, 38, 0.36);
-  --daw-mute-active-border: rgba(248, 113, 113, 0.82);
+  --daw-mute-active-bg: #5c1a1c;
+  --daw-mute-active-border: #dc6162;
   --daw-mute-active-fg: #fee2e2;
-  --daw-solo-active-bg: rgba(198, 155, 57, 0.24);
-  --daw-solo-active-border: rgba(217, 183, 109, 0.68);
+  --daw-solo-active-bg: #3e341e;
+  --daw-solo-active-border: #a78c54;
   --daw-solo-active-fg: #f3d796;
   --daw-lyric-clip-bg: rgba(217, 183, 109, 0.16);
   --daw-lyric-clip-border: rgba(217, 183, 109, 0.56);

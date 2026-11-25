@@ -1448,8 +1448,8 @@ function TrackList({
                           }}
                           className={`relative w-7 h-7 flex items-center justify-center rounded-l-md rounded-r-none border transition-colors ${
                             row.muted
-                              ? 'z-20 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
-                              : `${row.soloed ? 'z-0 border-r-transparent' : 'z-10'} border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]`
+                              ? 'z-30 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
+                              : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
                           }`}
                           title={advancedMixGroupEnabled ? 'Left click mute group, right click toggle mix slider target' : (row.muted ? 'Unmute group' : 'Mute group')}
                         >
@@ -1469,8 +1469,8 @@ function TrackList({
                           }}
                           className={`relative -ml-px w-7 h-7 flex items-center justify-center rounded-r-md rounded-l-none border transition-colors ${
                             row.soloed
-                              ? `${row.muted ? 'z-0 border-l-transparent' : 'z-10'} border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]`
-                              : 'z-0 border-[var(--player-border-default)] border-l-transparent bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+                              ? 'z-20 border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]'
+                              : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
                           } ${canSoloTracks ? '' : 'opacity-60 cursor-not-allowed'}`}
                           title={
                             advancedMixGroupEnabled
@@ -1506,7 +1506,7 @@ function TrackList({
                             onPreloadGroupCollapse?.(row.nodeId);
                           }
                         }}
-                        className="w-7 h-7 flex items-center justify-center rounded-md border border-[var(--player-border-default)] transition-colors bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]"
+                        className="w-7 h-7 flex items-center justify-center rounded-md border border-[var(--daw-control-border)] transition-colors bg-[var(--daw-control-bg)] hover:border-[var(--daw-control-hover-border)] hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]"
                         title={groupCollapsed ? 'Expand group' : 'Collapse group'}
                         aria-busy={pendingGroupCollapseId === row.nodeId}
                       >
@@ -1841,8 +1841,8 @@ function TrackList({
 	                        }}
 	                        className={`relative w-7 h-7 flex items-center justify-center rounded-l-md rounded-r-none border transition-colors ${
 	                          track.muted
-	                            ? 'z-20 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
-	                            : `${track.soloed ? 'z-0 border-r-transparent' : 'z-10'} border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]`
+	                            ? 'z-30 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
+	                            : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
 	                        }`}
 	                        title={advancedMixEnabled ? 'Left click mute, right click toggle mix slider target' : (track.muted ? 'Unmute' : 'Mute')}
 	                      >
@@ -1862,8 +1862,8 @@ function TrackList({
 	                        }}
 	                        className={`relative -ml-px w-7 h-7 flex items-center justify-center rounded-r-md rounded-l-none border transition-colors ${
 	                          track.soloed
-	                            ? `${track.muted ? 'z-0 border-l-transparent' : 'z-10'} border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]`
-	                            : 'z-0 border-[var(--player-border-default)] border-l-transparent bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+	                            ? 'z-20 border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]'
+	                            : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
 	                        } ${canSoloTracks ? '' : 'opacity-60 cursor-not-allowed'}`}
 	                        title={
 	                          advancedMixEnabled
