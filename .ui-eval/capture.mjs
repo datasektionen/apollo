@@ -729,7 +729,9 @@ async function installApiMocks(page, fixtures) {
             oidcDisplayName: 'Johan Lindeberg',
             isAdmin: true,
           },
-          accessSummary: {},
+          accessSummary: {
+            canCreateShows: true,
+          },
         }),
       });
     }
@@ -754,22 +756,49 @@ async function installApiMocks(page, fixtures) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          shows: [{ id: fixtures.showId, name: fixtures.showName, orderIndex: 1, canSeeShow: true }],
+          shows: [
+            {
+              id: fixtures.showId,
+              name: fixtures.showName,
+              orderIndex: 1,
+              projectCount: fixtures.tuttiMixes.length,
+              canSeeShow: true,
+              canCreateProjects: true,
+              canManageShow: true,
+            },
+            {
+              id: 'show-spring-concert-2025',
+              name: 'Spring Concert 2025',
+              orderIndex: 2,
+              projectCount: 12,
+              canSeeShow: true,
+              canCreateProjects: true,
+              canManageShow: true,
+            },
+          ],
         }),
       });
     }
 
     if (p === '/api/projects') {
+      const trackCounts = [14, 4, 18, 22, 11, 7, 16, 19];
+      const hoursAgo = [2, 5, 14, 28, 72, 96, 144, 240];
+      const nowMs = Date.now();
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          projects: fixtures.tuttiMixes.map((m) => ({
+          projects: fixtures.tuttiMixes.map((m, idx) => ({
             id: m.projectId,
             name: m.name,
             musicalNumber: m.musicalNumber,
+            durationMs: m.durationMs,
+            trackCount: trackCounts[idx % trackCounts.length],
+            updatedAt: nowMs - hoursAgo[idx % hoursAgo.length] * 60 * 60 * 1000,
             showId: fixtures.showId,
             showName: fixtures.showName,
+            canOpenProject: true,
+            canManageProject: true,
           })),
         }),
       });
@@ -1063,8 +1092,16 @@ async function captureDesktop(browser, fixtures, errors) {
   const adminStoragePath = path.join(OUTPUT_DIR, 'admin-storage-desktop.png');
   await page.screenshot({ path: adminStoragePath, type: 'png', fullPage: false });
 
+  // /daw dashboard (project list) view
+  await page.goto(`${BASE_URL}/daw`, { waitUntil: 'networkidle' });
+  await page.locator("text=I've Got a Dream >> visible=true").first().waitFor();
+  await waitForStableRender(page);
+
+  const dawDashboardPath = path.join(OUTPUT_DIR, 'daw-dashboard-desktop.png');
+  await page.screenshot({ path: dawDashboardPath, type: 'png', fullPage: false });
+
   await context.close();
-  return [homePath, playlistPath, songPath, overlaysPath, submenuPath, downloadPath, adminRolesPath, adminStoragePath];
+  return [homePath, playlistPath, songPath, overlaysPath, submenuPath, downloadPath, adminRolesPath, adminStoragePath, dawDashboardPath];
 }
 
 async function captureMobile(browser, fixtures, errors) {
@@ -1162,8 +1199,16 @@ async function captureMobile(browser, fixtures, errors) {
   const adminMobilePath = path.join(OUTPUT_DIR, 'admin-mobile.png');
   await page.screenshot({ path: adminMobilePath, type: 'png', fullPage: false });
 
+  // /daw dashboard mobile view
+  await page.goto(`${BASE_URL}/daw`, { waitUntil: 'networkidle' });
+  await page.locator("text=I've Got a Dream >> visible=true").first().waitFor();
+  await waitForStableRender(page);
+
+  const dawDashboardMobilePath = path.join(OUTPUT_DIR, 'daw-dashboard-mobile.png');
+  await page.screenshot({ path: dawDashboardMobilePath, type: 'png', fullPage: false });
+
   await context.close();
-  return [homeMobilePath, playlistMobilePath, songMobilePath, controlsMobilePath, downloadMobilePath, adminMobilePath];
+  return [homeMobilePath, playlistMobilePath, songMobilePath, controlsMobilePath, downloadMobilePath, adminMobilePath, dawDashboardMobilePath];
 }
 
 async function main() {

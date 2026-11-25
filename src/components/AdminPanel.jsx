@@ -1259,22 +1259,29 @@ export default function AdminPanel({
                     <div className="min-w-0 space-y-4">
                       <Panel title={null} actions={null}>
                         <div className="space-y-4">
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <input
-                              ref={roleNameInputRef}
-                              type="text"
-                              value={canEditRoleName ? roleNameDraft : getRoleDisplayName(selectedRole)}
-                              disabled={!canEditRoleName || saving}
-                              onChange={(event) => setRoleNameDraft(event.target.value)}
-                              onBlur={handleRoleNameCommit}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  event.preventDefault();
-                                  event.currentTarget.blur();
-                                }
-                              }}
-                              className="min-w-0 flex-1 max-w-lg rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] px-3.5 py-2 text-xl font-bold tracking-tight text-[var(--player-text-primary)] outline-none focus:border-[var(--player-accent-border)] disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:opacity-100"
-                            />
+                          <div className="flex flex-wrap items-end justify-between gap-3">
+                            <div className="min-w-0 flex-1 max-w-lg">
+                              {canEditRoleName ? (
+                                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--player-text-muted)]">
+                                  Role name
+                                </div>
+                              ) : null}
+                              <input
+                                ref={roleNameInputRef}
+                                type="text"
+                                value={canEditRoleName ? roleNameDraft : getRoleDisplayName(selectedRole)}
+                                disabled={!canEditRoleName || saving}
+                                onChange={(event) => setRoleNameDraft(event.target.value)}
+                                onBlur={handleRoleNameCommit}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    event.currentTarget.blur();
+                                  }
+                                }}
+                                className="w-full rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] px-3.5 py-2 text-xl font-bold tracking-tight text-[var(--player-text-primary)] outline-none focus:border-[var(--player-accent-border)] disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:opacity-100"
+                              />
+                            </div>
                             <div className="flex flex-wrap items-center gap-2">
                               {!selectedRole.isSystem ? (
                                 <button
@@ -1717,7 +1724,7 @@ export default function AdminPanel({
                                   title="Add role"
                                   disabled={saving}
                                   onClick={() => setRolePickerUserId((current) => (current === user.id ? '' : user.id))}
-                                  className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] opacity-100 transition hover:border-[var(--player-accent-border)] hover:bg-[var(--player-accent-soft)] hover:text-[var(--player-accent-text)] md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 disabled:opacity-50"
+                                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] opacity-100 transition hover:border-[var(--player-accent-border)] hover:bg-[var(--player-accent-soft)] hover:text-[var(--player-accent-text)] md:h-7 md:w-7 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 disabled:opacity-50"
                                 >
                                   <Plus size={14} />
                                 </button>

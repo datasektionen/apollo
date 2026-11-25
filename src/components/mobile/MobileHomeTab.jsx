@@ -140,8 +140,8 @@ export function MobileHomeTab({
                 role="button"
                 tabIndex={0}
               >
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="flex min-w-[2.5rem] max-w-[5.25rem] shrink-0 items-center justify-start">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div className="flex w-9 shrink-0 items-center justify-end">
                     {activeAndPlaying ? (
                       <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
                         <span className="player-eq-bar" />

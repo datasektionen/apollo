@@ -1,6 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Plus, Download, FileAudio, CircleUserRound } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleUserRound,
+  Download,
+  FileAudio,
+  FolderPlus,
+  LogOut,
+  Music,
+  Pencil,
+  Plus,
+  Settings,
+  Shield,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+  User,
+  X,
+} from 'lucide-react';
+import '../styles/player-theme.css';
 import {
   formatMusicalNumberForDisplay,
   isValidMusicalNumber,
@@ -11,7 +31,7 @@ import {
 } from '../utils/naming';
 import { PlaybackDevicesSettingsPanel } from './SettingsPanels';
 import { usePlaybackDeviceSettings } from '../hooks/usePlaybackDeviceSettings';
-import { BrandWordmark } from './BrandLogo';
+import { BrandMark, BrandWordmark } from './BrandLogo';
 import CreditsEditorDialog from './CreditsEditorDialog';
 import { getProjectCredits, getShowMetadata, saveProjectCredits, saveShowMetadata } from '../lib/serverApi';
 import { formatDurationMs } from '../utils/playerTime';
@@ -21,6 +41,13 @@ import {
   getNoAccessMessage,
   SHOW_SETTINGS_MODES,
 } from '../utils/showSettings';
+
+function formatCollectionMinutes(projects = []) {
+  const totalMs = (projects || []).reduce((sum, project) => sum + Math.max(0, Number(project?.durationMs || 0)), 0);
+  if (totalMs <= 0) return '';
+  const totalMinutes = Math.max(1, Math.round(totalMs / 60000));
+  return `${totalMinutes} min`;
+}
 
 function HostedDashboard({
   session,
@@ -98,6 +125,13 @@ function HostedDashboard({
   const duplicateNewMusicalNumber = isValidMusicalNumber(newMusicalNumber) && visibleProjects.some((project) => (
     musicalNumberUniquenessKey(project.musicalNumber) === musicalNumberUniquenessKey(newMusicalNumber)
   ));
+  const totalMinutesLabel = formatCollectionMinutes(visibleProjects);
+  const totalTrackCount = visibleProjects.reduce((sum, project) => sum + Math.max(0, Number(project?.trackCount || 0)), 0);
+  const heroSubtitleParts = [
+    `${visibleProjects.length} ${visibleProjects.length === 1 ? 'number' : 'numbers'}`,
+    totalMinutesLabel || null,
+    totalTrackCount > 0 ? `${totalTrackCount} tracks` : null,
+  ].filter(Boolean);
 
   const openNewProjectDialog = () => {
     setNewMusicalNumber(
@@ -144,7 +178,7 @@ function HostedDashboard({
     const value = Number.isFinite(numeric)
       ? numeric
       : Date.parse(String(timestamp || ''));
-    if (!Number.isFinite(value)) return 'unknown';
+    if (!Number.isFinite(value)) return '—';
 
     const diffMs = Date.now() - value;
     if (diffMs < 0) return 'just now';
@@ -214,8 +248,8 @@ function HostedDashboard({
         description: payload?.show?.description || '',
         producerRefs: payload?.show?.producerRefs || payload?.show?.producers || [],
       });
-    } catch (error) {
-      window.alert(error.message || 'Failed to load show credits');
+    } catch (loadError) {
+      window.alert(loadError.message || 'Failed to load show credits');
     }
   };
 
@@ -231,8 +265,8 @@ function HostedDashboard({
         credits: payload?.credits || {},
         creditRoleOptions: payload?.creditRoleOptions || null,
       });
-    } catch (error) {
-      window.alert(error.message || 'Failed to load project credits');
+    } catch (loadError) {
+      window.alert(loadError.message || 'Failed to load project credits');
     }
   };
 
@@ -284,144 +318,24 @@ function HostedDashboard({
     setEditingProjectName('');
   };
 
+  const createDisabled = loading || (!canCreateProjectsInSelectedShow && !canCreateShows) || (!selectedShow && !canCreateShows);
+  const importDisabled = loading || !canCreateProjectsInSelectedShow || !selectedShow;
+
   return (
-    <div className="h-full flex flex-col bg-gray-900 text-white">
-      <div className="relative bg-gray-800 border-b border-gray-700 px-4 py-3 flex items-center justify-between gap-3">
-        <div>
+    <div
+      className="player-theme h-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
+      data-player-theme="dark-gold"
+    >
+      {/* Unified Top Bar matching /player and /admin */}
+      <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] px-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
           <h1 className="m-0 leading-none">
-            <BrandWordmark className="h-9" />
+            <BrandWordmark className="hidden h-8 sm:block" />
+            <BrandMark className="block h-7 w-7 sm:hidden" />
           </h1>
         </div>
-        <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2" ref={showSelectorRef}>
-          <button
-            type="button"
-            onClick={() => {
-              if (selectableShows.length > 1) {
-                setShowDropdownOpen((previous) => !previous);
-              }
-            }}
-            onContextMenu={(event) => {
-              if (!canRenameSelectedShow || !selectedShow) return;
-              event.preventDefault();
-              setContextMenu({
-                type: 'show',
-                x: event.clientX,
-                y: event.clientY,
-                show: selectedShow,
-              });
-            }}
-            className={`flex max-w-[42vw] items-center gap-2 rounded-lg px-3 py-1.5 text-center text-base font-semibold text-white transition-colors ${
-              selectableShows.length > 1 ? 'hover:bg-gray-700' : 'cursor-default'
-            }`}
-            title={selectableShows.length > 1 ? 'Switch show' : (selectedShow?.name || 'No show selected')}
-          >
-            <span className="truncate">{selectedShow?.name || 'No show selected'}</span>
-            {selectableShows.length > 1 ? <ChevronDown size={16} className="shrink-0 text-gray-400" /> : null}
-          </button>
-          {showDropdownOpen && selectableShows.length > 1 ? (
-            <div className="absolute left-1/2 top-full mt-2 max-h-80 min-w-64 -translate-x-1/2 overflow-y-auto rounded-lg border border-gray-700 bg-gray-800 py-1 shadow-xl">
-              {selectableShows.map((show) => {
-                const active = show.id === selectedShow?.id;
-                return (
-                  <button
-                    key={show.id}
-                    type="button"
-                    onClick={() => {
-                      handleSelectShow(show.id);
-                      setShowDropdownOpen(false);
-                    }}
-                    onContextMenu={(event) => {
-                      if (!show?.canManageShow || !onRenameShow) return;
-                      event.preventDefault();
-                      setContextMenu({
-                        type: 'show',
-                        x: event.clientX,
-                        y: event.clientY,
-                        show,
-                      });
-                    }}
-                    className={`flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-sm transition-colors ${
-                      active ? 'bg-blue-600/20 text-white' : 'text-gray-300 hover:bg-gray-700 hover:text-white'
-                    }`}
-                  >
-                    <span className="truncate">{show.name}</span>
-                    <span className="shrink-0 text-xs text-gray-500">{show.projectCount || 0}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative" ref={createMenuRef}>
-            <button
-              onClick={() => {
-                if (canCreateShows) {
-                  setCreateMenuOpen((previous) => !previous);
-                  return;
-                }
-                openNewProjectDialog();
-              }}
-              className="bg-blue-600 hover:bg-blue-700 text-white rounded-lg p-2 flex items-center justify-center transition-colors disabled:bg-gray-700"
-              disabled={loading || (!canCreateProjectsInSelectedShow && !canCreateShows) || (!selectedShow && !canCreateShows)}
-              title={selectedShow ? `Create in ${selectedShow.name}` : 'Create'}
-            >
-              <Plus size={18} />
-            </button>
-            {createMenuOpen ? (
-              <div className="absolute right-0 top-full z-30 mt-2 min-w-52 overflow-hidden rounded-md border border-gray-700 bg-gray-800 py-1 shadow-lg">
-                <button
-                  type="button"
-                  disabled={!canCreateProjectsInSelectedShow || !selectedShow || loading}
-                  onClick={() => {
-                    setCreateMenuOpen(false);
-                    openNewProjectDialog();
-                  }}
-                  className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-transparent"
-                >
-                  Create musical number
-                </button>
-                {canCreateShows ? (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => {
-                      setCreateMenuOpen(false);
-                      promptCreateShow();
-                    }}
-                    className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 disabled:cursor-not-allowed disabled:text-gray-500"
-                  >
-                    Create show
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
 
-          <label
-            className={`bg-green-600 hover:bg-green-700 text-white rounded-lg p-2 flex items-center justify-center transition-colors cursor-pointer ${(loading || !canCreateProjectsInSelectedShow || !selectedShow) ? 'opacity-60 pointer-events-none' : ''}`}
-            title={isImporting ? 'Importing project...' : 'Import Project'}
-          >
-            <Download size={18} />
-            <input
-              type="file"
-              accept=".zip"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                if (!selectedShow?.id) return;
-                setIsImporting(true);
-                try {
-                  await onImportProject(file, selectedShow.id);
-                } finally {
-                  setIsImporting(false);
-                  e.target.value = '';
-                }
-              }}
-            />
-          </label>
-
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           {!isStandaloneApp() ? (
             <a
               href="/download"
@@ -431,7 +345,7 @@ function HostedDashboard({
                   navigate('/download');
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-gray-700 hover:bg-gray-600 px-3 py-1.5 text-xs font-semibold text-gray-200 hover:text-white transition-colors"
+              className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
               title="Install App"
             >
               <Download size={13} />
@@ -439,20 +353,25 @@ function HostedDashboard({
             </a>
           ) : null}
 
-          <div className="flex items-center rounded-lg bg-gray-700 p-0.5">
+          <div className="flex items-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-0.5">
             {onSwitchToPlayerMode ? (
               <button
+                type="button"
                 onClick={onSwitchToPlayerMode}
-                className="rounded-md px-3 py-1.5 text-xs font-semibold text-gray-300 hover:bg-gray-600 hover:text-white transition-colors"
+                className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
                 title="Switch to Player mode"
-              >Player</button>
+              >
+                Player
+              </button>
             ) : (
-              <span className="rounded-md px-3 py-1.5 text-xs font-semibold text-gray-300">Player</span>
+              <span className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)]">
+                Player
+              </span>
             )}
             <button
               type="button"
               disabled
-              className="rounded-md px-3 py-1.5 text-xs font-semibold bg-blue-600 text-white cursor-default"
+              className="rounded-full bg-[var(--player-bg-active-segment)] px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-accent-text)] cursor-default"
               title="Current mode"
             >
               DAW
@@ -461,112 +380,339 @@ function HostedDashboard({
 
           <div className="relative" ref={profileMenuRef}>
             <button
+              type="button"
               onClick={() => setProfileMenuOpen((previous) => !previous)}
-              className="bg-gray-700 hover:bg-gray-600 text-white rounded-lg p-2 flex items-center justify-center transition-colors"
+              className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+                profileMenuOpen
+                  ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
+                  : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] hover:bg-[var(--player-hover)]'
+              }`}
               title="User menu"
+              aria-label="User menu"
             >
               <CircleUserRound size={18} />
             </button>
             {profileMenuOpen ? (
-              <div className="absolute right-0 top-full mt-2 min-w-32 rounded-md border border-gray-700 bg-gray-800 shadow-lg z-30 overflow-hidden">
+              <div className="player-menu absolute right-0 top-full z-[110] mt-2 min-w-[196px] overflow-hidden rounded-xl py-1">
                 {onOpenProfile ? (
                   <button
+                    type="button"
                     onClick={() => {
                       setProfileMenuOpen(false);
                       onOpenProfile();
                     }}
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-700"
+                    className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                   >
-                    My Profile
+                    <User size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                    <span>My Profile</span>
                   </button>
                 ) : null}
                 <button
+                  type="button"
                   onClick={() => {
                     setProfileMenuOpen(false);
                     setSettingsOpen(true);
                     refreshAudioDevices();
                   }}
-                  className="w-full px-3 py-2 text-left text-sm hover:bg-gray-700"
+                  className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                 >
-                  Settings
+                  <Settings size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                  <span>Settings</span>
                 </button>
                 {session?.user?.isAdmin ? (
                   <button
+                    type="button"
                     onClick={() => {
                       setProfileMenuOpen(false);
                       onOpenAdmin?.();
                     }}
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-700"
+                    className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                   >
-                    Admin
+                    <Shield size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                    <span>Admin</span>
                   </button>
                 ) : null}
+                <div className="my-1 border-t border-[var(--player-border-subtle)]" />
                 <button
+                  type="button"
                   onClick={() => {
                     setProfileMenuOpen(false);
-                    onLogout();
+                    onLogout?.();
                   }}
-                  className="w-full px-3 py-2 text-left text-sm hover:bg-gray-700"
+                  className="player-menu-item player-menu-item-danger flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                 >
-                  Log out
+                  <LogOut size={15} className="shrink-0" />
+                  <span>Log out</span>
                 </button>
               </div>
             ) : null}
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="flex-1 overflow-auto p-6">
-        <div className="mx-auto max-w-4xl space-y-5">
-          {showNewProjectDialog && (
-            <div className="mb-6 bg-gray-800 border border-gray-700 rounded-lg p-6">
-              <h2 className="text-lg font-semibold mb-1">Create New Project</h2>
-              <div className="mb-4 text-sm text-gray-400">
-                Show: {selectedShow?.name || 'No show selected'}
+      {/* Main Studio Projects Canvas */}
+      <main className="flex-1 overflow-auto px-4 py-6 sm:px-8 sm:py-8">
+        <div className="mx-auto max-w-5xl space-y-6">
+          {/* Editorial Show Hero & Primary Studio Actions */}
+          <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+                DAW Studio
               </div>
-              <input
-                type="text"
-                value={newProjectName}
-                onChange={(e) => setNewProjectName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    handleCreateProject();
-                  }
-                }}
-                placeholder="Enter project name..."
-                className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-2 mb-4 focus:outline-none focus:border-blue-500"
-                autoFocus
-              />
-              <input
-                type="text"
-                maxLength={9}
-                value={newMusicalNumber}
-                onChange={(e) => setNewMusicalNumber(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    handleCreateProject();
-                  }
-                }}
-                placeholder="Number (e.g. 1, 2.1, _Intro)"
-                className={`w-full bg-gray-900 border rounded px-4 py-2 mb-2 focus:outline-none ${
-                  isValidMusicalNumber(newMusicalNumber) && !duplicateNewMusicalNumber
-                    ? 'border-gray-700 focus:border-blue-500'
-                    : 'border-red-500 focus:border-red-400'
+              <div className="relative max-w-full" ref={showSelectorRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectableShows.length > 1) {
+                      setShowDropdownOpen((previous) => !previous);
+                    }
+                  }}
+                  onContextMenu={(event) => {
+                    if (!canRenameSelectedShow || !selectedShow) return;
+                    event.preventDefault();
+                    setContextMenu({
+                      type: 'show',
+                      x: event.clientX,
+                      y: event.clientY,
+                      show: selectedShow,
+                    });
+                  }}
+                  className={`group inline-flex max-w-full items-center gap-2.5 rounded-xl text-left transition-colors ${
+                    selectableShows.length > 1
+                      ? '-ml-2 px-2 py-0.5 hover:bg-[var(--player-hover)] cursor-pointer'
+                      : 'cursor-default'
+                  }`}
+                  title={selectableShows.length > 1 ? 'Switch show' : (selectedShow?.name || 'No show selected')}
+                >
+                  <span className="truncate text-2xl font-extrabold tracking-tight text-[var(--player-text-primary)] sm:text-4xl">
+                    {selectedShow?.name || 'No show selected'}
+                  </span>
+                  {selectableShows.length > 1 ? (
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] text-[var(--player-text-secondary)] transition-colors group-hover:border-[var(--player-accent-border)] group-hover:text-[var(--player-accent-text)]">
+                      <ChevronDown
+                        size={15}
+                        className={`transition-transform duration-150 ${showDropdownOpen ? 'rotate-180' : ''}`}
+                      />
+                    </span>
+                  ) : null}
+                </button>
+
+                {showDropdownOpen && selectableShows.length > 1 ? (
+                  <div className="player-menu absolute left-0 top-full z-40 mt-2 max-h-80 min-w-[260px] overflow-y-auto rounded-xl p-1.5">
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--player-text-muted)]">
+                      Switch Show
+                    </div>
+                    {selectableShows.map((show) => {
+                      const active = show.id === selectedShow?.id;
+                      return (
+                        <button
+                          key={show.id}
+                          type="button"
+                          onClick={() => {
+                            handleSelectShow(show.id);
+                            setShowDropdownOpen(false);
+                          }}
+                          onContextMenu={(event) => {
+                            if (!show?.canManageShow || !onRenameShow) return;
+                            event.preventDefault();
+                            setContextMenu({
+                              type: 'show',
+                              x: event.clientX,
+                              y: event.clientY,
+                              show,
+                            });
+                          }}
+                          className={`player-menu-item flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-sm ${
+                            active ? 'bg-[var(--player-accent-soft)] text-[var(--player-accent-text)] font-semibold' : ''
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <Check
+                              size={14}
+                              className={`shrink-0 ${active ? 'text-[var(--player-accent-text)] opacity-100' : 'opacity-0'}`}
+                            />
+                            <span className="truncate">{show.name}</span>
+                          </span>
+                          <span className="shrink-0 rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--player-text-secondary)]">
+                            {show.projectCount || 0}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
+              {selectedShow ? (
+                <p className="text-sm font-medium tabular-nums text-[var(--player-text-secondary)]">
+                  {heroSubtitleParts.join(' · ')}
+                </p>
+              ) : null}
+            </div>
+
+            {/* Studio Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="relative" ref={createMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canCreateShows) {
+                      setCreateMenuOpen((previous) => !previous);
+                      return;
+                    }
+                    openNewProjectDialog();
+                  }}
+                  className="player-play-cta inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-45 disabled:cursor-not-allowed"
+                  disabled={createDisabled}
+                  title={selectedShow ? `Create in ${selectedShow.name}` : 'Create'}
+                >
+                  <Plus size={16} strokeWidth={2.5} />
+                  <span>New Project</span>
+                  {canCreateShows ? <ChevronDown size={14} className="opacity-80" /> : null}
+                </button>
+                {createMenuOpen ? (
+                  <div className="player-menu absolute left-0 sm:left-auto sm:right-0 top-full z-40 mt-2 min-w-[220px] overflow-hidden rounded-xl p-1.5">
+                    <button
+                      type="button"
+                      disabled={!canCreateProjectsInSelectedShow || !selectedShow || loading}
+                      onClick={() => {
+                        setCreateMenuOpen(false);
+                        openNewProjectDialog();
+                      }}
+                      className="player-menu-item flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <Music size={15} className="shrink-0 text-[var(--player-accent-text)]" />
+                      <span>Create musical number</span>
+                    </button>
+                    {canCreateShows ? (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => {
+                          setCreateMenuOpen(false);
+                          promptCreateShow();
+                        }}
+                        className="player-menu-item flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <FolderPlus size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                        <span>Create show</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <label
+                className={`inline-flex items-center gap-2 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-sm font-semibold text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)] cursor-pointer ${
+                  importDisabled ? 'pointer-events-none opacity-45' : ''
                 }`}
-              />
+                title={isImporting ? 'Importing project...' : 'Import Project (.zip)'}
+              >
+                <Upload size={15} className="text-[var(--player-text-secondary)]" />
+                <span>{isImporting ? 'Importing...' : 'Import ZIP'}</span>
+                <input
+                  type="file"
+                  accept=".zip"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (!selectedShow?.id) return;
+                    setIsImporting(true);
+                    try {
+                      await onImportProject(file, selectedShow.id);
+                    } finally {
+                      setIsImporting(false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          </section>
+
+          {/* Inline Create New Project Card */}
+          {showNewProjectDialog && (
+            <section className="rounded-2xl border border-[var(--player-accent-border)] bg-[var(--player-bg-surface)] p-5 sm:p-6 shadow-[var(--player-shadow-elevated)]">
+              <div className="mb-4 flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold tracking-tight text-[var(--player-text-primary)]">
+                    Create New Project
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--player-text-secondary)]">
+                    Show: <span className="font-semibold text-[var(--player-accent-text)]">{selectedShow?.name || 'No show selected'}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewProjectDialog(false);
+                    setNewProjectName('');
+                    setNewMusicalNumber('0.0');
+                  }}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
+                  aria-label="Close create project dialog"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+                <input
+                  type="text"
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      handleCreateProject();
+                    }
+                  }}
+                  placeholder="Enter project name..."
+                  className="w-full rounded-xl border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--player-text-primary)] placeholder:text-[var(--player-text-muted)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                  autoFocus
+                />
+                <input
+                  type="text"
+                  maxLength={9}
+                  value={newMusicalNumber}
+                  onChange={(e) => setNewMusicalNumber(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      handleCreateProject();
+                    }
+                  }}
+                  placeholder="Number (e.g. 2.1)"
+                  className={`w-full rounded-xl border bg-[var(--player-bg-canvas)] px-3.5 py-2.5 text-sm tabular-nums text-[var(--player-text-primary)] placeholder:text-[var(--player-text-muted)] focus:outline-none ${
+                    isValidMusicalNumber(newMusicalNumber) && !duplicateNewMusicalNumber
+                      ? 'border-[var(--player-border-default)] focus:border-[var(--player-accent-border)]'
+                      : 'border-[var(--player-danger-border)] focus:border-[var(--player-danger)]'
+                  }`}
+                />
+              </div>
               {duplicateNewMusicalNumber ? (
-                <p className="text-xs text-red-400 mb-4">
+                <p className="mt-2.5 text-xs text-[var(--player-danger)]">
                   Musical number "{formatMusicalNumberForDisplay(newMusicalNumber)}" is already used in this show (underscores and letter case are ignored).
                 </p>
               ) : (
-                <p className="text-xs text-gray-400 mb-4">
+                <p className="mt-2.5 text-xs text-[var(--player-text-muted)]">
                   Unique per show, 1 to 9 characters (underscores sort first and are hidden when displayed).
                 </p>
               )}
-              <div className="flex gap-2">
+              <div className="mt-4 flex items-center justify-end gap-2.5">
                 <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewProjectDialog(false);
+                    setNewProjectName('');
+                    setNewMusicalNumber('0.0');
+                  }}
+                  className="rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-xs font-semibold text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
                   onClick={handleCreateProject}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white rounded px-4 py-2 transition-colors disabled:bg-gray-700"
+                  className="player-play-cta rounded-full px-5 py-2 text-xs font-bold disabled:opacity-45 disabled:cursor-not-allowed"
                   disabled={
                     !normalizeProjectName(newProjectName)
                     || !isValidMusicalNumber(newMusicalNumber)
@@ -577,157 +723,221 @@ function HostedDashboard({
                 >
                   Create
                 </button>
-                <button
-                  onClick={() => {
-                    setShowNewProjectDialog(false);
-                    setNewProjectName('');
-                    setNewMusicalNumber('0.0');
-                  }}
-                  className="flex-1 bg-gray-700 hover:bg-gray-600 text-white rounded px-4 py-2 transition-colors"
-                >
-                  Cancel
-                </button>
               </div>
-            </div>
+            </section>
           )}
 
           {error ? (
-            <div className="mb-4 rounded border border-red-600/40 bg-red-900/20 px-4 py-2 text-sm text-red-200">
+            <div className="rounded-xl border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-4 py-3 text-sm text-[var(--player-danger-text)]">
               {error}
             </div>
           ) : null}
 
+          {/* Projects Surface */}
           {!selectedShow ? (
-            <div className="text-center py-12 text-gray-500">
-              <FileAudio size={48} className="mx-auto mb-4 opacity-50" />
-              <p>{showNoAccessMessage ? noAccessMessage : 'Select or create a show to begin.'}</p>
+            <div className="rounded-2xl border border-dashed border-[var(--player-border-default)] bg-[var(--player-bg-surface)] px-6 py-14 text-center">
+              <FileAudio size={40} className="mx-auto mb-3 text-[var(--player-text-muted)] opacity-60" />
+              <p className="text-sm font-medium text-[var(--player-text-secondary)]">
+                {showNoAccessMessage ? noAccessMessage : 'Select or create a show to begin.'}
+              </p>
             </div>
           ) : visibleProjects.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <FileAudio size={48} className="mx-auto mb-4 opacity-50" />
-              <p>{showNoAccessMessage ? noAccessMessage : 'No projects yet.'}</p>
+            <div className="rounded-2xl border border-dashed border-[var(--player-border-default)] bg-[var(--player-bg-surface)] px-6 py-14 text-center">
+              <FileAudio size={40} className="mx-auto mb-3 text-[var(--player-text-muted)] opacity-60" />
+              <p className="text-sm font-medium text-[var(--player-text-secondary)]">
+                {showNoAccessMessage ? noAccessMessage : 'No projects yet.'}
+              </p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-gray-700">
-              <div className="min-w-[600px]">
-                <div className="grid grid-cols-[68px_minmax(150px,1fr)_96px_70px_106px] bg-gray-800 border-b border-gray-700 px-2 py-3 text-base font-semibold tracking-normal text-gray-200">
-                  <div>No.</div>
-                  <div>Original Title</div>
-                  <div>Length</div>
-                  <div>Tracks</div>
-                  <div>Last Modified</div>
-                </div>
-                <div className="divide-y divide-gray-700">
-                  {visibleProjects.map((project) => (
+            <section className="overflow-hidden rounded-2xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]">
+              {/* Desktop Table Header */}
+              <div className="hidden sm:grid grid-cols-[64px_minmax(0,1fr)_96px_84px_124px] items-center border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-5 py-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
+                <div className="pr-4 text-right">No.</div>
+                <div>Original Title</div>
+                <div className="text-right">Length</div>
+                <div className="text-center">Tracks</div>
+                <div className="text-right">Last Modified</div>
+              </div>
+
+              {/* Project Rows (Desktop Grid + Clean Mobile Stacked Cards) */}
+              <div className="divide-y divide-[var(--player-border-subtle)]">
+                {visibleProjects.map((project) => {
+                  const displayNumber = formatMusicalNumberForDisplay(project.musicalNumber) || '0.0';
+                  const durationText = formatDurationMs(project.durationMs);
+                  const trackCount = project.trackCount ?? 0;
+                  const modifiedText = formatRelativeTime(project.updatedAt);
+                  const canOpen = Boolean(project?.canOpenProject);
+                  const rowClick = () => {
+                    if (editingProjectId === project.id) return;
+                    if (!canOpen) return;
+                    onOpenProject(project);
+                  };
+                  const rowContextMenu = (e) => {
+                    if (!project?.canManageProject) return;
+                    e.preventDefault();
+                    setContextMenu({
+                      type: 'project',
+                      x: e.clientX,
+                      y: e.clientY,
+                      project,
+                    });
+                  };
+
+                  return (
                     <div
                       key={project.id}
-                      onClick={() => {
-                        if (editingProjectId === project.id) return;
-                        if (!project?.canOpenProject) return;
-                        onOpenProject(project);
-                      }}
-                      onContextMenu={(e) => {
-                        if (!project?.canManageProject) return;
-                        e.preventDefault();
-                        setContextMenu({
-                          type: 'project',
-                          x: e.clientX,
-                          y: e.clientY,
-                          project,
-                        });
-                      }}
-                      title={project?.canOpenProject ? undefined : 'You do not have access to open this'}
-                      className={`grid grid-cols-[68px_minmax(150px,1fr)_96px_70px_106px] items-center px-2 py-2.5 transition-colors ${
-                        project?.canOpenProject
-                          ? 'bg-gray-900 hover:bg-gray-800 cursor-pointer'
-                          : 'bg-gray-900/70 opacity-50 cursor-not-allowed'
+                      onClick={rowClick}
+                      onContextMenu={rowContextMenu}
+                      title={canOpen ? undefined : 'You do not have access to open this'}
+                      className={`group transition-colors ${
+                        canOpen
+                          ? 'hover:bg-[var(--player-hover)] cursor-pointer'
+                          : 'opacity-45 cursor-not-allowed'
                       }`}
                     >
-                      <div className="text-lg text-gray-300 font-mono truncate">
-                        {formatMusicalNumberForDisplay(project.musicalNumber) || '0.0'}
+                      {/* Desktop Row */}
+                      <div className="hidden sm:grid grid-cols-[64px_minmax(0,1fr)_96px_84px_124px] items-center px-5 py-3.5">
+                        <div className="pr-4 text-right text-xs font-medium tabular-nums text-[var(--player-text-muted)] group-hover:text-[var(--player-accent-text)] transition-colors">
+                          {displayNumber}
+                        </div>
+                        <div className="min-w-0 pr-4">
+                          {editingProjectId === project.id ? (
+                            <input
+                              type="text"
+                              value={editingProjectName}
+                              autoFocus
+                              onChange={(e) => setEditingProjectName(e.target.value)}
+                              onClick={(e) => e.stopPropagation()}
+                              onBlur={commitProjectRename}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  commitProjectRename();
+                                } else if (e.key === 'Escape') {
+                                  cancelProjectRename();
+                                }
+                              }}
+                              className="w-full border-b border-[var(--player-accent)] bg-transparent px-0 py-0 text-[15px] font-semibold leading-tight text-[var(--player-text-primary)] focus:outline-none"
+                            />
+                          ) : (
+                            <h3 className="truncate text-[15px] font-semibold text-[var(--player-text-primary)] group-hover:text-[var(--player-accent-text)] transition-colors">
+                              {project.name}
+                            </h3>
+                          )}
+                        </div>
+                        <div className="text-right text-sm tabular-nums text-[var(--player-text-secondary)]">
+                          {durationText}
+                        </div>
+                        <div className="text-center">
+                          <span className="inline-flex min-w-[2.25rem] items-center justify-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--player-text-secondary)]">
+                            {trackCount}
+                          </span>
+                        </div>
+                        <div className="text-right text-xs font-medium tabular-nums text-[var(--player-text-muted)]">
+                          {modifiedText}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        {editingProjectId === project.id ? (
-                          <input
-                            type="text"
-                            value={editingProjectName}
-                            autoFocus
-                            onChange={(e) => setEditingProjectName(e.target.value)}
-                            onClick={(e) => e.stopPropagation()}
-                            onBlur={commitProjectRename}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                commitProjectRename();
-                              } else if (e.key === 'Escape') {
-                                cancelProjectRename();
-                              }
-                            }}
-                            className="font-semibold text-xl bg-transparent border-b border-blue-500 px-0 py-0 leading-none focus:outline-none w-full"
-                          />
-                        ) : (
-                          <h3 className="flex min-w-0 items-baseline gap-2 text-xl font-semibold">
-                            <span className="truncate">{project.name}</span>
-                          </h3>
-                        )}
-                      </div>
-                      <div className="text-lg text-gray-400 tabular-nums">
-                        {formatDurationMs(project.durationMs)}
-                      </div>
-                      <div className="text-lg text-gray-300">
-                        {project.trackCount ?? 0}
-                      </div>
-                      <div className="text-lg text-gray-400">
-                        {formatRelativeTime(project.updatedAt)}
+
+                      {/* Mobile Compact Row */}
+                      <div className="flex sm:hidden items-center justify-between gap-3 px-4 py-3.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <span className="w-9 shrink-0 text-right text-xs font-medium tabular-nums text-[var(--player-text-muted)]">
+                            {displayNumber}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            {editingProjectId === project.id ? (
+                              <input
+                                type="text"
+                                value={editingProjectName}
+                                autoFocus
+                                onChange={(e) => setEditingProjectName(e.target.value)}
+                                onClick={(e) => e.stopPropagation()}
+                                onBlur={commitProjectRename}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    commitProjectRename();
+                                  } else if (e.key === 'Escape') {
+                                    cancelProjectRename();
+                                  }
+                                }}
+                                className="w-full border-b border-[var(--player-accent)] bg-transparent px-0 py-0 text-[15px] font-semibold leading-tight text-[var(--player-text-primary)] focus:outline-none"
+                              />
+                            ) : (
+                              <h3 className="truncate text-[15px] font-semibold text-[var(--player-text-primary)]">
+                                {project.name}
+                              </h3>
+                            )}
+                            <p className="mt-0.5 truncate text-xs tabular-nums text-[var(--player-text-secondary)]">
+                              {trackCount} {trackCount === 1 ? 'track' : 'tracks'} · {modifiedText}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-xs font-medium tabular-nums text-[var(--player-text-secondary)]">
+                            {durationText}
+                          </span>
+                          {canOpen ? (
+                            <ChevronRight size={15} className="text-[var(--player-text-muted)]" />
+                          ) : null}
+                        </div>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
-            </div>
+            </section>
           )}
         </div>
-      </div>
+      </main>
 
+      {/* Show Context Menu */}
       {contextMenu?.type === 'show' && (
         <div
-          className="fixed z-50 bg-gray-800 border border-gray-700 rounded-md shadow-lg py-1"
+          className="player-menu fixed z-50 min-w-[180px] rounded-xl py-1"
           style={{ left: contextMenu.x, top: contextMenu.y }}
         >
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-700"
+            type="button"
+            className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
             onClick={() => {
               const show = contextMenu.show;
               setContextMenu(null);
               promptRenameShow(show);
             }}
           >
-            Rename show
+            <Pencil size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+            <span>Rename show</span>
           </button>
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-700"
+            type="button"
+            className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
             onClick={() => openShowCreditsEditor(contextMenu.show)}
           >
-            Edit show credits
+            <SlidersHorizontal size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+            <span>Edit show credits</span>
           </button>
         </div>
       )}
 
+      {/* Project Context Menu */}
       {contextMenu?.type === 'project' && (
         <div
-          className="fixed z-50 bg-gray-800 border border-gray-700 rounded-md shadow-lg py-1"
+          className="player-menu fixed z-50 min-w-[196px] rounded-xl py-1"
           style={{ left: contextMenu.x, top: contextMenu.y }}
         >
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-700"
+            type="button"
+            className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
             onClick={() => {
               beginProjectRename(contextMenu.project);
               setContextMenu(null);
             }}
           >
-            Rename
+            <Pencil size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+            <span>Rename</span>
           </button>
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-700"
+            type="button"
+            className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
             onClick={async () => {
               const project = contextMenu.project;
               setContextMenu(null);
@@ -752,16 +962,21 @@ function HostedDashboard({
               await onUpdateMusicalNumber?.(project, normalized);
             }}
           >
-            Set Musical Number
+            <Music size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+            <span>Set Musical Number</span>
           </button>
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-700"
+            type="button"
+            className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
             onClick={() => openProjectCreditsEditor(contextMenu.project)}
           >
-            Edit credits
+            <SlidersHorizontal size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+            <span>Edit credits</span>
           </button>
+          <div className="my-1 border-t border-[var(--player-border-subtle)]" />
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-red-300 hover:bg-gray-700"
+            type="button"
+            className="player-menu-item player-menu-item-danger flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
             onClick={async () => {
               setContextMenu(null);
               const confirmed = window.confirm(`Delete project "${contextMenu.project.name}"?`);
@@ -769,7 +984,8 @@ function HostedDashboard({
               await onDeleteProject(contextMenu.project);
             }}
           >
-            Delete
+            <Trash2 size={14} className="shrink-0" />
+            <span>Delete</span>
           </button>
         </div>
       )}
@@ -799,18 +1015,26 @@ function HostedDashboard({
       />
 
       {settingsOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-800 shadow-xl">
-            <div className="flex items-center justify-between border-b border-gray-700 px-4 py-3">
-              <div className="text-sm font-semibold">Settings</div>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm px-4"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] shadow-[var(--player-shadow-popover)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--player-border-subtle)] px-5 py-3.5">
+              <div className="text-sm font-bold tracking-tight text-[var(--player-text-primary)]">Settings</div>
               <button
-                className="text-gray-400 hover:text-gray-200"
+                type="button"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
                 onClick={() => setSettingsOpen(false)}
+                aria-label="Close settings"
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
-            <div className="px-4 py-3">
+            <div className="px-5 py-4">
               <PlaybackDevicesSettingsPanel
                 audioSettings={audioSettings}
                 setAudioSettings={setAudioSettings}
@@ -821,9 +1045,10 @@ function HostedDashboard({
                 playbackPanLawDb={playbackPanLawDb}
               />
             </div>
-            <div className="border-t border-gray-700 px-4 py-3 flex justify-end">
+            <div className="flex justify-end border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-5 py-3">
               <button
-                className="bg-gray-700 hover:bg-gray-600 text-white rounded px-3 py-2 text-sm"
+                type="button"
+                className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors"
                 onClick={() => setSettingsOpen(false)}
               >
                 Close
@@ -832,7 +1057,6 @@ function HostedDashboard({
           </div>
         </div>
       ) : null}
-
     </div>
   );
 }

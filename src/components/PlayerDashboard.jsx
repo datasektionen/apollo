@@ -4164,7 +4164,7 @@ function PlayerDashboard({
                     </div>
                   ) : (
                     <div className="grid h-9 min-h-9 max-h-9 shrink-0 grid-cols-[72px_minmax(0,1fr)_64px_34px] items-center border-b border-[var(--player-border-subtle)] pl-6 pr-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
-                      <div className="translate-x-px">#</div>
+                      <div className="pr-5 text-right">#</div>
                       <div>Title</div>
                       <div className="flex items-center justify-end">
                         <span title="Length" aria-label="Length" className="inline-flex items-center">
@@ -4416,7 +4416,7 @@ function PlayerDashboard({
                               }}
                               className="player-track-row group relative grid grid-cols-[72px_minmax(0,1fr)_64px_34px] items-center rounded-lg pl-4 pr-0 py-1.5 min-h-[44px] text-sm cursor-default"
                             >
-                              <div className="flex items-center pl-0.5 pr-2 min-w-0">
+                              <div className="flex items-center justify-end pr-5 min-w-0">
                                 {isActive && isPlaying ? (
                                   <span className="group-hover:hidden flex items-end gap-[2px] h-3.5" aria-hidden="true">
                                     <span className="player-eq-bar" />
