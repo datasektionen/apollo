@@ -85,6 +85,12 @@
   --daw-role-other-fg: #e4e4e7;
 }
 
+/* Keep DAW transport Play button fixed in size on hover/press (no scale jump) */
+.daw-theme .daw-transport-play:hover:not(:disabled),
+.daw-theme .daw-transport-play:active:not(:disabled) {
+  transform: none;
+}
+
 /* Precision Role Icon Badges (overrides legacy solid utilities visually without breaking existing utility selectors) */
 .daw-theme .daw-role-badge {
   border-width: 1px;

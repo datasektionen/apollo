@@ -677,7 +677,6 @@ export function MobileNowPlayingModal({
           >
             <PlayerRangeSlider
               touch
-              bipolar
               min={0}
               max={200}
               step={5}

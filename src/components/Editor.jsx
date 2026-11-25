@@ -4526,7 +4526,7 @@ function Editor({
                 <button
                   onClick={handleSkipBackward}
                   disabled={hasNoTracks}
-                  className="p-1.5 md:p-2 rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                  className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
                   title="Skip to previous clip boundary"
                 >
                   <SkipBack size={17} />
@@ -4535,7 +4535,7 @@ function Editor({
                 <button
                   onClick={handleSkipForward}
                   disabled={hasNoTracks}
-                  className="p-1.5 md:p-2 rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                  className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
                   title="Skip to next clip boundary"
                 >
                   <SkipForward size={17} />
@@ -4544,7 +4544,7 @@ function Editor({
                 <button
                   onClick={handleStop}
                   disabled={hasNoTracks}
-                  className="p-1.5 md:p-2 rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                  className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
                   title="Stop"
                 >
                   <Square size={17} />
@@ -4553,7 +4553,7 @@ function Editor({
                 <button
                   onClick={handlePlay}
                   disabled={hasNoTracks}
-                  className="player-play-cta p-1.5 md:p-2 rounded-lg transition-colors"
+                  className="player-play-cta daw-transport-play flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-colors"
                   title={isPlaying ? 'Pause' : 'Play'}
                 >
                   {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
@@ -4588,7 +4588,7 @@ function Editor({
                     }}
                     disabled={recordButtonDisabled}
                     aria-label={recordBlockReason || (isRecording ? 'Stop recording' : 'Record')}
-                    className={`p-1.5 md:p-2 rounded-lg transition-colors ${
+                    className={`flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-colors ${
                       isRecording
                         ? 'bg-[var(--daw-record-bg)] hover:bg-[var(--daw-record-hover)] text-white shadow-[var(--daw-record-glow)] animate-pulse'
                         : 'bg-red-500/[0.22] hover:bg-[var(--daw-record-bg)] ring-1 ring-inset ring-red-500/50 text-[#ef4444] hover:text-white'

@@ -1431,7 +1431,7 @@ function TrackList({
                   <div data-track-interactive="true" className="flex w-full items-center gap-2">
                     <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                       <div
-                        className={`flex items-center gap-0 ${canManageGroups ? '' : 'opacity-50 cursor-not-allowed'}`}
+                        className={`flex items-center gap-1 ${canManageGroups ? '' : 'opacity-50 cursor-not-allowed'}`}
                         title={canManageGroups ? undefined : GROUP_NO_ACCESS_TITLE}
                       >
                         <button
@@ -1446,7 +1446,7 @@ function TrackList({
                             e.stopPropagation();
                             onToggleAdvancedGroupFocus(row.nodeId);
                           }}
-                          className={`w-7 h-7 flex items-center justify-center rounded-l-md rounded-r-none border transition-colors ${
+                          className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
                             row.muted
                               ? 'border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
                               : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
@@ -1467,7 +1467,7 @@ function TrackList({
                             e.stopPropagation();
                             onToggleAdvancedGroupFocus(row.nodeId);
                           }}
-                          className={`w-7 h-7 flex items-center justify-center rounded-r-md rounded-l-none border border-l-0 transition-colors ${
+                          className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
                             row.soloed
                               ? 'border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]'
                               : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
@@ -1824,7 +1824,7 @@ function TrackList({
                 <div data-track-interactive="true" className="flex w-full items-center gap-2">
                   <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <div
-                      className={`flex items-center gap-0 ${thisTrackEditable ? '' : 'opacity-50 cursor-not-allowed'}`}
+                      className={`flex items-center gap-1 ${thisTrackEditable ? '' : 'opacity-50 cursor-not-allowed'}`}
                       title={thisTrackEditable ? undefined : trackNoAccessTitle(track.id)}
                     >
 	                      <button
@@ -1839,7 +1839,7 @@ function TrackList({
 	                          e.stopPropagation();
 	                          onToggleAdvancedTrackFocus(track.id, ADVANCED_MIX_FOCUS_MODES.HIGHLIGHTED);
 	                        }}
-	                        className={`w-7 h-7 flex items-center justify-center rounded-l-md rounded-r-none border transition-colors ${
+	                        className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
 	                          track.muted
 	                            ? 'border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
 	                            : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
@@ -1860,7 +1860,7 @@ function TrackList({
 	                          e.stopPropagation();
 	                          onToggleAdvancedTrackFocus(track.id, ADVANCED_MIX_FOCUS_MODES.HIGHLIGHTED);
 	                        }}
-	                        className={`w-7 h-7 flex items-center justify-center rounded-r-md rounded-l-none border border-l-0 transition-colors ${
+	                        className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
 	                          track.soloed
 	                            ? 'border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]'
 	                            : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'

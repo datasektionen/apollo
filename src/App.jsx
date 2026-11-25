@@ -260,6 +260,7 @@ function App() {
   const [serverShows, setServerShows] = useState([]);
   const [serverError, setServerError] = useState('');
   const [serverLoading, setServerLoading] = useState(false);
+  const [serverDataLoaded, setServerDataLoaded] = useState(false);
   const [remoteEditorSession, setRemoteEditorSession] = useState(null);
   const [advancedMixSession, setAdvancedMixSession] = useState(null);
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
@@ -282,13 +283,17 @@ function App() {
       setServerError(error.message || 'Failed to refresh server data');
     } finally {
       setServerLoading(false);
+      setServerDataLoaded(true);
     }
   };
 
   useEffect(() => installNativeDragGuard(), []);
 
   useEffect(() => {
-    if (!serverSession) return;
+    if (!serverSession) {
+      setServerDataLoaded(false);
+      return;
+    }
     refreshServerData(serverSession);
   }, [serverSession]);
 
@@ -803,6 +808,7 @@ function App() {
                 onRenameProject={handleRenameServerProject}
                 onUpdateMusicalNumber={handleUpdateServerProjectMusicalNumber}
                 loading={serverLoading}
+                initialLoading={Boolean(serverSession) && !serverDataLoaded}
                 error={serverError}
                 onSwitchToPlayerMode={handleSwitchToPlayerMode}
                 onOpenAdmin={handleOpenAdmin}

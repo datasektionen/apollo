@@ -489,20 +489,28 @@ export function PracticeFocusSlider({
             />
           ) : null}
 
-          {/* Special CENTER 0% inset pill directly atop center track with zero gap */}
+          {/* Center detent tick matching other bipolar sliders (3px × 12px white pip when neutral, subtle 1.5px × 10px tick otherwise) */}
           {visual.state === 'CENTER' ? (
             <rect
-              x={geometry.cxM - (W_CENTER / 2) + STROKE_W2}
-              y={insetYTop}
-              width={W_CENTER - STROKE_W}
-              height={TRACK_H - STROKE_W}
-              rx={3}
-              ry={3}
+              x={geometry.cxM - ((3 / scale) / 2)}
+              y={CY - ((12 / scale) / 2)}
+              width={3 / scale}
+              height={12 / scale}
+              rx={(3 / scale) / 2}
+              ry={(3 / scale) / 2}
               fill="var(--player-focus-fill-rest)"
-              stroke="var(--player-focus-accent)"
-              strokeWidth={STROKE_W}
             />
-          ) : null}
+          ) : (
+            <rect
+              x={geometry.cxM - ((1.5 / scale) / 2)}
+              y={CY - ((10 / scale) / 2)}
+              width={1.5 / scale}
+              height={10 / scale}
+              rx={(1.5 / scale) / 2}
+              ry={(1.5 / scale) / 2}
+              fill="rgba(255, 255, 255, 0.45)"
+            />
+          )}
         </g>
 
         {/* HOVER / DRAG LAYER (strict bottom-to-top Z-order) */}

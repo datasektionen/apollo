@@ -41,6 +41,7 @@ export function MobilePlayerView({
   // Active queue
   activeQueueItem,
   // Library content
+  loading = false,
   shows,
   playlists,
   folders,
@@ -94,6 +95,7 @@ export function MobilePlayerView({
       <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {activeTab === 'home' && (
           <MobileHomeTab
+            loading={loading}
             shows={shows}
             tuttiMixes={homeMixes ?? tuttiMixes}
             playlists={playlists}
@@ -126,6 +128,7 @@ export function MobilePlayerView({
 
         {activeTab === 'library' && (
           <MobileLibraryTab
+            loading={loading}
             playlists={playlists}
             folders={folders}
             playlistItemsByPlaylistId={playlistItemsByPlaylistId}

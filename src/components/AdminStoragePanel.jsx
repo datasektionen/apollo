@@ -1553,11 +1553,7 @@ export default function AdminStoragePanel({
   const confirmBusy = busy && confirmAction;
 
   if (!storage) {
-    return (
-      <div className="rounded-xl border border-dashed border-[var(--player-border-default)] bg-[var(--player-bg-surface-subtle)] px-4 py-4 text-sm text-[var(--player-text-muted)]">
-        Loading storage...
-      </div>
-    );
+    return null;
   }
 
   return (

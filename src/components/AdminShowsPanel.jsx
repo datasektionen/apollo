@@ -214,12 +214,7 @@ export default function AdminShowsPanel({
   };
 
   if (loading) {
-    return (
-      <div className="mx-auto flex max-w-6xl items-center justify-center py-16 text-sm text-[var(--player-text-secondary)]">
-        <Loader2 size={18} className="mr-2 animate-spin text-[var(--player-accent-text)]" />
-        Loading show settings...
-      </div>
-    );
+    return null;
   }
 
   return (

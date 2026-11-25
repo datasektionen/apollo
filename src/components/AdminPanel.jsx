@@ -247,8 +247,16 @@ export default function AdminPanel({
   const navigate = inRouter ? useNavigate() : null;
   const { tab: tabParam, roleId: roleIdParam } = inRouter ? useParams() : {};
 
-  const [tab, setTab] = useState('roles');
-  const [loading, setLoading] = useState(false);
+  const VALID_TABS = useMemo(() => ['roles', 'users', 'shows', 'artists', 'storage'], []);
+
+  const [tab, setTab] = useState(() => {
+    if (roleIdParam) return 'roles';
+    if (tabParam && ['roles', 'users', 'shows', 'artists', 'storage'].includes(tabParam)) {
+      return tabParam;
+    }
+    return 'roles';
+  });
+  const [loading, setLoading] = useState(() => Boolean(session));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -256,9 +264,7 @@ export default function AdminPanel({
   const [users, setUsers] = useState([]);
   const [artists, setArtists] = useState({ users: [], groups: [], guests: [] });
   const [catalog, setCatalog] = useState({ shows: [], projects: [], groupNames: [], partNames: [] });
-  const [selectedRoleId, setSelectedRoleId] = useState('');
-
-  const VALID_TABS = useMemo(() => ['roles', 'users', 'shows', 'artists', 'storage'], []);
+  const [selectedRoleId, setSelectedRoleId] = useState(() => roleIdParam || '');
 
   useEffect(() => {
     if (!inRouter) return;
@@ -981,11 +987,13 @@ export default function AdminPanel({
     {
       id: 'artists',
       label: 'Artists',
-      count: (artists.users?.length || 0) + (artists.groups?.length || 0) + (artists.guests?.length || 0),
+      count: loading
+        ? null
+        : (artists.users?.length || 0) + (artists.groups?.length || 0) + (artists.guests?.length || 0),
     },
-    { id: 'users', label: 'Users', count: users.length },
-    { id: 'shows', label: 'Shows', count: catalog.shows?.length || 0 },
-    { id: 'roles', label: 'Roles', count: roles.length },
+    { id: 'users', label: 'Users', count: loading ? null : users.length },
+    { id: 'shows', label: 'Shows', count: loading ? null : (catalog.shows?.length || 0) },
+    { id: 'roles', label: 'Roles', count: loading ? null : roles.length },
     { id: 'storage', label: 'Storage', count: null },
   ];
 
@@ -1133,9 +1141,7 @@ export default function AdminPanel({
             </aside>
 
             <div className={`min-w-0 flex-1 overflow-auto p-0 md:px-1 ${accessDirty ? 'pb-24' : ''}`}>
-              {loading ? (
-                <Empty>Loading...</Empty>
-              ) : tab === 'artists' ? (
+              {loading ? null : tab === 'artists' ? (
                 <div className="mx-auto max-w-6xl space-y-5">
                   <div className="overflow-hidden rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)]">
                     <div className="grid grid-cols-[1fr,150px,80px] gap-4 border-b border-[var(--player-border-subtle)] px-4 py-3 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-text-muted)]">
@@ -1586,7 +1592,7 @@ export default function AdminPanel({
                       ) : null}
                     </div>
                   </div>
-                ) : (
+                ) : selectedRoleId ? null : (
                   <div className="mx-auto max-w-6xl space-y-5">
                     <div className="flex flex-col gap-3 md:flex-row md:items-center">
                       <SearchField

@@ -63,6 +63,7 @@ function HostedDashboard({
   onRenameProject,
   onUpdateMusicalNumber,
   loading = false,
+  initialLoading = false,
   error = '',
   onSwitchToPlayerMode = null,
   onOpenAdmin = null,
@@ -452,6 +453,7 @@ function HostedDashboard({
 
       {/* Main Studio Projects Canvas */}
       <main className="flex-1 overflow-auto px-4 py-6 sm:px-8 sm:py-8">
+        {initialLoading ? null : (
         <div className="mx-auto max-w-6xl space-y-6">
           {/* Editorial Show Hero & Primary Studio Actions */}
           <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -887,6 +889,7 @@ function HostedDashboard({
             </section>
           )}
         </div>
+        )}
       </main>
 
       {/* Show Context Menu */}

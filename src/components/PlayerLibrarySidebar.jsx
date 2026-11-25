@@ -270,6 +270,7 @@ function LibraryEntryRow({
 }
 
 export function PlayerLibrarySidebar({
+  loading = false,
   folders,
   playlists,
   myMixes,
@@ -1016,7 +1017,7 @@ export function PlayerLibrarySidebar({
               />
             );
           })}
-          {!displayedItems.length ? (
+          {!displayedItems.length && !loading ? (
             <div
               className="text-xs text-[var(--player-text-muted)]"
               style={{

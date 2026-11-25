@@ -15,6 +15,7 @@ function formatShowDurationLabel(mixes = []) {
 }
 
 export function MobileHomeTab({
+  loading = false,
   shows = [],
   tuttiMixes = [],
   playlists = [],
@@ -176,7 +177,7 @@ export function MobileHomeTab({
               </div>
             );
           })
-        ) : (
+        ) : loading ? null : (
           <div className="py-12 px-4 text-center text-sm text-[var(--player-text-muted)]">
             No tracks available in the current show.
           </div>

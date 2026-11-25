@@ -616,7 +616,8 @@ function PlayerDashboard({
   const isSearchRoute = inRouter && pathname.startsWith('/player/search');
   const isExactPlayerRoot = inRouter && (pathname === '/player' || pathname === '/player/');
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => Boolean(session));
+  const [hasLoadedPlayerData, setHasLoadedPlayerData] = useState(() => !session);
   const [error, setError] = useState('');
   const [folders, setFolders] = useState([]);
   const [myMixes, setMyMixes] = useState([]);
@@ -850,7 +851,11 @@ function PlayerDashboard({
   ]);
 
   const refreshPlayerData = useCallback(async () => {
-    if (!session) return;
+    if (!session) {
+      setLoading(false);
+      setHasLoadedPlayerData(true);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -870,6 +875,7 @@ function PlayerDashboard({
       setError(loadError.message || 'Failed to load player library');
     } finally {
       setLoading(false);
+      setHasLoadedPlayerData(true);
     }
   }, [session]);
 
@@ -3778,6 +3784,7 @@ function PlayerDashboard({
           // Active queue
           activeQueueItem={activeQueueItem}
           // Library content
+          loading={Boolean(session) && !hasLoadedPlayerData}
           shows={defaultTuttiShow ? [defaultTuttiShow] : []}
           playlists={playlists}
           folders={folders}
@@ -3866,12 +3873,14 @@ function PlayerDashboard({
     : 0;
   const masterVolumePct = Math.max(0, Math.min(100, Number(volume) || 0));
 
+  const isInitialPlayerLoading = Boolean(session) && !hasLoadedPlayerData;
+
   return (
     <div
       className="player-theme h-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
       data-player-theme="dark-gold"
     >
-      <div className="relative z-[100] bg-[var(--player-bg-canvas)] border-b border-[var(--player-border-subtle)] px-4 h-16 shrink-0 grid grid-cols-[1fr_minmax(0,512px)_1fr] items-center gap-4">
+      <div className="relative z-[100] bg-[var(--player-bg-canvas)] px-4 h-[63px] shrink-0 grid grid-cols-[1fr_minmax(0,512px)_1fr] items-center gap-4">
         <button
           type="button"
           onClick={handleGoHome}
@@ -3995,9 +4004,9 @@ function PlayerDashboard({
         </div>
       </div>
 
-      <div className="flex-1 overflow-hidden px-3 pb-2 pt-0.5">
+      <div className="flex-1 overflow-hidden px-3 pb-2 pt-0">
         <div className="h-full flex flex-col gap-2.5">
-          {showNoAccessBanner ? (
+          {!isInitialPlayerLoading && showNoAccessBanner ? (
             <div className="rounded-xl border border-[var(--player-warning-border)] bg-[var(--player-warning-soft)] px-4 py-3 text-sm text-[var(--player-warning-text)]">
               {noAccessMessage}
             </div>
@@ -4005,6 +4014,7 @@ function PlayerDashboard({
 
           <div className="flex-1 min-h-0 flex gap-2.5">
             <PlayerLibrarySidebar
+              loading={isInitialPlayerLoading}
               folders={folders}
               playlists={playlists}
               myMixes={myMixes}
@@ -4086,6 +4096,8 @@ function PlayerDashboard({
                   onSelect={handleSearchSelect}
                   onPlay={handleSearchPlay}
                 />
+              ) : isInitialPlayerLoading ? (
+                <div className="flex-1" />
               ) : (
                 <>
                   <header className="player-hero-surface shrink-0 border-b border-[var(--player-border-subtle)] px-6 pt-6 pb-5">
@@ -5179,9 +5191,6 @@ function PlayerDashboard({
         </div>
         {error ? (
           <div className="mt-1 text-xs text-[var(--player-danger)] text-center">{error}</div>
-        ) : null}
-        {loading ? (
-          <div className="mt-1 text-xs text-[var(--player-text-muted)] text-center">Loading player data...</div>
         ) : null}
       </div>
     </div>

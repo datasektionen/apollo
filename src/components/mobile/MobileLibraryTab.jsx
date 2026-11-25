@@ -23,6 +23,7 @@ function formatPlaylistDurationLabel(items = []) {
 }
 
 export function MobileLibraryTab({
+  loading = false,
   playlists = [],
   folders = [],
   playlistItemsByPlaylistId = {},
@@ -298,7 +299,7 @@ export function MobileLibraryTab({
           </div>
         ))}
 
-        {filteredPlaylists.length === 0 && filteredFolders.length === 0 && (
+        {!loading && filteredPlaylists.length === 0 && filteredFolders.length === 0 && (
           <div className="py-12 px-4 text-center text-sm text-[var(--player-text-muted)]">
             No library items found.
           </div>
