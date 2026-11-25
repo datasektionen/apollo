@@ -1431,7 +1431,7 @@ function TrackList({
                   <div data-track-interactive="true" className="flex w-full items-center gap-2">
                     <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                       <div
-                        className={`flex items-center gap-1 ${canManageGroups ? '' : 'opacity-50 cursor-not-allowed'}`}
+                        className={`flex items-center gap-0 ${canManageGroups ? '' : 'opacity-50 cursor-not-allowed'}`}
                         title={canManageGroups ? undefined : GROUP_NO_ACCESS_TITLE}
                       >
                         <button
@@ -1446,10 +1446,10 @@ function TrackList({
                             e.stopPropagation();
                             onToggleAdvancedGroupFocus(row.nodeId);
                           }}
-                          className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
+                          className={`relative w-7 h-7 flex items-center justify-center rounded-l-md rounded-r-none border transition-colors ${
                             row.muted
-                              ? 'border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
-                              : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+                              ? 'z-20 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
+                              : `${row.soloed ? 'z-0 border-r-transparent' : 'z-10'} border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]`
                           }`}
                           title={advancedMixGroupEnabled ? 'Left click mute group, right click toggle mix slider target' : (row.muted ? 'Unmute group' : 'Mute group')}
                         >
@@ -1467,10 +1467,10 @@ function TrackList({
                             e.stopPropagation();
                             onToggleAdvancedGroupFocus(row.nodeId);
                           }}
-                          className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
+                          className={`relative -ml-px w-7 h-7 flex items-center justify-center rounded-r-md rounded-l-none border transition-colors ${
                             row.soloed
-                              ? 'border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]'
-                              : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+                              ? `${row.muted ? 'z-0 border-l-transparent' : 'z-10'} border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]`
+                              : 'z-0 border-[var(--player-border-default)] border-l-transparent bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
                           } ${canSoloTracks ? '' : 'opacity-60 cursor-not-allowed'}`}
                           title={
                             advancedMixGroupEnabled
@@ -1824,7 +1824,7 @@ function TrackList({
                 <div data-track-interactive="true" className="flex w-full items-center gap-2">
                   <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <div
-                      className={`flex items-center gap-1 ${thisTrackEditable ? '' : 'opacity-50 cursor-not-allowed'}`}
+                      className={`flex items-center gap-0 ${thisTrackEditable ? '' : 'opacity-50 cursor-not-allowed'}`}
                       title={thisTrackEditable ? undefined : trackNoAccessTitle(track.id)}
                     >
 	                      <button
@@ -1839,10 +1839,10 @@ function TrackList({
 	                          e.stopPropagation();
 	                          onToggleAdvancedTrackFocus(track.id, ADVANCED_MIX_FOCUS_MODES.HIGHLIGHTED);
 	                        }}
-	                        className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
+	                        className={`relative w-7 h-7 flex items-center justify-center rounded-l-md rounded-r-none border transition-colors ${
 	                          track.muted
-	                            ? 'border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
-	                            : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+	                            ? 'z-20 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
+	                            : `${track.soloed ? 'z-0 border-r-transparent' : 'z-10'} border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]`
 	                        }`}
 	                        title={advancedMixEnabled ? 'Left click mute, right click toggle mix slider target' : (track.muted ? 'Unmute' : 'Mute')}
 	                      >
@@ -1860,10 +1860,10 @@ function TrackList({
 	                          e.stopPropagation();
 	                          onToggleAdvancedTrackFocus(track.id, ADVANCED_MIX_FOCUS_MODES.HIGHLIGHTED);
 	                        }}
-	                        className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
+	                        className={`relative -ml-px w-7 h-7 flex items-center justify-center rounded-r-md rounded-l-none border transition-colors ${
 	                          track.soloed
-	                            ? 'border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]'
-	                            : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+	                            ? `${track.muted ? 'z-0 border-l-transparent' : 'z-10'} border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]`
+	                            : 'z-0 border-[var(--player-border-default)] border-l-transparent bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
 	                        } ${canSoloTracks ? '' : 'opacity-60 cursor-not-allowed'}`}
 	                        title={
 	                          advancedMixEnabled

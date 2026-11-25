@@ -367,7 +367,7 @@ export function PracticeFocusSlider({
     };
   }
 
-  const isSpecialState = visual.state === 'MIN' || visual.state === 'CENTER' || visual.state === 'MAX';
+  const isEdgeState = visual.state === 'MIN' || visual.state === 'MAX';
 
   return (
     <div
@@ -570,9 +570,9 @@ export function PracticeFocusSlider({
             cy={CY}
             r={HANDLE_R}
             fill="var(--player-focus-fill-rest)"
-            stroke={isSpecialState ? 'var(--player-focus-accent)' : 'none'}
-            strokeWidth={isSpecialState ? STROKE_W : 0}
-            filter={isSpecialState ? undefined : `url(#${shadowFilterId})`}
+            stroke={isEdgeState ? 'var(--player-focus-accent)' : 'none'}
+            strokeWidth={isEdgeState ? STROKE_W : 0}
+            filter={isEdgeState ? undefined : `url(#${shadowFilterId})`}
           />
         </g>
       </svg>

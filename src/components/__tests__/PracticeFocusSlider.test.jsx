@@ -74,11 +74,11 @@ describe('PracticeFocusSlider', () => {
     const posIdx = ADVANCED_MIX_PRACTICE_FOCUS_STEPS.indexOf(10);
 
     const cases = [
-      { idx: ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX, state: 'MIN', text: 'Omitted', sockets: 1, hasGoldTrack: false, special: true },
-      { idx: negIdx, state: 'NEG', text: '-6 dB', sockets: 2, hasGoldTrack: true, special: false },
-      { idx: ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX, state: 'CENTER', text: '0 dB', sockets: 2, hasGoldTrack: false, special: true },
-      { idx: posIdx, state: 'POS', text: '+10 dB', sockets: 2, hasGoldTrack: true, special: false },
-      { idx: ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX, state: 'MAX', text: 'Solo', sockets: 1, hasGoldTrack: false, special: true },
+      { idx: ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX, state: 'MIN', text: 'Omitted', sockets: 1, hasGoldTrack: false, edgeOutline: true },
+      { idx: negIdx, state: 'NEG', text: '-6 dB', sockets: 2, hasGoldTrack: true, edgeOutline: false },
+      { idx: ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX, state: 'CENTER', text: '0 dB', sockets: 2, hasGoldTrack: false, edgeOutline: false },
+      { idx: posIdx, state: 'POS', text: '+10 dB', sockets: 2, hasGoldTrack: true, edgeOutline: false },
+      { idx: ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX, state: 'MAX', text: 'Solo', sockets: 1, hasGoldTrack: false, edgeOutline: true },
     ];
 
     const view = render(<PracticeFocusSlider valueIndex={cases[0].idx} />);
@@ -105,7 +105,7 @@ describe('PracticeFocusSlider', () => {
       // 1 or 2 inactive sockets + 1 active handle circle
       expect(hoverCircles.length).toBe(tc.sockets + 1);
       const handleCircle = hoverCircles[hoverCircles.length - 1];
-      expect(handleCircle.getAttribute('stroke')).toBe(tc.special ? 'var(--player-focus-accent)' : 'none');
+      expect(handleCircle.getAttribute('stroke')).toBe(tc.edgeOutline ? 'var(--player-focus-accent)' : 'none');
 
       const goldTracks = hoverLayer.querySelectorAll('rect[fill="var(--player-focus-accent)"]');
       expect(goldTracks.length).toBe(tc.hasGoldTrack ? 1 : 0);
