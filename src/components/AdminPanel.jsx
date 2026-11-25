@@ -1199,8 +1199,8 @@ export default function AdminPanel({
                 />
               ) : tab === 'roles' ? (
                 selectedRole ? (
-                  <div className="grid items-start gap-3.5 lg:grid-cols-[12.5rem,minmax(0,1fr)]">
-                    <aside className="self-start space-y-2 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-2.5">
+                  <div className="grid min-h-full items-stretch gap-3.5 lg:grid-cols-[12.5rem,minmax(0,1fr)]">
+                    <aside className="flex h-full flex-col space-y-2 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-2.5">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -1279,7 +1279,7 @@ export default function AdminPanel({
                                     event.currentTarget.blur();
                                   }
                                 }}
-                                className="w-full rounded-lg border border-white/[0.18] bg-[var(--player-bg-canvas)] px-3.5 py-2 text-xl font-bold tracking-tight text-[var(--player-text-primary)] outline-none focus:border-[var(--player-accent-border)] disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:opacity-100"
+                                className="h-[46px] w-full rounded-lg border border-white/[0.18] bg-[var(--player-bg-canvas)] px-3.5 text-xl font-bold tracking-tight text-[var(--player-text-primary)] outline-none focus:border-[var(--player-accent-border)] disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:opacity-100"
                               />
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -1288,7 +1288,7 @@ export default function AdminPanel({
                                   type="button"
                                   disabled={saving}
                                   onClick={handleDeleteRole}
-                                  className="rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-3.5 py-2 text-sm font-semibold text-[var(--player-danger)] transition-colors hover:bg-[var(--player-danger-surface)] disabled:opacity-45"
+                                  className="inline-flex h-[46px] items-center justify-center rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-4 text-sm font-semibold text-[var(--player-danger)] transition-colors hover:bg-[var(--player-danger-surface)] disabled:opacity-45"
                                 >
                                   Delete
                                 </button>

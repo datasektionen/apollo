@@ -150,7 +150,7 @@ export function MobileHomeTab({
                       </span>
                     ) : (
                       <span className={`truncate text-xs font-medium tabular-nums ${
-                        isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-muted)]'
+                        isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
                       }`}>
                         {displayNumber || (idx + 1)}
                       </span>

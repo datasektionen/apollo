@@ -963,10 +963,10 @@ function renderStorageCell(column, item) {
     return <span className="text-sm tabular-nums text-[var(--player-text-secondary)]">{item.clipCount}</span>;
   }
   if (column.key === 'createdAt') {
-    return <span className="text-xs tabular-nums text-[var(--player-text-secondary)]">{formatDate(item.createdAt)}</span>;
+    return <span className="text-sm tabular-nums text-[var(--player-text-secondary)]">{formatDate(item.createdAt)}</span>;
   }
   if (column.key === 'unreferencedAt') {
-    return <span className="text-xs tabular-nums text-[var(--player-text-secondary)]">{formatDate(item.unreferencedAt)}</span>;
+    return <span className="text-sm tabular-nums text-[var(--player-text-secondary)]">{formatDate(item.unreferencedAt)}</span>;
   }
   if (column.key === 'quarantinedByUsername') {
     const name = item.quarantinedByUsername || '—';
@@ -1583,7 +1583,7 @@ export default function AdminStoragePanel({
             onClick={requestQuarantineSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !quarantinableItems.length
-                ? 'cursor-not-allowed border-white/[0.15] bg-white/[0.03] text-white/60 opacity-60'
+                ? 'cursor-not-allowed border-white/[0.14] bg-white/[0.03] text-[#9b9ba4]'
                 : 'border-[var(--player-warning-border)] bg-[var(--player-warning-soft)] text-[var(--player-warning-text)] hover:bg-[var(--player-accent-soft)]'
             }`}
           >
@@ -1596,7 +1596,7 @@ export default function AdminStoragePanel({
             onClick={requestRestoreSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !restorableItems.length
-                ? 'cursor-not-allowed border-white/[0.15] bg-white/[0.03] text-white/60 opacity-60'
+                ? 'cursor-not-allowed border-white/[0.14] bg-white/[0.03] text-[#9b9ba4]'
                 : 'border-[var(--player-success-border)] bg-[var(--player-success-soft)] text-[var(--player-success-text)] hover:bg-[var(--player-success-surface)]'
             }`}
           >
@@ -1609,7 +1609,7 @@ export default function AdminStoragePanel({
             onClick={requestDeleteSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !selectedItems.length
-                ? 'cursor-not-allowed border-white/[0.15] bg-white/[0.03] text-white/60 opacity-60'
+                ? 'cursor-not-allowed border-white/[0.14] bg-white/[0.03] text-[#9b9ba4]'
                 : 'border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] text-[var(--player-danger-text)] hover:bg-[var(--player-danger-surface)]'
             }`}
           >

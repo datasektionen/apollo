@@ -452,7 +452,7 @@ function HostedDashboard({
 
       {/* Main Studio Projects Canvas */}
       <main className="flex-1 overflow-auto px-4 py-6 sm:px-8 sm:py-8">
-        <div className="mx-auto max-w-5xl space-y-6">
+        <div className="mx-auto max-w-6xl space-y-6">
           {/* Editorial Show Hero & Primary Studio Actions */}
           <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0 flex-1 space-y-1.5">
@@ -751,7 +751,7 @@ function HostedDashboard({
           ) : (
             <section className="overflow-hidden rounded-2xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]">
               {/* Desktop Table Header */}
-              <div className="hidden sm:grid grid-cols-[64px_minmax(0,1fr)_96px_84px_124px] items-center border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-5 py-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
+              <div className="hidden sm:grid grid-cols-[64px_minmax(0,1fr)_104px_112px_132px] items-center border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-5 py-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
                 <div className="pr-4 text-right">No.</div>
                 <div>Original Title</div>
                 <div className="text-right">Length</div>
@@ -796,8 +796,8 @@ function HostedDashboard({
                       }`}
                     >
                       {/* Desktop Row */}
-                      <div className="hidden sm:grid grid-cols-[64px_minmax(0,1fr)_96px_84px_124px] items-center px-5 py-3.5">
-                        <div className="pr-4 text-right text-xs font-medium tabular-nums text-[var(--player-text-muted)] group-hover:text-[var(--player-accent-text)] transition-colors">
+                      <div className="hidden sm:grid grid-cols-[64px_minmax(0,1fr)_104px_112px_132px] items-center px-5 py-3.5">
+                        <div className="pr-4 text-right text-xs font-medium tabular-nums text-[var(--player-text-secondary)] group-hover:text-[var(--player-accent-text)] transition-colors">
                           {displayNumber}
                         </div>
                         <div className="min-w-0 pr-4">
@@ -840,7 +840,7 @@ function HostedDashboard({
                       {/* Mobile Compact Row */}
                       <div className="flex sm:hidden items-center justify-between gap-3 px-4 py-3.5">
                         <div className="flex min-w-0 flex-1 items-center gap-3">
-                          <span className="w-9 shrink-0 text-right text-xs font-medium tabular-nums text-[var(--player-text-muted)]">
+                          <span className="w-9 shrink-0 text-right text-xs font-medium tabular-nums text-[var(--player-text-secondary)]">
                             {displayNumber}
                           </span>
                           <div className="min-w-0 flex-1">

@@ -447,14 +447,12 @@ export function PlayerControlsSidebar({
                 Controls
               </span>
             )}
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--player-text-secondary)] transition-colors group-hover/toggle:text-[var(--player-text-primary)]">
-              <HeaderToggleIcon
-                progress={progress}
-                hovering={headerHover}
-                instant={instantChrome}
-                animating={isAnimating}
-              />
-            </span>
+            <HeaderToggleIcon
+              progress={progress}
+              hovering={headerHover}
+              instant={instantChrome}
+              animating={isAnimating}
+            />
           </button>
         </div>
 
@@ -1054,14 +1052,16 @@ export function PlayerControlsSidebar({
 
           {!metronomeControlsEnabled && !practiceControlsEnabled && !fullyMinimized ? (
             <div
-              className="mx-4 my-auto rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3.5 py-5 text-center"
+              className="mx-4 mt-1 border-t border-[var(--player-border-subtle)] pt-3.5"
               style={{ opacity: sliderOpacity }}
             >
-              <SlidersHorizontal size={16} className="mx-auto mb-2 text-[var(--player-text-secondary)] opacity-80" />
-              <p className="text-xs font-semibold text-[var(--player-text-primary)]">Track controls</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-[var(--player-text-secondary)]">
-                Select a track to adjust Metronome, Practice Focus, and Pan.
-              </p>
+              <div className="rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3.5 py-4 text-center">
+                <SlidersHorizontal size={16} className="mx-auto mb-2 text-[var(--player-text-secondary)] opacity-85" />
+                <p className="text-xs font-semibold text-[var(--player-text-primary)]">Track controls</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[var(--player-text-secondary)]">
+                  Select a track to adjust Metronome, Practice Focus, and Pan.
+                </p>
+              </div>
             </div>
           ) : null}
 

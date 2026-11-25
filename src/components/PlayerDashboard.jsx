@@ -4295,7 +4295,7 @@ function PlayerDashboard({
                                     </span>
                                   ) : (
                                     <span className={`group-hover:hidden tabular-nums text-xs ${
-                                      isActive ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-muted)]'
+                                      isActive ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
                                     }`}>
                                       {index + 1}
                                     </span>
@@ -4425,7 +4425,7 @@ function PlayerDashboard({
                                   </span>
                                 ) : (
                                   <span className={`group-hover:hidden truncate tabular-nums text-xs ${
-                                    isActive ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-muted)]'
+                                    isActive ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
                                   }`}>
                                     {displayNum || (index + 1)}
                                   </span>

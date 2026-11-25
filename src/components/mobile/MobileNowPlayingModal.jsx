@@ -71,11 +71,28 @@ function MobileSliderControl({
   divider = false,
 }) {
   return (
-    <div className={`space-y-1.5 ${divider ? 'border-t border-[var(--player-border-subtle)] pt-3.5' : ''}`}>
+    <div className={`space-y-1 ${divider ? 'border-t border-[var(--player-border-subtle)] pt-2.5' : ''}`}>
       <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-        <span className="text-[var(--player-text-secondary)]">{label}</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onIconClick}
+            aria-label={iconLabel}
+            title={iconLabel}
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors active:scale-95 ${
+              danger
+                ? 'text-[var(--player-danger)]'
+                : active
+                  ? 'text-[var(--player-accent-text)]'
+                  : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+            }`}
+          >
+            <Icon size={16} />
+          </button>
+          <span className="truncate text-[var(--player-text-secondary)]">{label}</span>
+        </div>
         <span
-          className={`tabular-nums font-bold ${
+          className={`shrink-0 tabular-nums font-bold ${
             danger
               ? 'text-[var(--player-danger)]'
               : active
@@ -86,19 +103,8 @@ function MobileSliderControl({
           {readout}
         </span>
       </div>
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onIconClick}
-          aria-label={iconLabel}
-          title={iconLabel}
-          className="flex h-9 w-9 shrink-0 items-center justify-center text-[var(--player-text-secondary)] active:scale-95 transition-transform"
-        >
-          <Icon size={18} />
-        </button>
-        <div className="relative flex min-w-0 flex-1 items-center">
-          {children}
-        </div>
+      <div className="relative flex min-w-0 items-center px-0.5">
+        {children}
       </div>
     </div>
   );
@@ -609,9 +615,9 @@ export function MobileNowPlayingModal({
         {/* ============================================================ */}
         <section
           ref={practiceSectionRef}
-          className="space-y-4 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5 scroll-mt-16"
+          className="space-y-2.5 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-4 scroll-mt-16"
         >
-          <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-3">
+          <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-2.5">
             <Sliders size={17} className="shrink-0 text-[var(--player-accent-text)]" />
             <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)] whitespace-nowrap">
               Choir Practice & Sound Controls

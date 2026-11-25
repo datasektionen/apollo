@@ -123,8 +123,8 @@
   --player-chart-media: var(--player-gold-500);
   --player-chart-database: #bfb9ad;
   --player-chart-quarantine: #c86f58;
-  --player-chart-other: #686460;
-  --player-chart-free: #2c2b30;
+  --player-chart-other: #7c7771;
+  --player-chart-free: #232226;
 
   /* Elevation */
   --player-shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.56);

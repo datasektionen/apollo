@@ -34,7 +34,7 @@ function IconAction({ label, disabled, onClick, tone = 'default', children }) {
 function ScopeValue({ cell, columnId = '' }) {
   if (cell.kind === 'na') {
     return (
-      <span className="inline-flex min-h-[22px] items-center pl-1 text-sm leading-none text-[var(--player-text-muted)]">
+      <span className="inline-flex min-h-[22px] items-center pl-1 text-sm leading-none text-[var(--player-text-secondary)]">
         —
       </span>
     );
