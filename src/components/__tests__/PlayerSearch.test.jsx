@@ -125,7 +125,8 @@ describe('PlayerSearchBar', () => {
     expect(document.activeElement).not.toBe(input);
 
     // Results wrapper stretches full height without bottom-cutoff padding above the mobile bar
-    const resultsWrapper = view.container.querySelector('form').closest('div').nextElementSibling;
+    const resultsWrapper = view.container.querySelector('[data-mobile-search-results="true"]');
+    expect(resultsWrapper).not.toBeNull();
     expect(resultsWrapper.className).toContain('flex-1');
     expect(resultsWrapper.className).toContain('flex-col');
     expect(resultsWrapper.className).not.toContain('pb-28');

@@ -157,18 +157,17 @@
   background: linear-gradient(180deg, var(--player-gold-300) 0%, var(--player-accent) 100%);
   color: var(--player-accent-foreground);
   box-shadow: inset 0 1px 0 rgba(255, 245, 214, 0.34), var(--player-shadow-accent);
-  transition: transform 150ms var(--player-ease), filter 150ms var(--player-ease), box-shadow 150ms var(--player-ease);
+  transition: filter 150ms var(--player-ease), box-shadow 150ms var(--player-ease);
 }
 
 .player-theme .player-play-cta:hover:not(:disabled),
 .player-theme.player-play-cta:hover:not(:disabled) {
   filter: brightness(1.08);
-  transform: scale(1.04);
 }
 
 .player-theme .player-play-cta:active:not(:disabled),
 .player-theme.player-play-cta:active:not(:disabled) {
-  transform: scale(0.97);
+  filter: brightness(0.95);
 }
 
 .player-theme .player-play-cta:disabled,
@@ -246,22 +245,30 @@
   transition: opacity 150ms var(--player-ease);
 }
 
-.player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-fill,
 .player-theme .player-slider-root:not([data-disabled='true'])[data-dragging='true'] .player-slider-fill,
 .player-theme .player-slider-root:not([data-disabled='true']):has(input:focus-visible) .player-slider-fill,
-.player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-neutral-pip,
 .player-theme .player-slider-root:not([data-disabled='true'])[data-dragging='true'] .player-slider-neutral-pip,
 .player-theme .player-slider-root:not([data-disabled='true']):has(input:focus-visible) .player-slider-neutral-pip {
   background-color: var(--player-slider-fill-hover);
 }
 
-.player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-thumb,
 .player-theme .player-slider-root:not([data-disabled='true'])[data-dragging='true'] .player-slider-thumb,
 .player-theme .player-slider-root:not([data-disabled='true']):has(input:focus-visible) .player-slider-thumb,
-.player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-secondary-dot,
 .player-theme .player-slider-root:not([data-disabled='true'])[data-dragging='true'] .player-slider-secondary-dot,
 .player-theme .player-slider-root:not([data-disabled='true']):has(input:focus-visible) .player-slider-secondary-dot {
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-fill,
+  .player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-neutral-pip {
+    background-color: var(--player-slider-fill-hover);
+  }
+
+  .player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-thumb,
+  .player-theme .player-slider-root:not([data-disabled='true']):hover .player-slider-secondary-dot {
+    opacity: 1;
+  }
 }
 
 .player-theme input[type='range'].player-range-overlay {
@@ -445,6 +452,28 @@
 .player-theme input[type='range'].player-range.player-range-touch::-moz-range-thumb {
   width: 14px;
   height: 14px;
+}
+
+/* Subtle edge fade for non-scrollable mobile lyrics preview (top/bottom padding keeps first & last lines 100% unfaded) */
+.player-theme .player-lyrics-preview-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) 16px,
+    #000 44px,
+    #000 calc(100% - 44px),
+    rgba(0, 0, 0, 0.35) calc(100% - 16px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) 16px,
+    #000 44px,
+    #000 calc(100% - 44px),
+    rgba(0, 0, 0, 0.35) calc(100% - 16px),
+    transparent 100%
+  );
 }
 
 /* Soft vertical scroll mask for lyrics panel (completes fade before container edge) */

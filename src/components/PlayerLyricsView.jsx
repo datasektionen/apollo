@@ -45,6 +45,10 @@ function PlayerLyricsView({
   const scrollReleaseTimerRef = useRef(null);
   const previousLyricsRef = useRef(lyrics);
   const previousPlaybackTimeMsRef = useRef(currentTime);
+  const touchGestureStartRef = useRef(null);
+  const isUserTouchingRef = useRef(false);
+  const lastUserScrollAtRef = useRef(0);
+  const suppressSeekUntilRef = useRef(0);
   const [isFollowing, setIsFollowing] = useState(isSynced);
   const [showResync, setShowResync] = useState(false);
   const [resyncDirection, setResyncDirection] = useState('down');
@@ -151,7 +155,7 @@ function PlayerLyricsView({
   useEffect(() => {
     const previousLineId = previousCurrentLineIdRef.current;
     previousCurrentLineIdRef.current = currentLineId;
-    if (!isSynced || !lineToFollowId) return;
+    if (!isSynced || !lineToFollowId || isUserTouchingRef.current) return;
     if (isFirstActiveLine && previousLineId !== currentLineId) {
       setIsFollowing(true);
       alignCurrentLine();
@@ -161,8 +165,78 @@ function PlayerLyricsView({
     alignCurrentLine();
   }, [alignCurrentLine, currentLineId, isFirstActiveLine, isFollowing, isSynced, lineToFollowId]);
 
+  const handleContainerPointerDown = (event) => {
+    const container = scrollContainerRef.current;
+    const isTouch = event.pointerType === 'touch';
+    if (isTouch) {
+      isUserTouchingRef.current = true;
+    }
+    // Tapping to arrest active momentum scrolling must only stop scrolling, never seek a line.
+    if (Date.now() - lastUserScrollAtRef.current < 260) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+    touchGestureStartRef.current = {
+      x: Number(event.clientX) || 0,
+      y: Number(event.clientY) || 0,
+      scrollTop: container ? container.scrollTop : 0,
+    };
+  };
+
+  const handleContainerPointerMove = (event) => {
+    const start = touchGestureStartRef.current;
+    if (!start) return;
+    const container = scrollContainerRef.current;
+    const dx = Math.abs((Number(event.clientX) || 0) - start.x);
+    const dy = Math.abs((Number(event.clientY) || 0) - start.y);
+    const dScroll = container ? Math.abs(container.scrollTop - start.scrollTop) : 0;
+    if (dx > 8 || dy > 8 || dScroll > 3) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+  };
+
+  const handleContainerPointerEnd = () => {
+    isUserTouchingRef.current = false;
+    touchGestureStartRef.current = null;
+  };
+
+  const handleContainerTouchStart = (event) => {
+    const container = scrollContainerRef.current;
+    isUserTouchingRef.current = true;
+    if (Date.now() - lastUserScrollAtRef.current < 260) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+    const pt = event.touches?.[0];
+    if (pt) {
+      touchGestureStartRef.current = {
+        x: pt.clientX,
+        y: pt.clientY,
+        scrollTop: container ? container.scrollTop : 0,
+      };
+    }
+  };
+
+  const handleContainerTouchMove = (event) => {
+    const start = touchGestureStartRef.current;
+    const pt = event.touches?.[0];
+    if (!start || !pt) return;
+    const container = scrollContainerRef.current;
+    const dx = Math.abs(pt.clientX - start.x);
+    const dy = Math.abs(pt.clientY - start.y);
+    const dScroll = container ? Math.abs(container.scrollTop - start.scrollTop) : 0;
+    if (dx > 8 || dy > 8 || dScroll > 3) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+  };
+
   const handleScroll = () => {
-    if (!isSynced || programmaticScrollRef.current || !lineToFollowId) return;
+    if (programmaticScrollRef.current) return;
+    lastUserScrollAtRef.current = Date.now();
+    const start = touchGestureStartRef.current;
+    const container = scrollContainerRef.current;
+    if (start && container && Math.abs(container.scrollTop - start.scrollTop) > 2) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+    if (!isSynced || !lineToFollowId) return;
     if (!isCurrentLineVisible()) {
       if (currentLineId) {
         setIsFollowing(false);
@@ -171,11 +245,14 @@ function PlayerLyricsView({
       }
       return;
     }
-    if (isFollowing) alignCurrentLine();
-    else setIsFollowing(true);
+    if (!isFollowing && !isUserTouchingRef.current) {
+      setIsFollowing(true);
+      setShowResync(false);
+    }
   };
 
   const handleSeekLine = (line) => {
+    if (Date.now() < suppressSeekUntilRef.current) return;
     const startMs = line?.startMs == null || line.startMs === '' ? null : Number(line.startMs);
     if (!Number.isFinite(startMs)) return;
     onSeek?.(Math.max(0, startMs) / 1000);
@@ -214,6 +291,14 @@ function PlayerLyricsView({
         className={`player-scrollfade min-h-0 flex-1 overflow-y-auto ${contentClassName}`}
         aria-label="Lyrics lines"
         onScroll={handleScroll}
+        onPointerDownCapture={handleContainerPointerDown}
+        onPointerMoveCapture={handleContainerPointerMove}
+        onPointerUpCapture={handleContainerPointerEnd}
+        onPointerCancelCapture={handleContainerPointerEnd}
+        onTouchStartCapture={handleContainerTouchStart}
+        onTouchMoveCapture={handleContainerTouchMove}
+        onTouchEndCapture={handleContainerPointerEnd}
+        onTouchCancelCapture={handleContainerPointerEnd}
       >
         {isLoading && lines.length === 0 ? (
           <div className="mx-auto max-w-[680px] pt-[62px] pb-6 text-lg text-[var(--player-text-secondary)]">Loading lyrics…</div>

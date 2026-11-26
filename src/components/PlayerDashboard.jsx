@@ -5078,7 +5078,7 @@ function PlayerDashboard({
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                className={`flex h-10 w-10 items-center justify-center rounded-full transition-all active:scale-95 ${
+                className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
                   activeQueueItems.length
                     ? 'bg-[var(--player-accent)] hover:bg-[var(--player-accent-hover)] text-[var(--player-accent-foreground)] shadow-[var(--player-shadow-accent)]'
                     : 'border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-muted)] cursor-not-allowed'

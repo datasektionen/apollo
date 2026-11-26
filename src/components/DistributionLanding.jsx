@@ -381,17 +381,19 @@ export default function DistributionLanding() {
   return (
     <div
       ref={scrollContainerRef}
-      className="player-theme player-showcase-surface h-full w-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-y-auto pt-safe pb-safe"
+      className="player-theme player-showcase-surface h-full w-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-y-auto"
       data-player-theme="dark-gold"
     >
       {/* Full-bleed Header matching /player, /daw, and /admin */}
-      <header className="relative z-20 flex h-16 shrink-0 items-center border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] px-4">
-        <BrandMark className="h-7 w-7 sm:hidden" />
-        <BrandWordmark className="hidden h-8 sm:block" />
+      <header className="relative z-20 shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe">
+        <div className="flex h-16 items-center px-4">
+          <BrandMark className="h-7 w-7 sm:hidden" />
+          <BrandWordmark className="hidden h-8 sm:block" />
+        </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 px-4 pt-7 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-10 sm:pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] max-w-4xl mx-auto w-full space-y-9">
+      <main className="flex-1 px-4 pt-7 pb-[calc(2rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] sm:px-6 sm:pt-10 sm:pb-[calc(2.5rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] max-w-4xl mx-auto w-full space-y-9">
         {/* Active installation guide displayed at the top */}
         {renderActiveGuide()}
 

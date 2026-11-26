@@ -70,17 +70,19 @@ export function MobileLibraryTab({
 
     return (
       <div className="flex-1 overflow-y-auto pb-36 select-none">
-        {/* Sticky Back Header */}
-        <div className="sticky top-0 z-20 flex items-center justify-between bg-[var(--player-bg-canvas-translucent)] px-4 pt-3 pb-2.5 backdrop-blur-md border-b border-[var(--player-border-subtle)]">
-          <button
-            type="button"
-            onClick={() => setDrilledPlaylist(null)}
-            className="inline-flex items-center gap-1 -ml-1.5 py-1 pr-2 text-sm font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
-          >
-            <ChevronLeft size={20} />
-            <span>Your Library</span>
-          </button>
-          <BrandMark className="h-5 w-5 opacity-80" alt="" />
+        {/* Sticky Back Header: extends frosted surface edge-to-edge under status bar */}
+        <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
+          <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
+            <button
+              type="button"
+              onClick={() => setDrilledPlaylist(null)}
+              className="inline-flex items-center gap-1 -ml-1.5 py-1 pr-2 text-sm font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+            >
+              <ChevronLeft size={20} />
+              <span>Your Library</span>
+            </button>
+            <BrandMark className="h-5 w-5 opacity-80" alt="" />
+          </div>
         </div>
 
         {/* Editorial Typographic Playlist Hero (Zero Fake Artwork) */}
@@ -215,8 +217,9 @@ export function MobileLibraryTab({
 
   return (
     <div className="flex-1 overflow-y-auto pb-36 select-none">
-      {/* Top Header: User Symbol + "Your Library" Title */}
-      <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] px-4 pt-3 pb-3 backdrop-blur-md border-b border-[var(--player-border-subtle)] space-y-3">
+      {/* Top Header: extends frosted surface edge-to-edge under status bar */}
+      <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
+        <div className="px-4 pt-3 pb-3 space-y-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -255,6 +258,7 @@ export function MobileLibraryTab({
               </button>
             );
           })}
+        </div>
         </div>
       </div>
 

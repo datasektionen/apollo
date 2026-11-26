@@ -8,9 +8,9 @@ import {
   getAdvancedMixPracticeFocusStep,
 } from '../utils/advancedMix';
 
-// Locked geometry constants (in SVG user units at cy = 18, track height H = 8)
-const TRACK_H = 8;
-const TRACK_H2 = 4;
+// Locked geometry constants (in SVG user units at cy = 18, track height H = 7 -> ~5px desktop / ~5.5px mobile)
+const TRACK_H = 7;
+const TRACK_H2 = 3.5;
 const HANDLE_R = 10;
 const STROKE_W = 2;
 const STROKE_W2 = 1;
@@ -18,6 +18,7 @@ const REST_GAP = 2.5;
 const CY = 18;
 const VIEWBOX_H = 36;
 const PAD_SVG = 10;
+const TOUCH_LOCK_THRESHOLD_PX = 8;
 const DX_SOCKET = Math.sqrt((HANDLE_R * HANDLE_R) - (TRACK_H2 * TRACK_H2));
 const W_CENTER = 2 * DX_SOCKET;
 
@@ -138,6 +139,8 @@ export function PracticeFocusSlider({
   const draggingRef = useRef(false);
   const dragPointerIdRef = useRef(null);
   const dragPointerTypeRef = useRef('mouse');
+  const touchGestureRef = useRef(null);
+  const touchCleanupRef = useRef(null);
   const lastTouchTimeRef = useRef(0);
   const lastMoveEventRef = useRef(null);
   const movedDuringDragRef = useRef(false);
@@ -150,7 +153,7 @@ export function PracticeFocusSlider({
     [rawShadowId]
   );
 
-  const scale = touch ? 0.85 : 0.72;
+  const scale = touch ? 0.78 : 0.72;
   const fallbackWidthPx = touch ? 260 : 160;
   const [measuredWidthPx, setMeasuredWidthPx] = useState(fallbackWidthPx);
   const [hovered, setHovered] = useState(false);
@@ -245,6 +248,17 @@ export function PracticeFocusSlider({
     }
   }, [onChangeIndex, onDragIndexChange]);
 
+  const detachTouchGestureListeners = useCallback(() => {
+    if (touchCleanupRef.current) {
+      touchCleanupRef.current();
+      touchCleanupRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => {
+    detachTouchGestureListeners();
+  }, [detachTouchGestureListeners]);
+
   const applyPointerMove = useCallback((event) => {
     if (disabled || !draggingRef.current) return;
     const nativeEvent = event.nativeEvent || event;
@@ -267,36 +281,6 @@ export function PracticeFocusSlider({
       : resolveClickIndex(svgX);
     emitChange(nextIdx, true);
   }, [disabled, emitChange, resolveClickIndex, resolveDragIndex, toSvgX]);
-
-  const handlePointerDown = (event) => {
-    if (disabled) return;
-    const pointerType = event.pointerType || 'mouse';
-    if (event.button !== undefined && event.button !== 0 && pointerType === 'mouse') return;
-    if (event.detail > 1 && pointerType !== 'touch') return;
-    event.preventDefault();
-    if (pointerType === 'touch') {
-      lastTouchTimeRef.current = Date.now();
-    } else {
-      pointerFocusingRef.current = true;
-      pointerFocusedRef.current = true;
-      setFocusVisible(false);
-      containerRef.current?.focus({ preventScroll: true });
-      pointerFocusingRef.current = false;
-    }
-    draggingRef.current = true;
-    dragPointerIdRef.current = event.pointerId ?? 'mouse';
-    dragPointerTypeRef.current = pointerType;
-    movedDuringDragRef.current = false;
-    startClientXRef.current = event.clientX;
-    setDragging(true);
-    try {
-      containerRef.current?.setPointerCapture?.(event.pointerId);
-    } catch {
-      // ignore capture failure on synthetic test events
-    }
-    const svgX = toSvgX(event.clientX);
-    emitChange(resolveClickIndex(svgX), true);
-  };
 
   const finishDrag = useCallback((event) => {
     if (!draggingRef.current) return;
@@ -343,6 +327,162 @@ export function PracticeFocusSlider({
       }
     }
   }, [onDragIndexChange, scale]);
+
+  const handlePointerDown = (event) => {
+    if (disabled) return;
+    const pointerType = event.pointerType || 'mouse';
+    if (event.button !== undefined && event.button !== 0 && pointerType === 'mouse') return;
+    if (event.detail > 1 && pointerType !== 'touch') return;
+
+    if (pointerType === 'touch') {
+      // Mobile directional lock: holding does nothing; vertical drag scrolls;
+      // horizontal drag locks and scrubs; stationary tap sets value on release.
+      lastTouchTimeRef.current = Date.now();
+      detachTouchGestureListeners();
+      const pointerId = event.pointerId ?? 'touch';
+      const gesture = {
+        pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        mode: 'pending',
+      };
+      touchGestureRef.current = gesture;
+
+      const lockHorizontal = (clientX, rawPointerId) => {
+        gesture.mode = 'horizontal';
+        draggingRef.current = true;
+        dragPointerIdRef.current = pointerId;
+        dragPointerTypeRef.current = 'touch';
+        movedDuringDragRef.current = true;
+        startClientXRef.current = gesture.startX;
+        setDragging(true);
+        if (rawPointerId != null) {
+          try {
+            containerRef.current?.setPointerCapture?.(rawPointerId);
+          } catch {
+            // ignore
+          }
+        }
+        emitChange(resolveDragIndex(toSvgX(clientX)), true);
+      };
+
+      const onTouchPointerMove = (moveEvent) => {
+        if (touchGestureRef.current !== gesture) return;
+        if (moveEvent.pointerId != null && gesture.pointerId !== 'touch' && moveEvent.pointerId !== gesture.pointerId) {
+          return;
+        }
+        if (gesture.mode === 'vertical') return;
+        const dx = Math.abs(moveEvent.clientX - gesture.startX);
+        const dy = Math.abs(moveEvent.clientY - gesture.startY);
+        if (gesture.mode === 'pending') {
+          if (dy >= TOUCH_LOCK_THRESHOLD_PX && dy > dx) {
+            gesture.mode = 'vertical';
+            touchGestureRef.current = null;
+            detachTouchGestureListeners();
+            return;
+          }
+          if (dx >= TOUCH_LOCK_THRESHOLD_PX && dx >= dy) {
+            lockHorizontal(moveEvent.clientX, moveEvent.pointerId);
+          }
+          return;
+        }
+        if (gesture.mode === 'horizontal') {
+          applyPointerMove(moveEvent);
+        }
+      };
+
+      const onTouchMoveLock = (touchEvent) => {
+        if (touchGestureRef.current !== gesture) return;
+        if (gesture.mode === 'horizontal') {
+          if (touchEvent.cancelable) touchEvent.preventDefault();
+          return;
+        }
+        if (gesture.mode === 'pending' && touchEvent.touches && touchEvent.touches.length > 0) {
+          const pt = touchEvent.touches[0];
+          const dx = Math.abs(pt.clientX - gesture.startX);
+          const dy = Math.abs(pt.clientY - gesture.startY);
+          if (dy >= TOUCH_LOCK_THRESHOLD_PX && dy > dx) {
+            gesture.mode = 'vertical';
+            touchGestureRef.current = null;
+            detachTouchGestureListeners();
+          } else if (dx >= TOUCH_LOCK_THRESHOLD_PX && dx >= dy) {
+            if (touchEvent.cancelable) touchEvent.preventDefault();
+            lockHorizontal(pt.clientX, gesture.pointerId !== 'touch' ? gesture.pointerId : null);
+          }
+        }
+      };
+
+      const onTouchPointerUp = (upEvent) => {
+        if (touchGestureRef.current !== gesture) return;
+        if (upEvent.pointerId != null && gesture.pointerId !== 'touch' && upEvent.pointerId !== gesture.pointerId) {
+          return;
+        }
+        const prevMode = gesture.mode;
+        touchGestureRef.current = null;
+        detachTouchGestureListeners();
+        lastTouchTimeRef.current = Date.now();
+        if (prevMode === 'pending') {
+          const tapX = Number.isFinite(upEvent.clientX) ? upEvent.clientX : gesture.startX;
+          emitChange(resolveClickIndex(toSvgX(tapX)), false);
+          setFocusVisible(false);
+          setHovered(false);
+        } else if (prevMode === 'horizontal') {
+          setFocusVisible(false);
+          finishDrag(upEvent);
+        }
+      };
+
+      const onTouchPointerCancel = (cancelEvent) => {
+        if (touchGestureRef.current !== gesture) return;
+        if (cancelEvent.pointerId != null && gesture.pointerId !== 'touch' && cancelEvent.pointerId !== gesture.pointerId) {
+          return;
+        }
+        const prevMode = gesture.mode;
+        touchGestureRef.current = null;
+        detachTouchGestureListeners();
+        lastTouchTimeRef.current = Date.now();
+        if (prevMode === 'horizontal') {
+          finishDrag(cancelEvent);
+        } else {
+          setHovered(false);
+        }
+      };
+
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pointermove', onTouchPointerMove);
+        window.addEventListener('touchmove', onTouchMoveLock, { passive: false });
+        window.addEventListener('pointerup', onTouchPointerUp);
+        window.addEventListener('pointercancel', onTouchPointerCancel);
+        touchCleanupRef.current = () => {
+          window.removeEventListener('pointermove', onTouchPointerMove);
+          window.removeEventListener('touchmove', onTouchMoveLock);
+          window.removeEventListener('pointerup', onTouchPointerUp);
+          window.removeEventListener('pointercancel', onTouchPointerCancel);
+        };
+      }
+      return;
+    }
+
+    event.preventDefault();
+    pointerFocusingRef.current = true;
+    pointerFocusedRef.current = true;
+    setFocusVisible(false);
+    containerRef.current?.focus({ preventScroll: true });
+    pointerFocusingRef.current = false;
+    draggingRef.current = true;
+    dragPointerIdRef.current = event.pointerId ?? 'mouse';
+    dragPointerTypeRef.current = pointerType;
+    movedDuringDragRef.current = false;
+    startClientXRef.current = event.clientX;
+    setDragging(true);
+    try {
+      containerRef.current?.setPointerCapture?.(event.pointerId);
+    } catch {
+      // ignore capture failure on synthetic test events
+    }
+    const svgX = toSvgX(event.clientX);
+    emitChange(resolveClickIndex(svgX), true);
+  };
 
   useEffect(() => {
     if (!dragging || typeof window === 'undefined') return undefined;
@@ -507,10 +647,18 @@ export function PracticeFocusSlider({
       data-focus-state={visual.state}
       data-hovered={isHoverLayerVisible ? 'true' : 'false'}
       onMouseEnter={() => {
-        if (!disabled && Date.now() - lastTouchTimeRef.current > 500) setHovered(true);
+        if (disabled) return;
+        if (touch && typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(hover: hover)').matches) {
+          return;
+        }
+        if (Date.now() - lastTouchTimeRef.current > 500) setHovered(true);
       }}
       onMouseMove={() => {
-        if (!disabled && !hovered && Date.now() - lastTouchTimeRef.current > 500) setHovered(true);
+        if (disabled || hovered) return;
+        if (touch && typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(hover: hover)').matches) {
+          return;
+        }
+        if (Date.now() - lastTouchTimeRef.current > 500) setHovered(true);
       }}
       onMouseLeave={() => setHovered(false)}
       onPointerLeave={() => setHovered(false)}
@@ -519,9 +667,9 @@ export function PracticeFocusSlider({
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
       onFocus={() => {
-        if (!disabled && !pointerFocusingRef.current && !pointerFocusedRef.current) {
-          setFocusVisible(true);
-        }
+        if (disabled || pointerFocusingRef.current || pointerFocusedRef.current) return;
+        if (Date.now() - lastTouchTimeRef.current < 600) return;
+        setFocusVisible(true);
       }}
       onBlur={() => {
         setFocusVisible(false);
@@ -533,12 +681,14 @@ export function PracticeFocusSlider({
       onDoubleClick={() => {
         if (!disabled) onDoubleClick?.();
       }}
-      className={`relative flex items-center select-none touch-none overflow-visible focus:outline-none ${
+      className={`relative flex items-center select-none overflow-visible focus:outline-none ${
+        touch ? 'touch-pan-y' : 'touch-none'
+      } ${
         disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
       } ${className}`}
       style={{
         height: touch ? Math.max(svgHeightPx, 36) : svgHeightPx,
-        touchAction: 'none',
+        touchAction: touch ? 'pan-y' : 'none',
       }}
     >
       {inputAriaLabel ? (
@@ -560,14 +710,14 @@ export function PracticeFocusSlider({
         ref={svgRef}
         viewBox={`0 0 ${geometry.viewWidth} ${VIEWBOX_H}`}
         shapeRendering="geometricPrecision"
-        className="block touch-none overflow-visible"
+        className={`block overflow-visible ${touch ? 'touch-pan-y' : 'touch-none'}`}
         style={{
           position: 'relative',
           left: -padPx,
           width: `calc(100% + ${padPx * 2}px)`,
           height: svgHeightPx,
           flexShrink: 0,
-          touchAction: 'none',
+          touchAction: touch ? 'pan-y' : 'none',
         }}
       >
         <defs>

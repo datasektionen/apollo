@@ -1176,7 +1176,7 @@ async function captureMobile(browser, fixtures, errors) {
   await page.screenshot({ path: songMobilePath, type: 'png', fullPage: false });
 
   // Scrolled Mobile Now Playing showing Controls + non-scrollable Lyrics preview card
-  await page.locator('div[role="dialog"][aria-label="Now Playing"] h2', { hasText: 'Lyrics' }).scrollIntoViewIfNeeded();
+  await page.locator('[data-lyrics-preview="true"]').scrollIntoViewIfNeeded();
   await page.waitForTimeout(350);
   await waitForStableRender(page);
 

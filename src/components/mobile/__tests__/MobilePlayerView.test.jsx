@@ -285,7 +285,7 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     expect(lyricMatches.length).toBe(1);
     expect(modal.querySelector('[aria-label="Lyrics lines"]')).toBeNull();
 
-    // 4. Opening Fullscreen Lyrics renders scrollable PlayerLyricsView
+    // 4. Opening Fullscreen Lyrics renders scrollable PlayerLyricsView without Synced badge, and suppresses clicks during scroll
     const fullscreenBtn = modal.querySelector('button[aria-label="Open fullscreen lyrics"]');
     expect(fullscreenBtn).not.toBeNull();
     await act(async () => {
@@ -293,6 +293,7 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     });
     const fullscreenDialog = container.querySelector('div[role="dialog"][aria-label="Fullscreen Lyrics"]');
     expect(fullscreenDialog).not.toBeNull();
+    expect(fullscreenDialog.textContent).not.toContain('Synced');
     expect(fullscreenDialog.querySelector('[aria-label="Lyrics lines"]')).not.toBeNull();
     expect(fullscreenDialog.textContent).toContain('Please devote all your time to their care');
 
@@ -305,6 +306,74 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
 
     // 5. Credits section accessible in scroll
     expect(modal.textContent).toContain('Credits');
+  });
+
+  it('hides mobile Lyrics card completely when no lyrics are available and suppresses line clicks while scrolling fullscreen lyrics', async () => {
+    const onSeek = vi.fn();
+    await act(async () => {
+      root.render(
+        <MobileNowPlayingModal
+          isOpen={true}
+          onClose={() => {}}
+          activeQueueItem={mockQueueItem}
+          isPlaying={true}
+          currentTimeSec={10}
+          durationSec={180}
+          onSeek={onSeek}
+          currentPlaybackLyrics={{ useSyncedLyrics: false, lines: [] }}
+          hasCurrentLyrics={false}
+        />
+      );
+    });
+    const modalWithoutLyrics = container.querySelector('div[role="dialog"][aria-label="Now Playing"]');
+    expect(modalWithoutLyrics).not.toBeNull();
+    expect(Array.from(modalWithoutLyrics.querySelectorAll('h2')).map((h) => h.textContent)).not.toContain('Lyrics');
+    expect(modalWithoutLyrics.textContent).not.toContain('No lyrics available');
+
+    // Re-render with lyrics, open fullscreen, simulate touch drag/scroll over a lyric button -> must NOT seek
+    await act(async () => {
+      root.render(
+        <MobileNowPlayingModal
+          isOpen={true}
+          onClose={() => {}}
+          activeQueueItem={mockQueueItem}
+          isPlaying={true}
+          currentTimeSec={10}
+          durationSec={180}
+          onSeek={onSeek}
+          currentPlaybackLyrics={{
+            useSyncedLyrics: true,
+            lines: [
+              { id: 'l1', text: 'First lyric line', startMs: 0 },
+              { id: 'l2', text: 'Second lyric line', startMs: 15000 },
+            ],
+          }}
+          hasCurrentLyrics={true}
+        />
+      );
+    });
+    await act(async () => {
+      container.querySelector('button[aria-label="Open fullscreen lyrics"]').click();
+    });
+    const scroller = container.querySelector('[aria-label="Lyrics lines"]');
+    const secondLineBtn = container.querySelector('button[data-lyric-id="l2"]');
+    expect(scroller).not.toBeNull();
+    expect(secondLineBtn).not.toBeNull();
+
+    // Simulate finger touching down and dragging vertically > 8px before click fires -> suppressed
+    await act(async () => {
+      const pd = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 });
+      Object.defineProperty(pd, 'pointerType', { value: 'touch' });
+      const pm = new MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 100, clientY: 160 });
+      Object.defineProperty(pm, 'pointerType', { value: 'touch' });
+      const pu = new MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 100, clientY: 160 });
+      Object.defineProperty(pu, 'pointerType', { value: 'touch' });
+      secondLineBtn.dispatchEvent(pd);
+      secondLineBtn.dispatchEvent(pm);
+      secondLineBtn.dispatchEvent(pu);
+      secondLineBtn.click();
+    });
+    expect(onSeek).not.toHaveBeenCalled();
   });
 
   it('keeps MobileMiniPlayer card size stable on click without active scale classes', async () => {

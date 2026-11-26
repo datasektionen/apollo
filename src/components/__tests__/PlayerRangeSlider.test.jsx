@@ -184,4 +184,79 @@ describe('PlayerRangeSlider', () => {
 
     view.unmount();
   });
+
+  it('uses directional touch lock in touch mode: hold does nothing, vertical scroll does not mutate, horizontal drag scrubs, and tap sets on release', () => {
+    const onChange = vi.fn();
+    const view = render(
+      <PlayerRangeSlider
+        touch
+        min={0}
+        max={100}
+        step={5}
+        value={50}
+        onChange={onChange}
+        ariaLabel="Metronome"
+      />
+    );
+    const root = view.container.querySelector('.player-slider-root');
+    expect(root.style.touchAction).toBe('pan-y');
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 24,
+      width: 200,
+      height: 24,
+    });
+
+    const makeTouch = (type, clientX, clientY = 12, pointerId = 3) => {
+      const evt = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0 });
+      Object.defineProperty(evt, 'pointerId', { value: pointerId });
+      Object.defineProperty(evt, 'pointerType', { value: 'touch' });
+      return evt;
+    };
+
+    // Hold without release does nothing
+    act(() => {
+      root.dispatchEvent(makeTouch('pointerdown', 150, 12, 3));
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(root.getAttribute('data-dragging')).toBe('false');
+
+    // Vertical scroll locks vertical and never calls onChange
+    act(() => {
+      window.dispatchEvent(makeTouch('pointermove', 151, 32, 3));
+      window.dispatchEvent(makeTouch('pointerup', 151, 44, 3));
+    });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Stationary tap sets value on release (150/200 = 75%)
+    act(() => {
+      root.dispatchEvent(makeTouch('pointerdown', 150, 12, 4));
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(makeTouch('pointerup', 150, 12, 4));
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].target.value).toBe('75');
+
+    // Horizontal scrub locks horizontal and smoothly emits changes
+    onChange.mockClear();
+    act(() => {
+      root.dispatchEvent(makeTouch('pointerdown', 100, 12, 5));
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(makeTouch('pointermove', 160, 14, 5));
+    });
+    expect(root.getAttribute('data-dragging')).toBe('true');
+    expect(onChange.mock.calls[onChange.mock.calls.length - 1][0].target.value).toBe('80');
+    act(() => {
+      window.dispatchEvent(makeTouch('pointerup', 160, 14, 5));
+    });
+    expect(root.getAttribute('data-dragging')).toBe('false');
+
+    view.unmount();
+  });
 });

@@ -1,28 +1,120 @@
 package com.apollo.choir;
 
+import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
     private static final String TAG = "Apollo";
+    private static final int APOLLO_OBSIDIAN_COLOR = Color.parseColor("#050506");
     public static final String PROD_SERVER_URL = "https://apollo.metaspexet.se";
     public static final String DEV_SERVER_URL = "https://192.168.1.218:3000";
     public static final String DEFAULT_SERVER_URL = BuildConfig.DEBUG ? DEV_SERVER_URL : PROD_SERVER_URL;
+
+    private float safeTopDp = 0f;
+    private float safeBottomDp = 0f;
+    private float safeLeftDp = 0f;
+    private float safeRightDp = 0f;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ApolloMediaPlugin.class);
         super.onCreate(savedInstanceState);
+        configureEdgeToEdgeSystemBars();
+    }
+
+    private void configureEdgeToEdgeSystemBars() {
+        Window window = getWindow();
+        if (window == null) return;
+
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+
+        View decorView = window.getDecorView();
+        decorView.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
+
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+        if (controller != null) {
+            // Light (white) icons on Apollo's obsidian dark canvas
+            controller.setAppearanceLightStatusBars(false);
+            controller.setAppearanceLightNavigationBars(false);
+        }
+
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
+                Insets systemAndCutout = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+
+                // Keep top/left/right and non-IME bottom truly edge-to-edge; lift WebView only for the soft keyboard
+                view.setPadding(0, 0, 0, imeVisible ? imeInsets.bottom : 0);
+
+                float density = Math.max(1f, getResources().getDisplayMetrics().density);
+                safeTopDp = systemAndCutout.top / density;
+                safeBottomDp = imeVisible ? 0f : (systemAndCutout.bottom / density);
+                safeLeftDp = systemAndCutout.left / density;
+                safeRightDp = systemAndCutout.right / density;
+
+                if (this.bridge != null && this.bridge.getWebView() != null) {
+                    injectSafeAreaCssInsets(this.bridge.getWebView());
+                }
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(contentView);
+        }
+    }
+
+    private void injectSafeAreaCssInsets(WebView webView) {
+        if (webView == null) return;
+        final String js = String.format(
+            Locale.US,
+            "(function(){var r=document.documentElement;if(!r)return;" +
+            "r.style.setProperty('--apollo-safe-top','%.2fpx');" +
+            "r.style.setProperty('--apollo-safe-bottom','%.2fpx');" +
+            "r.style.setProperty('--apollo-safe-left','%.2fpx');" +
+            "r.style.setProperty('--apollo-safe-right','%.2fpx');})();",
+            safeTopDp,
+            safeBottomDp,
+            safeLeftDp,
+            safeRightDp
+        );
+        webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
     @Override
@@ -30,6 +122,7 @@ public class MainActivity extends BridgeActivity {
         super.onStart();
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
+            webView.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
             WebSettings settings = webView.getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setDomStorageEnabled(true);
@@ -60,6 +153,12 @@ public class MainActivity extends BridgeActivity {
             });
 
             webView.setWebViewClient(new BridgeWebViewClient(this.bridge) {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    injectSafeAreaCssInsets(view);
+                }
+
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     if (request != null && request.getUrl() != null) {
@@ -106,6 +205,8 @@ public class MainActivity extends BridgeActivity {
                     }
                 }
             });
+
+            injectSafeAreaCssInsets(webView);
         }
     }
 

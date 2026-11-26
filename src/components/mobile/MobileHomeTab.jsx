@@ -44,18 +44,20 @@ export function MobileHomeTab({
 
   return (
     <div className="flex-1 overflow-y-auto pb-40 select-none">
-      {/* Sticky Obsidian Top Header: User Avatar + "Home" + Apollo Mark */}
-      <div className="sticky top-0 z-20 flex items-center gap-3 bg-[var(--player-bg-canvas-translucent)] px-4 pt-3 pb-3 backdrop-blur-md border-b border-[var(--player-border-subtle)]">
-        <button
-          type="button"
-          onClick={onOpenUserMenu}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
-          aria-label="User Menu"
-        >
-          <CircleUserRound size={20} />
-        </button>
-        <h1 className="text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">Home</h1>
-        <BrandMark className="ml-auto h-6 w-6 opacity-90" alt="" />
+      {/* Sticky Obsidian Top Header: extends frosted surface edge-to-edge under status bar */}
+      <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
+        <div className="flex items-center gap-3 px-4 pt-3 pb-3">
+          <button
+            type="button"
+            onClick={onOpenUserMenu}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+            aria-label="User Menu"
+          >
+            <CircleUserRound size={20} />
+          </button>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">Home</h1>
+          <BrandMark className="ml-auto h-6 w-6 opacity-90" alt="" />
+        </div>
       </div>
 
       {/* Editorial Show Hero (Typography-First, Stacked Parity with Playlist & Desktop) */}

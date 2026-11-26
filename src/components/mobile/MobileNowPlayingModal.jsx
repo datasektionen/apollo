@@ -101,6 +101,158 @@ function MobileSliderControl({
   );
 }
 
+function MobileLyricsPreviewCard({ lyrics, currentTimeMs, onOpenFullscreen }) {
+  const viewportRef = useRef(null);
+  const trackRef = useRef(null);
+  const lineElementsRef = useRef(new Map());
+  const touchStartRef = useRef(null);
+  const suppressOpenRef = useRef(false);
+  const hasMeasuredRef = useRef(false);
+  const [translateY, setTranslateY] = useState(0);
+
+  const rawLines = Array.isArray(lyrics?.lines) ? lyrics.lines : [];
+  const isSynced = lyrics?.useSyncedLyrics === true;
+  const placedLines = useMemo(() => getPlacedLyricLines(rawLines), [rawLines]);
+  const currentEntry = isSynced
+    ? placedLines.reduce((curr, entry) => (entry.startMs <= currentTimeMs ? entry : curr), null)
+    : null;
+  const currentLineId = currentEntry?.line?.id || null;
+  const currentStartMs = currentEntry?.startMs ?? null;
+  const firstPlacedId = placedLines[0]?.line?.id || null;
+
+  useEffect(() => {
+    const computeOffset = () => {
+      const viewport = viewportRef.current;
+      const track = trackRef.current;
+      if (!viewport || !track) return;
+      const viewportH = viewport.clientHeight;
+      const trackH = track.scrollHeight;
+      const maxOffset = Math.max(0, trackH - viewportH);
+
+      if (!isSynced || !currentLineId || currentLineId === firstPlacedId) {
+        setTranslateY(0);
+        hasMeasuredRef.current = true;
+        return;
+      }
+
+      const activeEl = lineElementsRef.current.get(currentLineId);
+      if (!activeEl) {
+        setTranslateY(0);
+        hasMeasuredRef.current = true;
+        return;
+      }
+      const desired = activeEl.offsetTop - ((viewportH - activeEl.offsetHeight) / 2);
+      const clamped = Math.max(0, Math.min(maxOffset, desired));
+      setTranslateY(clamped);
+      hasMeasuredRef.current = true;
+    };
+
+    computeOffset();
+    if (typeof ResizeObserver !== 'undefined' && viewportRef.current) {
+      const ro = new ResizeObserver(computeOffset);
+      ro.observe(viewportRef.current);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [currentLineId, firstPlacedId, isSynced, rawLines]);
+
+  return (
+    <section className="space-y-3 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--player-border-subtle)] pb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <MicVocal size={17} className="shrink-0 text-[var(--player-accent-text)]" />
+          <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
+            Lyrics
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenFullscreen}
+          aria-label="Open fullscreen lyrics"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--player-text-secondary)] hover:border-[var(--player-accent-border)] hover:text-[var(--player-text-primary)] transition-colors"
+        >
+          <Maximize2 size={12} />
+          <span>Fullscreen</span>
+        </button>
+      </div>
+
+      {/* Non-scrollable viewport: smooth GPU-translated active line with 52px top/bottom padding so first & last lines sit completely clear of the 44px edge fade */}
+      <button
+        ref={viewportRef}
+        type="button"
+        aria-label="Tap to open lyrics in fullscreen"
+        data-lyrics-preview="true"
+        onTouchStart={(event) => {
+          suppressOpenRef.current = false;
+          const pt = event.touches?.[0];
+          touchStartRef.current = pt ? { x: pt.clientX, y: pt.clientY } : null;
+        }}
+        onTouchMove={(event) => {
+          const start = touchStartRef.current;
+          const pt = event.touches?.[0];
+          if (!start || !pt) return;
+          if (Math.abs(pt.clientX - start.x) > 10 || Math.abs(pt.clientY - start.y) > 10) {
+            suppressOpenRef.current = true;
+          }
+        }}
+        onClick={() => {
+          if (suppressOpenRef.current) {
+            suppressOpenRef.current = false;
+            return;
+          }
+          onOpenFullscreen();
+        }}
+        className="player-lyrics-preview-fade relative block h-[228px] w-full overflow-hidden rounded-xl text-left touch-pan-y focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+        style={{ touchAction: 'pan-y' }}
+      >
+        <div
+          ref={trackRef}
+          data-lyrics-preview-track="true"
+          className="space-y-3.5 pt-[52px] pb-[52px]"
+          style={{
+            transform: `translate3d(0, ${-translateY}px, 0)`,
+            transition: hasMeasuredRef.current ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+            willChange: 'transform',
+          }}
+        >
+          {rawLines.map((line, index) => {
+            const text = String(line?.text ?? '').trim();
+            if (!text) {
+              return <div key={line?.id || `blank-${index}`} className="h-3" aria-hidden="true" />;
+            }
+            const lineStartMs = line?.startMs == null || line.startMs === '' ? null : Number(line.startMs);
+            const isCurrent = isSynced && line.id === currentLineId;
+            const isPast = isSynced
+              && currentStartMs != null
+              && Number.isFinite(lineStartMs)
+              && lineStartMs < currentStartMs;
+            const state = !isSynced ? 'static' : (isCurrent ? 'current' : (isPast ? 'past' : 'upcoming'));
+            const lineClass = state === 'current' || state === 'static'
+              ? 'font-extrabold text-[var(--player-text-primary)]'
+              : (state === 'past'
+                  ? 'font-semibold text-[var(--player-lyric-past)]'
+                  : 'font-semibold text-[var(--player-lyric-upcoming)]');
+            return (
+              <p
+                key={line?.id || `line-${index}`}
+                ref={(el) => {
+                  if (!line?.id) return;
+                  if (el) lineElementsRef.current.set(line.id, el);
+                  else lineElementsRef.current.delete(line.id);
+                }}
+                data-lyric-preview-state={state}
+                className={`text-lg leading-snug tracking-tight transition-colors duration-200 ${lineClass}`}
+              >
+                {text}
+              </p>
+            );
+          })}
+        </div>
+      </button>
+    </section>
+  );
+}
+
 export function MobileNowPlayingModal({
   isOpen,
   onClose,
@@ -196,54 +348,11 @@ export function MobileNowPlayingModal({
   }, [activeQueueItem?.projectId, session]);
 
   const currentTimeMs = Math.max(0, Number(currentTimeSec || 0) * 1000);
-  const lyricPreviewWindow = useMemo(() => {
+  const hasVisibleLyrics = useMemo(() => {
+    if (!hasCurrentLyrics) return false;
     const rawLines = Array.isArray(currentPlaybackLyrics?.lines) ? currentPlaybackLyrics.lines : [];
-    const isSynced = currentPlaybackLyrics?.useSyncedLyrics === true;
-    const nonEmptyLines = rawLines
-      .map((line, index) => ({
-        id: line?.id || `line-${index}`,
-        text: String(line?.text ?? '').trim(),
-        startMs: line?.startMs == null || line.startMs === '' ? null : Number(line.startMs),
-      }))
-      .filter((line) => line.text.length > 0);
-    if (!nonEmptyLines.length) {
-      return { isSynced: false, lines: [], hasMore: false };
-    }
-
-    const placed = isSynced
-      ? getPlacedLyricLines(rawLines).filter((entry) => String(entry.line?.text ?? '').trim().length > 0)
-      : [];
-    const currentEntry = isSynced
-      ? placed.reduce((curr, entry) => (entry.startMs <= currentTimeMs ? entry : curr), null)
-      : null;
-    const currentLineId = currentEntry?.line?.id || null;
-    const currentStartMs = currentEntry?.startMs ?? null;
-
-    const maxVisible = 5;
-    let startIdx = 0;
-    if (isSynced && currentLineId) {
-      const activeIdx = nonEmptyLines.findIndex((line) => line.id === currentLineId);
-      if (activeIdx > 1) {
-        startIdx = Math.min(activeIdx - 1, Math.max(0, nonEmptyLines.length - maxVisible));
-      }
-    }
-    const lines = nonEmptyLines.slice(startIdx, startIdx + maxVisible).map((line) => {
-      const isCurrent = isSynced && line.id === currentLineId;
-      const isPast = isSynced
-        && currentStartMs != null
-        && Number.isFinite(line.startMs)
-        && line.startMs < currentStartMs;
-      return {
-        ...line,
-        state: !isSynced ? 'static' : (isCurrent ? 'current' : (isPast ? 'past' : 'upcoming')),
-      };
-    });
-    return {
-      isSynced: isSynced && placed.length > 0,
-      lines,
-      hasMore: nonEmptyLines.length > lines.length || startIdx > 0,
-    };
-  }, [currentPlaybackLyrics, currentTimeMs]);
+    return rawLines.some((line) => String(line?.text ?? '').trim().length > 0);
+  }, [currentPlaybackLyrics, hasCurrentLyrics]);
 
   if (!isOpen || !activeQueueItem) return null;
 
@@ -367,36 +476,38 @@ export function MobileNowPlayingModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] pt-safe pb-safe select-none animate-in fade-in slide-in-from-bottom-8 duration-200 overflow-y-auto"
+      className="fixed inset-0 z-50 flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] select-none animate-in fade-in slide-in-from-bottom-8 duration-200 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
     >
-      {/* Top Header */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between px-4 bg-[var(--player-bg-canvas-translucent)] backdrop-blur-md border-b border-[var(--player-border-subtle)] shrink-0">
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
-          aria-label="Collapse player"
-        >
-          <ChevronDown size={24} />
-        </button>
+      {/* Top Header: frosted obsidian extends cleanly behind top status bar */}
+      <header className="sticky top-0 z-20 shrink-0 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
+        <div className="flex h-14 items-center justify-between px-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+            aria-label="Collapse player"
+          >
+            <ChevronDown size={24} />
+          </button>
 
-        <div className="min-w-0 flex-1 px-2 text-center">
-          <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
-            Playing from
+          <div className="min-w-0 flex-1 px-2 text-center">
+            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+              Playing from
+            </div>
+            <div className="truncate text-xs font-semibold text-[var(--player-text-primary)]">
+              {collectionName}
+            </div>
           </div>
-          <div className="truncate text-xs font-semibold text-[var(--player-text-primary)]">
-            {collectionName}
-          </div>
+
+          <div className="w-10" />
         </div>
-
-        <div className="w-10" />
       </header>
 
       {/* Main View Area */}
-      <div className="px-5 pt-5 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] space-y-6 max-w-lg mx-auto w-full">
+      <div className="px-5 pt-5 pb-[calc(4rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] space-y-6 max-w-lg mx-auto w-full">
         {/* ============================================================ */}
         {/* 1. TOP FOLD: Track Title, Scrubber, Media Transport          */}
         {/* ============================================================ */}
@@ -643,67 +754,15 @@ export function MobileNowPlayingModal({
         </section>
 
         {/* ============================================================ */}
-        {/* 3. SCROLL SECTION: Lyrics Preview (non-scrollable; tap for fullscreen) */}
+        {/* 3. SCROLL SECTION: Lyrics Preview (omitted when no lyrics)   */}
         {/* ============================================================ */}
-        <section className="space-y-3 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--player-border-subtle)] pb-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <MicVocal size={17} className="shrink-0 text-[var(--player-accent-text)]" />
-              <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
-                Lyrics
-              </h2>
-            </div>
-            {hasCurrentLyrics && lyricPreviewWindow.lines.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setLyricsFullscreen(true)}
-                aria-label="Open fullscreen lyrics"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--player-text-secondary)] hover:border-[var(--player-accent-border)] hover:text-[var(--player-text-primary)] transition-colors"
-              >
-                <Maximize2 size={12} />
-                <span>Fullscreen</span>
-              </button>
-            ) : null}
-          </div>
-
-          {hasCurrentLyrics && lyricPreviewWindow.lines.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setLyricsFullscreen(true)}
-              aria-label="Tap to open lyrics in fullscreen"
-              className="relative block w-full overflow-hidden rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
-            >
-              <div className="space-y-3 py-1">
-                {lyricPreviewWindow.lines.map((line) => {
-                  const lineClass = line.state === 'current' || line.state === 'static'
-                    ? 'font-extrabold text-[var(--player-text-primary)]'
-                    : (line.state === 'past'
-                        ? 'font-semibold text-[var(--player-lyric-past)]'
-                        : 'font-semibold text-[var(--player-lyric-upcoming)]');
-                  return (
-                    <p
-                      key={line.id}
-                      data-lyric-preview-state={line.state}
-                      className={`text-lg leading-snug tracking-tight ${lineClass}`}
-                    >
-                      {line.text}
-                    </p>
-                  );
-                })}
-              </div>
-              {lyricPreviewWindow.hasMore ? (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[var(--player-bg-surface)] to-transparent"
-                />
-              ) : null}
-            </button>
-          ) : (
-            <div className="py-8 text-center text-sm text-[var(--player-text-muted)]">
-              No lyrics available for this song.
-            </div>
-          )}
-        </section>
+        {hasVisibleLyrics ? (
+          <MobileLyricsPreviewCard
+            lyrics={currentPlaybackLyrics}
+            currentTimeMs={currentTimeMs}
+            onOpenFullscreen={() => setLyricsFullscreen(true)}
+          />
+        ) : null}
 
         {/* ============================================================ */}
         {/* 4. SCROLL SECTION: Credits                                   */}
@@ -815,38 +874,32 @@ export function MobileNowPlayingModal({
       {/* ============================================================ */}
       {/* FULLSCREEN SCROLLABLE LYRICS MODAL                           */}
       {/* ============================================================ */}
-      {isLyricsFullscreen && hasCurrentLyrics ? (
+      {isLyricsFullscreen && hasVisibleLyrics ? (
         <div
-          className="fixed inset-0 z-[60] flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] pt-safe pb-safe select-none animate-in fade-in duration-150"
+          className="fixed inset-0 z-[60] flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] select-none animate-in fade-in duration-150"
           role="dialog"
           aria-modal="true"
           aria-label="Fullscreen Lyrics"
         >
-          <header className="shrink-0 flex h-14 items-center justify-between border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] px-4 backdrop-blur-md">
-            <div className="flex w-16 shrink-0 justify-start">
+          <header className="shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md">
+            <div className="flex h-14 items-center justify-between px-4">
               <button
                 type="button"
                 onClick={() => setLyricsFullscreen(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
                 aria-label="Close fullscreen lyrics"
               >
                 <ChevronDown size={24} />
               </button>
-            </div>
-            <div className="min-w-0 flex-1 px-2 text-center">
-              <div className="truncate text-sm font-bold text-[var(--player-text-primary)]">
-                {title}
+              <div className="min-w-0 flex-1 px-2 text-center">
+                <div className="truncate text-sm font-bold text-[var(--player-text-primary)]">
+                  {title}
+                </div>
+                <div className="truncate text-[11px] font-medium text-[var(--player-text-secondary)]">
+                  {subtitle}
+                </div>
               </div>
-              <div className="truncate text-[11px] font-medium text-[var(--player-text-secondary)]">
-                {subtitle}
-              </div>
-            </div>
-            <div className="flex w-16 shrink-0 justify-end">
-              {lyricPreviewWindow.isSynced ? (
-                <span className="rounded-full border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--player-accent-text)]">
-                  Synced
-                </span>
-              ) : null}
+              <div className="w-10 shrink-0" />
             </div>
           </header>
 
@@ -862,7 +915,7 @@ export function MobileNowPlayingModal({
             />
           </div>
 
-          <div className="shrink-0 border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] px-5 pt-3 pb-4 backdrop-blur-md">
+          <div className="shrink-0 border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] px-5 pt-3 pb-[calc(1rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] backdrop-blur-md">
             <div className="mx-auto max-w-lg space-y-2.5">
               <div className="space-y-1">
                 <PlayerRangeSlider
