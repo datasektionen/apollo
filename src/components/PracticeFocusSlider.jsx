@@ -139,6 +139,7 @@ export function PracticeFocusSlider({
   const movedDuringDragRef = useRef(false);
   const startClientXRef = useRef(0);
   const pointerFocusingRef = useRef(false);
+  const pointerFocusedRef = useRef(false);
   const rawShadowId = useId();
   const shadowFilterId = useMemo(
     () => `player-focus-shadow-${rawShadowId.replace(/[^a-zA-Z0-9_-]/g, '')}`,
@@ -246,6 +247,7 @@ export function PracticeFocusSlider({
     if (event.detail > 1) return;
     event.preventDefault();
     pointerFocusingRef.current = true;
+    pointerFocusedRef.current = true;
     setFocusVisible(false);
     containerRef.current?.focus({ preventScroll: true });
     pointerFocusingRef.current = false;
@@ -286,20 +288,93 @@ export function PracticeFocusSlider({
     dragPointerIdRef.current = null;
     setDragging(false);
     onDragIndexChange?.(null);
-  }, [dragging, onDragIndexChange]);
+    const node = containerRef.current;
+    if (node && event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const pad = Math.round(PAD_SVG * scale * 100) / 100;
+        const inside = (
+          event.clientX >= rect.left - pad
+          && event.clientX <= rect.right + pad
+          && event.clientY >= rect.top
+          && event.clientY <= rect.bottom
+        );
+        if (!inside) {
+          setHovered(false);
+        }
+      }
+    }
+  }, [dragging, onDragIndexChange, scale]);
 
   useEffect(() => {
     if (!dragging || typeof window === 'undefined') return undefined;
-    const handleGlobalUp = () => finishDrag();
+    const handleGlobalUp = (event) => finishDrag(event);
+    const handleWindowBlur = () => {
+      finishDrag();
+      setHovered(false);
+      setFocusVisible(false);
+    };
     window.addEventListener('pointerup', handleGlobalUp);
     window.addEventListener('pointercancel', handleGlobalUp);
     window.addEventListener('mouseup', handleGlobalUp);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('pointerup', handleGlobalUp);
       window.removeEventListener('pointercancel', handleGlobalUp);
       window.removeEventListener('mouseup', handleGlobalUp);
+      window.removeEventListener('blur', handleWindowBlur);
     };
   }, [dragging, finishDrag]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
+    const clearTransientHover = () => {
+      setHovered(false);
+      setFocusVisible(false);
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) clearTransientHover();
+    };
+    const handleWindowFocus = () => {
+      const node = containerRef.current;
+      if (!node) return;
+      let stillHovered = false;
+      try {
+        stillHovered = Boolean(node.matches?.(':hover'));
+      } catch {
+        stillHovered = false;
+      }
+      if (!stillHovered) {
+        setHovered(false);
+      }
+    };
+    window.addEventListener('blur', clearTransientHover);
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', clearTransientHover);
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hovered || dragging || typeof window === 'undefined') return undefined;
+    const handlePointerMoveOutside = (event) => {
+      const node = containerRef.current;
+      if (!node) return;
+      const targetInside = event.target instanceof Node && node.contains(event.target);
+      if (!targetInside) {
+        setHovered(false);
+      }
+    };
+    window.addEventListener('pointermove', handlePointerMoveOutside, { capture: true, passive: true });
+    window.addEventListener('mousemove', handlePointerMoveOutside, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMoveOutside, { capture: true });
+      window.removeEventListener('mousemove', handlePointerMoveOutside, { capture: true });
+    };
+  }, [hovered, dragging]);
 
   const handleKeyDown = (event) => {
     if (disabled) return;
@@ -384,11 +459,22 @@ export function PracticeFocusSlider({
       data-focus-state={visual.state}
       data-hovered={isHoverLayerVisible ? 'true' : 'false'}
       onMouseEnter={() => !disabled && setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => {
-        if (!disabled && !pointerFocusingRef.current) setFocusVisible(true);
+      onMouseMove={() => {
+        if (!disabled && !hovered) setHovered(true);
       }}
-      onBlur={() => setFocusVisible(false)}
+      onMouseLeave={() => setHovered(false)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => {
+        if (!disabled && !pointerFocusingRef.current && !pointerFocusedRef.current) {
+          setFocusVisible(true);
+        }
+      }}
+      onBlur={() => {
+        setFocusVisible(false);
+        if (typeof document === 'undefined' || document.activeElement !== containerRef.current) {
+          pointerFocusedRef.current = false;
+        }
+      }}
       onKeyDown={handleKeyDown}
       onDoubleClick={() => {
         if (!disabled) onDoubleClick?.();
@@ -541,6 +627,18 @@ export function PracticeFocusSlider({
               fill="var(--player-focus-accent)"
             />
           ) : null}
+
+          {/* 2.5. Center detent tick (stays visible on hover to match bipolar sliders; sits beneath active handle at CENTER) */}
+          <rect
+            data-hover-center-tick="true"
+            x={geometry.cxM - ((1.5 / scale) / 2)}
+            y={CY - ((10 / scale) / 2)}
+            width={1.5 / scale}
+            height={10 / scale}
+            rx={(1.5 / scale) / 2}
+            ry={(1.5 / scale) / 2}
+            fill="rgba(255, 255, 255, 0.45)"
+          />
 
           {/* 3. Left & right circular socket outlines (never at cxM, omit active MIN/MAX side) */}
           {visual.state !== 'MIN' ? (

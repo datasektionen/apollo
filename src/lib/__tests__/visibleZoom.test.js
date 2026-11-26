@@ -2,7 +2,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createWaveformBuilder } from '../waveformData';
 import { waveformRasterBudget } from '../waveformRenderer';
 import { waveformScheduler } from '../waveformScheduler';
-import { prepareVisibleZoom, releaseZoomBitmaps } from '../visibleZoom';
+import {
+  hasZoomBitmap,
+  mergeZoomBitmaps,
+  prepareVisibleZoom,
+  releaseStoredZoomBitmaps,
+  releaseZoomBitmaps,
+  takeZoomBitmap,
+  visibleZoomViews,
+} from '../visibleZoom';
 
 let frames;
 afterEach(() => {
@@ -67,4 +75,61 @@ it('holds the zoom until the visible window has been painted', async () => {
   expect(bitmaps.get('clip').leftPx).toBe(0);
   releaseZoomBitmaps(bitmaps);
   cancel();
+});
+
+it('resolves per-row/per-clip colors and rejects cached bitmaps whose color does not match', async () => {
+  installFrame();
+  const pcm = new Float32Array(1024).fill(0.25);
+  const pyramid = createWaveformBuilder({ sampleRate: 8000, length: 1024, numberOfChannels: 1 });
+  pyramid.append(0, 0, pcm);
+  const finishedPyramid = pyramid.finish();
+  const audioBuffer = { sampleRate: 8000, length: 1024, numberOfChannels: 1, getChannelData: () => pcm };
+
+  const ready = vi.fn();
+  const cancel = prepareVisibleZoom({
+    views: [{
+      key: 'group:choir', leftPx: 0, widthPx: 32, height: 64, pixelsPerMs: 1, dpr: 1, cropStartMs: null,
+      displayMode: 'linear', showRms: false, globalPeakAmplitude: 1, stereo: false,
+      clips: [{
+        buffer: audioBuffer, pyramid: finishedPyramid, blobId: 'b1', cropStartMs: 0, cropEndMs: 128,
+        clipLeftPx: 0, clipWidthPx: 32, color: 'rgba(52, 211, 153, 0.78)',
+      }],
+    }],
+    onReady: ready,
+  });
+  await flush();
+  const bitmaps = ready.mock.calls[0][0];
+  mergeZoomBitmaps(bitmaps);
+
+  expect(hasZoomBitmap('group:choir', 1, null, 'rgba(52, 211, 153, 0.78)', false)).toBe(true);
+  expect(hasZoomBitmap('group:choir', 1, null, 'rgba(123, 173, 255, 0.75)', false)).toBe(false);
+
+  // Taking with a mismatched color rejects and releases the bitmap instead of painting wrong color.
+  expect(takeZoomBitmap('group:choir', 1, null, 'rgba(192, 132, 252, 0.78)', false)).toBeNull();
+  releaseStoredZoomBitmaps();
+  cancel();
+
+  // Verify visibleZoomViews uses per-row/per-clip color callbacks when provided.
+  const views = visibleZoomViews({
+    rows: [
+      { kind: 'group', nodeId: 'g1', height: 80, role: 'choir' },
+      { kind: 'track', height: 80, track: { id: 't1', clips: [{ id: 'c1', blobId: 'b1', timelineStartMs: 0, cropStartMs: 0, cropEndMs: 100 }] } },
+    ],
+    rowTops: [0, 80],
+    vertical: { top: 0, height: 200 },
+    groupClipsByNode: new Map([['g1', [{ blobId: 'b1', startMs: 0, durationMs: 100, cropStartMs: 0, cropEndMs: 100 }]]]),
+    segment: { origin: 0, left: 0, logical: 0, width: 800 },
+    pixelsPerMs: 10,
+    viewportWidth: 800,
+    dpr: 1,
+    display: {
+      getGroupColor: () => 'rgba(52, 211, 153, 0.78)',
+      getClipColor: () => 'rgba(192, 132, 252, 0.90)',
+      groupColor: 'rgba(0, 0, 0, 0)',
+      clipColor: 'rgba(0, 0, 0, 0)',
+    },
+    getBuffer: () => audioBuffer,
+  });
+  expect(views.find((v) => v.key === 'group:g1')?.clips[0].color).toBe('rgba(52, 211, 153, 0.78)');
+  expect(views.find((v) => v.key.startsWith('c1'))?.clips[0].color).toBe('rgba(192, 132, 252, 0.90)');
 });

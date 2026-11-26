@@ -109,6 +109,9 @@ describe('PracticeFocusSlider', () => {
 
       const goldTracks = hoverLayer.querySelectorAll('rect[fill="var(--player-focus-accent)"]');
       expect(goldTracks.length).toBe(tc.hasGoldTrack ? 1 : 0);
+
+      const hoverCenterTick = hoverLayer.querySelector('[data-hover-center-tick="true"]');
+      expect(hoverCenterTick).not.toBeNull();
     }
 
     // Cross-fade into hover layer on mouseEnter and back on mouseLeave
@@ -259,6 +262,39 @@ describe('PracticeFocusSlider', () => {
       root.blur();
     });
     expect(root.getAttribute('data-hovered')).toBe('false');
+
+    view.unmount();
+  });
+
+  it('clears hover and does not get stuck when switching apps after pointer interaction (Firefox macOS flow)', () => {
+    const view = render(<PracticeFocusSlider valueIndex={ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX} />);
+    const root = view.container.querySelector('[role="slider"]');
+    const svg = view.container.querySelector('svg');
+
+    // Hover and press down to change value, leaving cursor over slider
+    act(() => {
+      root.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    dispatchPointer(svg, 'pointerdown', 120);
+    dispatchPointer(window, 'pointerup', 120);
+    expect(document.activeElement).toBe(root);
+    expect(root.getAttribute('data-hovered')).toBe('true');
+
+    // Switch to another app without moving mouse -> window blur fires (element stays activeElement)
+    act(() => {
+      root.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(root.getAttribute('data-hovered')).toBe('false');
+
+    // Switch back to the app with mouse elsewhere -> browser re-fires focus on activeElement
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      root.dispatchEvent(new FocusEvent('focus', { bubbles: false }));
+    });
+    expect(root.getAttribute('data-hovered')).toBe('false');
+    expect(root.querySelector('[data-layer="rest"]').style.opacity).toBe('1');
+    expect(root.querySelector('[data-layer="hover"]').style.opacity).toBe('0');
 
     view.unmount();
   });

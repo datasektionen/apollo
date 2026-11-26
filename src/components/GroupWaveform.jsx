@@ -95,8 +95,10 @@ export default function GroupWaveform({
     buffersRef.current = buffers;
   }
   const mediaBuffers = buffersRef.current;
+  const hasMissingClip = clips.some((clip) => flaggedMissing(missingMediaBlobIds, clip.blobId));
+  const resolvedActivityColor = hasMissingClip ? MISSING_COLOR : (activityColor || ACTIVITY_COLOR);
   const [status, setStatus] = useState(() => (
-    (bitmapKey && hasZoomBitmap(bitmapKey, pixelsPerMs)) ? 'ready' : 'loading'
+    (bitmapKey && hasZoomBitmap(bitmapKey, pixelsPerMs, null, resolvedActivityColor, stereo)) ? 'ready' : 'loading'
   ));
   const [showLoadingPlaceholder, setShowLoadingPlaceholder] = useState(false);
   useEffect(() => {
@@ -128,7 +130,8 @@ export default function GroupWaveform({
   const viewportPx = viewportRef.current;
   const drawRef = useRef(null);
   drawRef.current = {
-    pixelsPerMs, height, globalPeakAmplitude, displayMode, showRms, missingMediaBlobIds, extentPx, stereo, activityColor,
+    pixelsPerMs, height, globalPeakAmplitude, displayMode, showRms, missingMediaBlobIds, extentPx, stereo,
+    activityColor, resolvedActivityColor,
   };
   const localReturn = Number.isFinite(returnViewportLeftPx) ? returnViewportLeftPx : null;
   // Sources are pinned for every clip on the retained canvas, margins included.
@@ -158,7 +161,7 @@ export default function GroupWaveform({
   prepareRef.current = () => {
     const surface = surfaceRef.current;
     if (!surface) return false;
-    const prepared = takeZoomBitmap(bitmapKey, zoom);
+    const prepared = takeZoomBitmap(bitmapKey, zoom, null, resolvedActivityColor, stereo);
     if (prepared) {
       pictureRef.current = picture;
       surface.setViewport(viewportLeftPx);
@@ -281,7 +284,9 @@ export default function GroupWaveform({
             clipWidthPx: Math.max(...readyClips.map((c) => c.clipLeftPx + c.clipWidthPx)) - Math.min(...readyClips.map((c) => c.clipLeftPx)),
             ...strip,
             height: drawState.height,
-            color: drawState.missingMediaBlobIds?.size ? MISSING_COLOR : (drawState.activityColor || ACTIVITY_COLOR),
+            color: list.some((clip) => flaggedMissing(drawState.missingMediaBlobIds, clip.blobId))
+              ? MISSING_COLOR
+              : (drawState.activityColor || ACTIVITY_COLOR),
             displayMode: drawState.displayMode,
             globalPeakAmplitude: drawState.globalPeakAmplitude,
             showRms: drawState.showRms,
@@ -305,7 +310,13 @@ export default function GroupWaveform({
       surfaceRef.current = surface;
       surface.setViewport(placementRef.current.left);
       surface.setReturnViewport(placementRef.current.returnLeft);
-      const prepared = takeZoomBitmap(bitmapKey, drawRef.current.pixelsPerMs);
+      const prepared = takeZoomBitmap(
+        bitmapKey,
+        drawRef.current.pixelsPerMs,
+        null,
+        drawRef.current.resolvedActivityColor,
+        drawRef.current.stereo
+      );
       if (prepared) {
         surface.showPrepared({
           extentPx: drawState.extentPx, viewportWidthPx: measured.viewportWidthPx,

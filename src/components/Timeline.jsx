@@ -33,7 +33,13 @@ import { isPrimaryModifierPressed } from '../utils/keyboard';
 import { reportUserError } from '../utils/errorReporter';
 import { createId } from '../utils/id';
 import { isClipMediaMissing } from '../utils/mediaErrors';
-import { getDawRolePalette } from '../utils/trackRoles';
+import {
+  getDawRolePalette,
+  isGroupParentRole,
+  isTrackRole,
+  mapGroupParentRoleToTrackRole,
+  normalizeGroupRole,
+} from '../utils/trackRoles';
 import {
   calculateLyricStartMovePreview,
   getLyricLineEndMs,
@@ -382,6 +388,35 @@ function Timeline({
 
   const effectiveMix = useMemo(() => getEffectiveTrackMix(project), [project]);
   const trackStateById = effectiveMix.statesByTrackId;
+
+  const groupEffectiveRoleByNodeId = useMemo(() => {
+    const map = new Map();
+    const tree = project?.trackTree || [];
+    const groupById = new Map();
+    for (const node of tree) {
+      if (node.kind === 'group') groupById.set(node.id, node);
+    }
+    for (const [nodeId, node] of groupById) {
+      let forcedRole = null;
+      let parentId = node.parentId || null;
+      while (parentId) {
+        const parent = groupById.get(parentId);
+        if (!parent) break;
+        const parentRole = normalizeGroupRole(parent.role);
+        if (isGroupParentRole(parentRole)) {
+          forcedRole = mapGroupParentRoleToTrackRole(parentRole);
+          break;
+        }
+        if (isTrackRole(parentRole)) {
+          forcedRole = parentRole;
+          break;
+        }
+        parentId = parent.parentId || null;
+      }
+      map.set(nodeId, forcedRole || normalizeGroupRole(node.role));
+    }
+    return map;
+  }, [project?.trackTree]);
 
   const trackRowByTrackId = useMemo(() => {
     const map = new Map();
@@ -1082,6 +1117,26 @@ function Timeline({
   const activePreloadRef = useRef(null);
   const pendingTimeoutRef = useRef(null);
 
+  const getGroupWaveformColor = useCallback((groupNodeId, fallbackRole) => {
+    const effectiveRole = groupEffectiveRoleByNodeId.get(groupNodeId) || fallbackRole;
+    return getDawRolePalette(effectiveRole).groupWaveform;
+  }, [groupEffectiveRoleByNodeId]);
+
+  const getClipWaveformColor = useCallback((track, clip) => {
+    if (!track || !clip) return CLIP_WAVEFORM_COLOR;
+    const missingMedia = isClipMediaMissing(clip, missingMediaBlobIds, audioManager.mediaCache);
+    if (missingMedia) return MISSING_CLIP_WAVEFORM_COLOR;
+    const trackState = trackStateById.get(track.id);
+    const trackClips = renderedClipsByTrackId.get(track.id) || track.clips || [];
+    const hasAnyAudibleClip = trackClips.some((entry) => !entry.muted);
+    const trackInactive = Boolean(
+      !trackState?.audible || (trackClips.length > 0 && !hasAnyAudibleClip)
+    );
+    if (trackInactive || Boolean(clip.muted)) return MUTED_CLIP_WAVEFORM_COLOR;
+    const trackRole = (trackEffectiveRoleById && trackEffectiveRoleById[track.id]) || track.role;
+    return getDawRolePalette(trackRole).waveform;
+  }, [missingMediaBlobIds, trackStateById, renderedClipsByTrackId, trackEffectiveRoleById]);
+
   const getChildViewsForGroup = useCallback((groupNodeId) => {
     if (!project?.trackTree || !project?.tracks || !(containerWidth > 0) || !(pixelsPerMs > 0)) {
       return { views: [], expectedCount: 0 };
@@ -1115,8 +1170,32 @@ function Timeline({
       }
     }
 
-    const groupNode = (project.trackTree || []).find((node) => node.kind === 'group' && node.id === groupNodeId);
-    const groupRows = groupNode ? [{ kind: 'group', nodeId: groupNodeId, height: 80 }] : [];
+    const groupNodesById = new Map(
+      (project.trackTree || [])
+        .filter((node) => node.kind === 'group')
+        .map((node) => [node.id, node])
+    );
+    const groupRows = [];
+    const targetGroupNode = groupNodesById.get(groupNodeId);
+    if (targetGroupNode) {
+      const queue = [targetGroupNode];
+      const visited = new Set([targetGroupNode.id]);
+      while (queue.length) {
+        const current = queue.shift();
+        groupRows.push({
+          kind: 'group',
+          nodeId: current.id,
+          role: groupEffectiveRoleByNodeId.get(current.id) || current.role,
+          height: 80,
+        });
+        for (const candidate of groupNodesById.values()) {
+          if (candidate.parentId === current.id && !visited.has(candidate.id)) {
+            visited.add(candidate.id);
+            queue.push(candidate);
+          }
+        }
+      }
+    }
     const allRows = [...groupRows, ...childRows];
 
     const views = visibleZoomViews({
@@ -1132,12 +1211,15 @@ function Timeline({
       display: {
         displayMode,
         showRms,
+        stereo,
         globalPeakAmplitude,
         scaleWaveformsByGain,
         getTrackGain: (tId) => effectiveMix?.statesByTrackId?.get(tId)?.effectiveGain ?? 1,
         clipColor: CLIP_WAVEFORM_COLOR,
+        getClipColor: getClipWaveformColor,
         missingColor: MISSING_CLIP_WAVEFORM_COLOR,
-        groupColor: 'rgba(123, 173, 255, 0.75)',
+        groupColor: getGroupWaveformColor(groupNodeId, targetGroupNode?.role),
+        getGroupColor: (row) => getGroupWaveformColor(row.nodeId, row.role),
         groupMissingColor: 'rgba(248, 113, 113, 0.55)',
         missingIds: missingMediaBlobIds,
       },
@@ -1145,7 +1227,7 @@ function Timeline({
     });
 
     return { views, expectedCount };
-  }, [project, containerWidth, pixelsPerMs, scrollLeft, timelineWidthPx, renderedClipsByTrackId, groupTimelinePreviewByNodeId, displayMode, showRms, globalPeakAmplitude, missingMediaBlobIds, mediaRevision, scaleWaveformsByGain, effectiveMix]);
+  }, [project, containerWidth, pixelsPerMs, scrollLeft, timelineWidthPx, renderedClipsByTrackId, groupTimelinePreviewByNodeId, displayMode, showRms, stereo, globalPeakAmplitude, missingMediaBlobIds, mediaRevision, scaleWaveformsByGain, effectiveMix, groupEffectiveRoleByNodeId, getClipWaveformColor, getGroupWaveformColor]);
 
   const areChildViewsReady = useCallback((childState) => {
     if (!childState) return true;
@@ -1154,7 +1236,7 @@ function Timeline({
       : childState;
     if (expectedCount > 0 && views.length < expectedCount) return false;
     if (!views.length) return true;
-    return views.every((v) => hasZoomBitmap(v.key, pixelsPerMs, v.cropStartMs));
+    return views.every((v) => hasZoomBitmap(v.key, pixelsPerMs, v.cropStartMs, v.clips?.[0]?.color, v.stereo));
   }, [pixelsPerMs]);
 
   const handlePreloadGroupCollapse = useCallback((groupNodeId, onDone) => {
@@ -3430,8 +3512,8 @@ function Timeline({
         }}
         data-timeline-scroll="true"
         aria-label="Timeline tracks"
-        className={`${sharedVerticalScroll ? 'h-full overflow-x-auto overflow-y-hidden' : 'absolute inset-0 overflow-auto'} scrollbar-hidden w-full min-w-0 overscroll-none`}
-        style={{ overscrollBehavior: 'none', overscrollBehaviorX: 'none' }}
+        className={`${sharedVerticalScroll ? 'h-full overflow-x-auto overflow-y-hidden' : 'absolute inset-0 overflow-auto overscroll-none'} scrollbar-hidden w-full min-w-0`}
+        style={{ overscrollBehaviorX: 'none', overscrollBehaviorY: sharedVerticalScroll ? 'auto' : 'none' }}
         onScroll={(event) => {
           if (event.currentTarget.scrollTop < 0) {
             event.currentTarget.scrollTop = 0;
@@ -3468,7 +3550,7 @@ function Timeline({
                 const returnNear = (left, width) => intersectsViewport(left, width, returnScrollLeft, containerWidth, containerWidth);
                 if (row.kind === 'group') {
                   const groupPreview = groupTimelinePreviewByNodeId.get(row.nodeId);
-                  const groupPalette = getDawRolePalette(row.role);
+                  const groupPalette = getDawRolePalette(groupEffectiveRoleByNodeId.get(row.nodeId) || row.role);
                   const rowPadding = 8;
                   const rowInternalHeight = Math.max(0, row.height - (rowPadding * 2));
                   return (
@@ -3814,8 +3896,8 @@ function Timeline({
 
   return (
     <div
-      className={`${sharedVerticalScroll ? '' : 'flex-1'} flex flex-col bg-[var(--daw-bg-lane)] ${sharedVerticalScroll ? '' : 'overflow-hidden'} relative overscroll-none`}
-      style={{ minWidth: 0, overscrollBehavior: 'none' }}
+      className={`${sharedVerticalScroll ? '' : 'flex-1'} flex flex-col bg-[var(--daw-bg-lane)] ${sharedVerticalScroll ? '' : 'overflow-hidden overscroll-none'} relative`}
+      style={{ minWidth: 0, overscrollBehaviorX: 'none', overscrollBehaviorY: sharedVerticalScroll ? 'auto' : 'none' }}
     >
       <div className="absolute right-3 z-30 -translate-y-1/2" style={{ top: `${TIMELINE_RULER_HEIGHT / 2}px` }}>{zoomOverlay}</div>
       {header}

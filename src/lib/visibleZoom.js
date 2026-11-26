@@ -41,11 +41,15 @@ export function visibleZoomViews({
       height, pixelsPerMs, dpr: ratio,
       displayMode: display.displayMode || 'linear', showRms: Boolean(display.showRms),
       globalPeakAmplitude: display.globalPeakAmplitude || 1,
+      stereo: Boolean(display.stereo),
     };
     if (row.kind === 'group') {
       const source = groupClipsByNode?.get(row.nodeId);
       const lane = [];
       let waiting = false;
+      const groupColor = typeof display.getGroupColor === 'function'
+        ? display.getGroupColor(row)
+        : display.groupColor;
       for (const clip of (Array.isArray(source) ? source : source?.clips) || []) {
         const durationMs = clip.durationMs ?? Math.max(0, (clip.cropEndMs || 0) - (clip.cropStartMs || 0));
         const placed = place(clip.startMs, durationMs, clip.cropStartMs, segment, pixelsPerMs);
@@ -60,7 +64,7 @@ export function visibleZoomViews({
           ...audio, blobId: clip.blobId, cropStartMs: placed.cropStartMs, cropEndMs: placed.cropEndMs,
           clipLeftPx: placed.shellLeft, clipWidthPx: placed.shellWidth,
           gainScale: clip.gainScale ?? 1,
-          color: missing(clip.blobId) ? (display.groupMissingColor || display.missingColor) : display.groupColor,
+          color: missing(clip.blobId) ? (display.groupMissingColor || display.missingColor) : groupColor,
         });
       }
       if (waiting || !lane.length) return;
@@ -88,13 +92,16 @@ export function visibleZoomViews({
       const clipGain = display.scaleWaveformsByGain !== false ? Math.pow(10, (clip.gainDb || 0) / 20) : 1;
       const gainScale = trackGain * clipGain;
       const viewKey = clip.bitmapKey || (display.scaleWaveformsByGain !== false ? `${clip.id}:${gainScale.toFixed(3)}` : clip.id);
+      const clipColor = typeof display.getClipColor === 'function'
+        ? display.getClipColor(track, clip)
+        : (missing(clip.blobId) ? display.missingColor : display.clipColor);
       views.push({
         ...paint, key: viewKey, leftPx: window.leftPx, widthPx: window.widthPx, cropStartMs: placed.cropStartMs,
         clips: [{
           ...audio, blobId: clip.blobId, cropStartMs: placed.cropStartMs, cropEndMs: placed.cropEndMs,
           clipLeftPx: 0, clipWidthPx: placed.shellWidth,
           gainScale,
-          color: missing(clip.blobId) ? display.missingColor : display.clipColor,
+          color: clipColor,
         }],
       });
     }
@@ -108,6 +115,8 @@ function openView(view) {
   if (!context) return null;
   const allocation = waveformRasterBudget.getAllocation(canvas);
   const isGroup = view.key.startsWith('group:');
+  const bitmapColor = view.clips[0]?.color ?? null;
+  const bitmapStereo = Boolean(view.stereo);
   const paints = isGroup && view.clips.length > 1
     ? [createWaveformDrawJob(context, {
         clips: view.clips.map((clip) => ({
@@ -122,8 +131,8 @@ function openView(view) {
         })),
         pixelsPerMs: view.pixelsPerMs,
         surfaceLeftPx: view.leftPx, surfaceWidthPx: view.widthPx, height: view.height, dpr: allocation.dpr,
-        color: view.clips[0].color, displayMode: view.displayMode, globalPeakAmplitude: view.globalPeakAmplitude,
-        showRms: view.showRms,
+        color: bitmapColor, displayMode: view.displayMode, globalPeakAmplitude: view.globalPeakAmplitude,
+        showRms: view.showRms, stereo: bitmapStereo,
         fromColumn: 0, toColumn: canvas.width,
       })]
     : view.clips.map((clip) => createWaveformDrawJob(context, {
@@ -131,7 +140,7 @@ function openView(view) {
         pixelsPerMs: view.pixelsPerMs, clipLeftPx: clip.clipLeftPx, clipWidthPx: clip.clipWidthPx,
         surfaceLeftPx: view.leftPx, surfaceWidthPx: view.widthPx, height: view.height, dpr: allocation.dpr,
         color: clip.color, displayMode: view.displayMode, globalPeakAmplitude: view.globalPeakAmplitude,
-        showRms: view.showRms,
+        showRms: view.showRms, stereo: bitmapStereo,
         gainScale: clip.gainScale ?? 1,
         requestDetail: (start, end) => waveformService.requestDetail?.(clip.blobId, clip.buffer, start, end),
         fromColumn: 0, toColumn: canvas.width,
@@ -143,6 +152,7 @@ function openView(view) {
     bitmap: {
       canvas, dpr: allocation.dpr, leftPx: view.leftPx, widthPx: view.widthPx,
       pixelsPerMs: view.pixelsPerMs, cropStartMs: view.cropStartMs ?? null,
+      color: bitmapColor, stereo: bitmapStereo,
     },
     draw(budget) {
       while (current && current(budget) !== true) {
@@ -237,13 +247,15 @@ export function mergeZoomBitmaps(bitmaps) {
   }
 }
 
-export function hasZoomBitmap(key, pixelsPerMs, cropStartMs) {
+export function hasZoomBitmap(key, pixelsPerMs, cropStartMs, color, stereo) {
   const bitmap = stored.get(key);
   if (!bitmap) return false;
   const scale = Math.max(bitmap.pixelsPerMs, pixelsPerMs || 0);
   const scaleOk = pixelsPerMs > 0 && Math.abs(bitmap.pixelsPerMs - pixelsPerMs) <= 1e-4 * scale;
   const cropOk = cropStartMs == null || bitmap.cropStartMs == null || Math.abs(bitmap.cropStartMs - cropStartMs) <= 0.05;
-  return scaleOk && cropOk;
+  const colorOk = color == null || bitmap.color == null || bitmap.color === color;
+  const stereoOk = stereo == null || bitmap.stereo == null || Boolean(bitmap.stereo) === Boolean(stereo);
+  return scaleOk && cropOk && colorOk && stereoOk;
 }
 
 export function releaseStoredZoomBitmaps() {
@@ -252,14 +264,16 @@ export function releaseStoredZoomBitmaps() {
 }
 
 /** Hands a prepared picture to the view that is about to show this zoom. */
-export function takeZoomBitmap(key, pixelsPerMs, cropStartMs) {
+export function takeZoomBitmap(key, pixelsPerMs, cropStartMs, color, stereo) {
   const bitmap = stored.get(key);
   if (!bitmap) return null;
   stored.delete(key);
   const scale = Math.max(bitmap.pixelsPerMs, pixelsPerMs || 0);
   const scaleOk = pixelsPerMs > 0 && Math.abs(bitmap.pixelsPerMs - pixelsPerMs) <= 1e-4 * scale;
   const cropOk = cropStartMs == null || bitmap.cropStartMs == null || Math.abs(bitmap.cropStartMs - cropStartMs) <= 0.05;
-  if (!scaleOk || !cropOk) {
+  const colorOk = color == null || bitmap.color == null || bitmap.color === color;
+  const stereoOk = stereo == null || bitmap.stereo == null || Boolean(bitmap.stereo) === Boolean(stereo);
+  if (!scaleOk || !cropOk || !colorOk || !stereoOk) {
     waveformRasterBudget.release(bitmap.canvas);
     return null;
   }
