@@ -9,6 +9,12 @@
       "*"
     ]
   },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "DARK"
+    }
+  },
   "android": {
     "allowMixedContent": true,
     "backgroundColor": "#050506"

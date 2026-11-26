@@ -1016,8 +1016,9 @@ export default function AdminPanel({
       <div className="flex h-full w-full flex-col overflow-hidden">
         <div
           data-admin-topbar
-          className="relative z-[100] flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] px-4"
+          className="relative z-[100] shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe"
         >
+          <div className="flex h-16 items-center justify-between gap-3 px-4">
           <button
             type="button"
             onClick={() => leaveAdmin(() => onClose?.())}
@@ -1094,6 +1095,7 @@ export default function AdminPanel({
                 </div>
               ) : null}
             </div>
+          </div>
           </div>
         </div>
 

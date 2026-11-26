@@ -1,6 +1,7 @@
 package com.apollo.choir;
 
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -15,6 +16,7 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -38,16 +40,28 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Force dark night mode before BridgeActivity applies its theme so Capacitor's SystemBars
+        // plugin and Android window chrome never fall back to light-mode white strips (e.g. MIUI).
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         registerPlugin(ApolloMediaPlugin.class);
         super.onCreate(savedInstanceState);
+        // Override BridgeActivity's library theme with our obsidian theme
+        setTheme(R.style.AppTheme_NoActionBar);
         configureEdgeToEdgeSystemBars();
     }
 
-    private void configureEdgeToEdgeSystemBars() {
+    @SuppressWarnings("deprecation")
+    private void applyDarkEdgeToEdgeChrome() {
         Window window = getWindow();
         if (window == null) return;
 
+        window.clearFlags(
+            WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
+        );
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         WindowCompat.setDecorFitsSystemWindows(window, false);
+        window.setBackgroundDrawable(new ColorDrawable(APOLLO_OBSIDIAN_COLOR));
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
 
@@ -64,40 +78,74 @@ public class MainActivity extends BridgeActivity {
 
         View decorView = window.getDecorView();
         decorView.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
+        decorView.setPadding(0, 0, 0, 0);
+
+        // Clear legacy light-bar flags explicitly for MIUI / Android 11-13 devices
+        int uiFlags = decorView.getSystemUiVisibility();
+        uiFlags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            uiFlags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        decorView.setSystemUiVisibility(uiFlags);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
         if (controller != null) {
-            // Light (white) icons on Apollo's obsidian dark canvas
             controller.setAppearanceLightStatusBars(false);
             controller.setAppearanceLightNavigationBars(false);
         }
+    }
 
-        View contentView = findViewById(android.R.id.content);
+    private void configureEdgeToEdgeSystemBars() {
+        Window window = getWindow();
+        if (window == null) return;
+
+        applyDarkEdgeToEdgeChrome();
+
+        final View decorView = window.getDecorView();
+        final View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             contentView.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
-            ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
-                Insets systemAndCutout = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                );
-                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
-
-                // Keep top/left/right and non-IME bottom truly edge-to-edge; lift WebView only for the soft keyboard
-                view.setPadding(0, 0, 0, imeVisible ? imeInsets.bottom : 0);
-
-                float density = Math.max(1f, getResources().getDisplayMetrics().density);
-                safeTopDp = systemAndCutout.top / density;
-                safeBottomDp = imeVisible ? 0f : (systemAndCutout.bottom / density);
-                safeLeftDp = systemAndCutout.left / density;
-                safeRightDp = systemAndCutout.right / density;
-
-                if (this.bridge != null && this.bridge.getWebView() != null) {
-                    injectSafeAreaCssInsets(this.bridge.getWebView());
-                }
-                return WindowInsetsCompat.CONSUMED;
-            });
-            ViewCompat.requestApplyInsets(contentView);
         }
+
+        // Attach directly on decorView so nothing (including Capacitor SystemBars) can pad decorView
+        ViewCompat.setOnApplyWindowInsetsListener(decorView, (view, windowInsets) -> {
+            view.setPadding(0, 0, 0, 0);
+            view.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
+
+            Insets systemAndCutout = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+
+            if (contentView != null) {
+                // Keep top/left/right and resting bottom truly edge-to-edge; lift only for the soft keyboard
+                contentView.setPadding(0, 0, 0, imeVisible ? imeInsets.bottom : 0);
+            }
+
+            float density = Math.max(1f, getResources().getDisplayMetrics().density);
+            safeTopDp = systemAndCutout.top / density;
+            safeBottomDp = imeVisible ? 0f : (systemAndCutout.bottom / density);
+            safeLeftDp = systemAndCutout.left / density;
+            safeRightDp = systemAndCutout.right / density;
+
+            if (this.bridge != null && this.bridge.getWebView() != null) {
+                injectSafeAreaCssInsets(this.bridge.getWebView());
+            }
+
+            // Return zeroed system bar insets instead of CONSUMED so Chromium keeps dispatching inset updates
+            return new WindowInsetsCompat.Builder(windowInsets)
+                .setInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                    Insets.NONE
+                )
+                .build();
+        });
+
+        decorView.post(() -> {
+            applyDarkEdgeToEdgeChrome();
+            ViewCompat.requestApplyInsets(decorView);
+        });
     }
 
     private void injectSafeAreaCssInsets(WebView webView) {
@@ -120,6 +168,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStart() {
         super.onStart();
+        applyDarkEdgeToEdgeChrome();
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
             webView.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
@@ -154,9 +203,16 @@ public class MainActivity extends BridgeActivity {
 
             webView.setWebViewClient(new BridgeWebViewClient(this.bridge) {
                 @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    super.onPageCommitVisible(view, url);
+                    injectSafeAreaCssInsets(view);
+                }
+
+                @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
                     injectSafeAreaCssInsets(view);
+                    view.postDelayed(() -> injectSafeAreaCssInsets(view), 250);
                 }
 
                 @Override
@@ -207,6 +263,24 @@ public class MainActivity extends BridgeActivity {
             });
 
             injectSafeAreaCssInsets(webView);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyDarkEdgeToEdgeChrome();
+        Window window = getWindow();
+        if (window != null) {
+            ViewCompat.requestApplyInsets(window.getDecorView());
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyDarkEdgeToEdgeChrome();
         }
     }
 

@@ -322,7 +322,7 @@ describe('PracticeFocusSlider', () => {
       width: viewWidth,
       height: 36,
     });
-    const geom = computeFocusGeometry(260, 0.78);
+    const geom = computeFocusGeometry(260, 0.74);
 
     const makeTouchPointer = (type, clientX, clientY = 18, pointerId = 7) => {
       const evt = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0 });

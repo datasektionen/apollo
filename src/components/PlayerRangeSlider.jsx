@@ -283,7 +283,7 @@ export function PlayerRangeSlider({
   const inputModeClass = readOnly
     ? 'player-range-custom'
     : (touch ? 'player-range-native player-range-touch' : 'player-range-native');
-  const trackHeightClass = touch ? 'h-[5.5px]' : 'h-[5px]';
+  const trackHeightClass = 'h-1';
 
   return (
     <div
@@ -322,8 +322,8 @@ export function PlayerRangeSlider({
           aria-hidden="true"
           className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors ${
             isBipolarNeutral
-              ? 'player-slider-neutral-pip z-10 h-3.5 w-[3px] bg-[var(--player-slider-fill-rest)]'
-              : 'z-10 h-3 w-[1.5px] bg-white/45'
+              ? 'player-slider-neutral-pip z-10 h-3 w-[3px] bg-[var(--player-slider-fill-rest)]'
+              : 'z-10 h-2.5 w-[1.5px] bg-white/45'
           }`}
         />
       ) : null}
@@ -348,7 +348,7 @@ export function PlayerRangeSlider({
       <div
         aria-hidden="true"
         className={`player-slider-thumb pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm z-20 ${
-          touch ? 'h-4 w-4' : 'h-3.5 w-3.5'
+          touch ? 'h-3.5 w-3.5' : 'h-3 w-3'
         }`}
         style={{ left: `${clampedPct}%` }}
       />

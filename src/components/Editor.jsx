@@ -4404,8 +4404,9 @@ function Editor({
         }
       }}
     >
-      {/* Header */}
-      <div className="bg-[var(--daw-bg-header)] border-b border-[var(--player-border-subtle)] px-3 py-2.5 md:px-4 md:py-2.5">
+      {/* Header (extends obsidian header behind Android status bar) */}
+      <div className="bg-[var(--daw-bg-header)] border-b border-[var(--player-border-subtle)] pt-safe">
+        <div className="px-3 py-2.5 md:px-4 md:py-2.5">
         <div className="flex flex-col gap-2 md:grid md:grid-cols-[384px_minmax(0,1fr)] md:gap-0 items-stretch md:items-center">
           <div className="flex items-center gap-2.5 min-w-0 md:pr-4">
             <button
@@ -4884,6 +4885,7 @@ function Editor({
             </div>
           </div>
         </div>
+        </div>
       </div>
 
       {/* Main Content */}
@@ -5134,18 +5136,20 @@ function Editor({
                 </div>
               </div>
             </div>
-            <div className="flex md:hidden items-center justify-between border-t border-[var(--daw-border-row)] bg-[var(--daw-bg-header)] px-3 py-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setMobileTrackListCompact((c) => !c)}
-                className="flex items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
-                title={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
-                aria-label={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
-              >
-                {mobileTrackListCompact ? <ChevronsRight size={13} /> : <ChevronsLeft size={13} />}
-                <span>{mobileTrackListCompact ? 'Mixer' : 'Tracks'}</span>
-              </button>
-              {zoomOverlay}
+            <div className="md:hidden border-t border-[var(--daw-border-row)] bg-[var(--daw-bg-header)] pb-safe shrink-0">
+              <div className="flex items-center justify-between px-3 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileTrackListCompact((c) => !c)}
+                  className="flex items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
+                  title={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
+                  aria-label={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
+                >
+                  {mobileTrackListCompact ? <ChevronsRight size={13} /> : <ChevronsLeft size={13} />}
+                  <span>{mobileTrackListCompact ? 'Mixer' : 'Tracks'}</span>
+                </button>
+                {zoomOverlay}
+              </div>
             </div>
             </div>
             );

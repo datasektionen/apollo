@@ -327,8 +327,9 @@ function HostedDashboard({
       className="player-theme h-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
       data-player-theme="dark-gold"
     >
-      {/* Unified Top Bar matching /player and /admin */}
-      <header className="relative z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] px-4">
+      {/* Unified Top Bar matching /player and /admin (extends dark surface under Android status bar) */}
+      <header className="relative z-30 shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe">
+        <div className="flex h-16 items-center justify-between gap-3 px-4">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="m-0 leading-none">
             <BrandWordmark className="hidden h-8 sm:block" />
@@ -449,10 +450,11 @@ function HostedDashboard({
             ) : null}
           </div>
         </div>
+        </div>
       </header>
 
       {/* Main Studio Projects Canvas */}
-      <main className="flex-1 overflow-auto px-4 py-6 sm:px-8 sm:py-8">
+      <main className="flex-1 overflow-auto px-4 pt-6 pb-[calc(1.5rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] sm:px-8 sm:py-8">
         {initialLoading ? null : (
         <div className="mx-auto max-w-6xl space-y-6">
           {/* Editorial Show Hero & Primary Studio Actions */}

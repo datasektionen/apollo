@@ -8,12 +8,14 @@ import {
   getAdvancedMixPracticeFocusStep,
 } from '../utils/advancedMix';
 
-// Locked geometry constants (in SVG user units at cy = 18, track height H = 7 -> ~5px desktop / ~5.5px mobile)
-const TRACK_H = 7;
-const TRACK_H2 = 3.5;
+// Locked geometry constants (in SVG user units at cy = 18, track height H = 5.6 -> ~4px uniform with PlayerRangeSlider)
+const TRACK_H = 5.6;
+const TRACK_H2 = 2.8;
 const HANDLE_R = 10;
 const STROKE_W = 2;
 const STROKE_W2 = 1;
+const REST_CAP_STROKE_W = 1.5;
+const REST_CAP_STROKE_W2 = 0.75;
 const REST_GAP = 2.5;
 const CY = 18;
 const VIEWBOX_H = 36;
@@ -153,7 +155,7 @@ export function PracticeFocusSlider({
     [rawShadowId]
   );
 
-  const scale = touch ? 0.78 : 0.72;
+  const scale = touch ? 0.74 : 0.72;
   const fallbackWidthPx = touch ? 260 : 160;
   const [measuredWidthPx, setMeasuredWidthPx] = useState(fallbackWidthPx);
   const [hovered, setHovered] = useState(false);
@@ -598,12 +600,12 @@ export function PracticeFocusSlider({
   const leftCapPath = `M ${geometry.leftSegRight} ${yTop} L ${leftTipX} ${yTop} A ${TRACK_H2} ${TRACK_H2} 0 0 0 ${leftTipX} ${yBot} L ${geometry.leftSegRight} ${yBot} Z`;
   const rightCapPath = `M ${geometry.rightSegLeft} ${yTop} L ${rightTipX} ${yTop} A ${TRACK_H2} ${TRACK_H2} 0 0 1 ${rightTipX} ${yBot} L ${geometry.rightSegLeft} ${yBot} Z`;
 
-  // Special MIN/MAX inset cap paths (1px inset on all 4 sides, sw = 2 miter)
-  const insetYTop = CY - (TRACK_H2 - STROKE_W2);
-  const insetYBot = CY + (TRACK_H2 - STROKE_W2);
-  const insetArcR = TRACK_H2 - STROKE_W2;
-  const leftActiveCapPath = `M ${geometry.leftSegRight - STROKE_W2} ${insetYTop} L ${leftTipX} ${insetYTop} A ${insetArcR} ${insetArcR} 0 0 0 ${leftTipX} ${insetYBot} L ${geometry.leftSegRight - STROKE_W2} ${insetYBot} Z`;
-  const rightActiveCapPath = `M ${geometry.rightSegLeft + STROKE_W2} ${insetYTop} L ${rightTipX} ${insetYTop} A ${insetArcR} ${insetArcR} 0 0 1 ${rightTipX} ${insetYBot} L ${geometry.rightSegLeft + STROKE_W2} ${insetYBot} Z`;
+  // Special MIN/MAX inset cap paths (inset by half cap stroke on all 4 sides, crisp gold outline + white core)
+  const insetYTop = CY - (TRACK_H2 - REST_CAP_STROKE_W2);
+  const insetYBot = CY + (TRACK_H2 - REST_CAP_STROKE_W2);
+  const insetArcR = TRACK_H2 - REST_CAP_STROKE_W2;
+  const leftActiveCapPath = `M ${geometry.leftSegRight - REST_CAP_STROKE_W2} ${insetYTop} L ${leftTipX} ${insetYTop} A ${insetArcR} ${insetArcR} 0 0 0 ${leftTipX} ${insetYBot} L ${geometry.leftSegRight - REST_CAP_STROKE_W2} ${insetYBot} Z`;
+  const rightActiveCapPath = `M ${geometry.rightSegLeft + REST_CAP_STROKE_W2} ${insetYTop} L ${rightTipX} ${insetYTop} A ${insetArcR} ${insetArcR} 0 0 1 ${rightTipX} ${insetYBot} L ${geometry.rightSegLeft + REST_CAP_STROKE_W2} ${insetYBot} Z`;
 
   // Continuous rest fill rect
   let restFillRect = null;
@@ -757,13 +759,13 @@ export function PracticeFocusSlider({
             />
           ) : null}
 
-          {/* Special MIN outer cap (white interior + 2px honey-gold outline) */}
+          {/* Special MIN outer cap (white interior + gold outline) */}
           {visual.state === 'MIN' ? (
             <path
               d={leftActiveCapPath}
               fill="var(--player-focus-fill-rest)"
               stroke="var(--player-focus-accent)"
-              strokeWidth={STROKE_W}
+              strokeWidth={REST_CAP_STROKE_W}
               strokeLinejoin="miter"
             />
           ) : null}
@@ -774,7 +776,7 @@ export function PracticeFocusSlider({
               d={rightActiveCapPath}
               fill="var(--player-focus-fill-rest)"
               stroke="var(--player-focus-accent)"
-              strokeWidth={STROKE_W}
+              strokeWidth={REST_CAP_STROKE_W}
               strokeLinejoin="miter"
             />
           ) : null}
