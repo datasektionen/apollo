@@ -67,6 +67,7 @@ export function MobilePlayerView({
   onSelectSearchItem,
   onPlaySearchItem,
   initialPlaylistId = null,
+  initialFolderId = null,
   initialSearchOpen = false,
   // Stem Controls
   playbackSpeed,
@@ -93,9 +94,10 @@ export function MobilePlayerView({
   const navigate = inRouter ? useNavigate() : null;
   const location = inRouter ? useLocation() : null;
 
-  const initialTab = initialPlaylistId ? 'library' : (initialSearchOpen ? 'search' : 'home');
+  const initialTab = (initialPlaylistId || initialFolderId) ? 'library' : (initialSearchOpen ? 'search' : 'home');
   const defaultNavState = useMemo(() => ({
     tab: initialTab,
+    folderId: initialFolderId ? String(initialFolderId) : null,
     playlistId: initialPlaylistId ? String(initialPlaylistId) : null,
     creditId: null,
     nowPlayingOpen: false,
@@ -103,7 +105,9 @@ export function MobilePlayerView({
     userMenuOpen: false,
     userMenuSettings: false,
     depth: 0,
-  }), [initialPlaylistId, initialTab]);
+    libraryDepth: 0,
+    returnLabel: null,
+  }), [initialFolderId, initialPlaylistId, initialTab]);
 
   const [localNav, setLocalNav] = useState(defaultNavState);
   const pendingTabReplaceRef = useRef(null);
@@ -112,6 +116,7 @@ export function MobilePlayerView({
     : localNav;
 
   const activeTab = navState.tab || 'home';
+  const drilledFolderId = navState.folderId ?? null;
   const drilledPlaylistId = navState.playlistId ?? null;
   const navCreditId = navState.creditId ?? null;
   const nowPlayingOpen = Boolean(navState.nowPlayingOpen);
@@ -119,6 +124,8 @@ export function MobilePlayerView({
   const userMenuOpen = Boolean(navState.userMenuOpen);
   const userMenuSettings = Boolean(navState.userMenuSettings);
   const navDepth = Number(navState.depth) || 0;
+  const libraryDepth = Number(navState.libraryDepth) || 0;
+  const returnLabel = navState.returnLabel || null;
   const effectiveCreditId = inRouter ? navCreditId : focusedSearchCreditId;
 
   useEffect(() => {
@@ -169,8 +176,25 @@ export function MobilePlayerView({
 
   const handleSelectTab = useCallback((nextTab) => {
     if (nextTab === activeTab) {
-      if (activeTab === 'library' && drilledPlaylistId) {
-        popSteps(1, { ...navState, playlistId: null });
+      if (activeTab === 'library' && (drilledPlaylistId || drilledFolderId)) {
+        if (libraryDepth > 0) {
+          popSteps(libraryDepth, {
+            ...navState,
+            folderId: null,
+            playlistId: null,
+            libraryDepth: 0,
+            returnLabel: null,
+          });
+        } else {
+          replaceNav({
+            ...navState,
+            tab: 'library',
+            folderId: null,
+            playlistId: null,
+            libraryDepth: 0,
+            returnLabel: null,
+          });
+        }
       } else if (activeTab === 'search' && effectiveCreditId) {
         popSteps(1, { ...navState, creditId: null });
       }
@@ -184,12 +208,15 @@ export function MobilePlayerView({
         replaceNav({
           ...defaultNavState,
           tab: 'home',
+          folderId: null,
           playlistId: null,
           creditId: null,
           nowPlayingOpen: false,
           userMenuOpen: false,
           userMenuSettings: false,
           depth: 0,
+          libraryDepth: 0,
+          returnLabel: null,
         });
       }
       return;
@@ -199,12 +226,15 @@ export function MobilePlayerView({
       pushNav({
         ...defaultNavState,
         tab: nextTab,
+        folderId: null,
         playlistId: null,
         creditId: null,
         nowPlayingOpen: false,
         userMenuOpen: false,
         userMenuSettings: false,
         depth: navDepth + 1,
+        libraryDepth: 0,
+        returnLabel: null,
       });
       return;
     }
@@ -221,19 +251,24 @@ export function MobilePlayerView({
     replaceNav({
       ...defaultNavState,
       tab: nextTab,
+      folderId: null,
       playlistId: null,
       creditId: null,
       nowPlayingOpen: false,
       userMenuOpen: false,
       userMenuSettings: false,
       depth: navDepth,
+      libraryDepth: 0,
+      returnLabel: null,
     });
   }, [
     activeTab,
     defaultNavState,
+    drilledFolderId,
     drilledPlaylistId,
     effectiveCreditId,
     inRouter,
+    libraryDepth,
     navDepth,
     navState,
     navigate,
@@ -249,12 +284,15 @@ export function MobilePlayerView({
     replaceNav({
       ...defaultNavState,
       tab: pendingTab,
+      folderId: null,
       playlistId: null,
       creditId: null,
       nowPlayingOpen: false,
       userMenuOpen: false,
       userMenuSettings: false,
       depth: navDepth,
+      libraryDepth: 0,
+      returnLabel: null,
     });
   }, [defaultNavState, inRouter, navDepth, replaceNav]);
 
@@ -265,11 +303,79 @@ export function MobilePlayerView({
         tab: 'library',
         playlistId: String(nextPlaylistId),
         depth: navDepth + 1,
+        libraryDepth: libraryDepth + 1,
+        returnLabel: null,
       });
+    } else if (inRouter && navigate && (libraryDepth > 0 || returnLabel === 'Search') && navDepth >= 1) {
+      navigate(-1);
     } else {
-      popSteps(1, { ...navState, tab: 'library', playlistId: null });
+      replaceNav({
+        ...navState,
+        tab: 'library',
+        playlistId: null,
+        libraryDepth: Math.max(0, libraryDepth - 1),
+        returnLabel: null,
+      });
     }
-  }, [navDepth, navState, popSteps, pushNav]);
+  }, [inRouter, libraryDepth, navDepth, navState, navigate, pushNav, replaceNav, returnLabel]);
+
+  const handleOpenFolder = useCallback((nextFolderId) => {
+    if (!nextFolderId) return;
+    pushNav({
+      ...navState,
+      tab: 'library',
+      folderId: String(nextFolderId),
+      playlistId: null,
+      depth: navDepth + 1,
+      libraryDepth: libraryDepth + 1,
+      returnLabel: null,
+    });
+  }, [libraryDepth, navDepth, navState, pushNav]);
+
+  const handleBackFolder = useCallback((parentFolderId = null) => {
+    if (inRouter && navigate && (libraryDepth > 0 || returnLabel === 'Search') && navDepth >= 1) {
+      navigate(-1);
+    } else {
+      replaceNav({
+        ...navState,
+        tab: 'library',
+        folderId: parentFolderId ? String(parentFolderId) : null,
+        playlistId: null,
+        libraryDepth: Math.max(0, libraryDepth - 1),
+        returnLabel: null,
+      });
+    }
+  }, [inRouter, libraryDepth, navDepth, navState, navigate, replaceNav, returnLabel]);
+
+  const handleMobileSearchSelectItem = useCallback((item) => {
+    if (item?.type === 'folder' && item.payload?.id) {
+      pushNav({
+        ...navState,
+        tab: 'library',
+        folderId: String(item.payload.id),
+        playlistId: null,
+        creditId: null,
+        depth: navDepth + 1,
+        libraryDepth: 0,
+        returnLabel: 'Search',
+      });
+      return;
+    }
+    if (item?.type === 'playlist' && item.payload?.id) {
+      pushNav({
+        ...navState,
+        tab: 'library',
+        folderId: null,
+        playlistId: String(item.payload.id),
+        creditId: null,
+        depth: navDepth + 1,
+        libraryDepth: 0,
+        returnLabel: 'Search',
+      });
+      return;
+    }
+    onSelectSearchItem?.(item);
+  }, [navDepth, navState, onSelectSearchItem, pushNav]);
 
   const handleFocusedCreditChange = useCallback((nextCreditId) => {
     if (nextCreditId) {
@@ -393,7 +499,7 @@ export function MobilePlayerView({
             searchSongItems={searchSongItems}
             focusedSearchCreditId={effectiveCreditId}
             onFocusedCreditChange={handleFocusedCreditChange}
-            onSelectSearchItem={onSelectSearchItem}
+            onSelectSearchItem={handleMobileSearchSelectItem}
             onPlaySearchItem={onPlaySearchItem}
             onOpenUserMenu={handleOpenUserMenu}
           />
@@ -417,6 +523,10 @@ export function MobilePlayerView({
             onOpenUserMenu={handleOpenUserMenu}
             drilledPlaylistId={drilledPlaylistId}
             onDrilledPlaylistChange={handleDrilledPlaylistChange}
+            drilledFolderId={drilledFolderId}
+            onOpenFolder={handleOpenFolder}
+            onBackFolder={handleBackFolder}
+            backLabelOverride={returnLabel}
           />
         )}
       </main>

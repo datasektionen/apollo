@@ -170,16 +170,22 @@ function DawProjectRoute({
   const { projectId, mixId } = useParams();
   const navigate = useNavigate();
   const loadingKeyRef = useRef('');
+  const openProjectRef = useRef(handleOpenServerProject);
+  const openAdvancedMixRef = useRef(handleOpenAdvancedMix);
+  openProjectRef.current = handleOpenServerProject;
+  openAdvancedMixRef.current = handleOpenAdvancedMix;
+
+  const isReady = mixId
+    ? String(advancedMixSession?.mix?.id || '') === String(mixId)
+      && String(remoteEditorSession?.serverProjectId || '') === String(projectId)
+    : String(remoteEditorSession?.serverProjectId || '') === String(projectId)
+      && !advancedMixSession;
 
   useEffect(() => {
     if (!serverSession || !projectId) return;
 
     const currentKey = `${projectId}:${mixId || ''}`;
-    const isLoaded = mixId
-      ? advancedMixSession?.mix?.id === mixId && remoteEditorSession?.serverProjectId === projectId
-      : remoteEditorSession?.serverProjectId === projectId && !advancedMixSession;
-
-    if (isLoaded) {
+    if (isReady) {
       loadingKeyRef.current = currentKey;
       return;
     }
@@ -193,27 +199,36 @@ function DawProjectRoute({
       try {
         if (mixId) {
           const [myDevice, globalMixes] = await Promise.all([
-            fetchPlayerMyDevice(serverSession).catch(() => ({ myMixes: [] })),
+            fetchPlayerMyDevice(serverSession).catch(() => ({ mixes: [] })),
             fetchPlayerGlobalMixes(serverSession).catch(() => []),
           ]);
-          const allMixes = [...(myDevice?.myMixes || []), ...(globalMixes || [])];
+          const playlistMixes = Object.values(myDevice?.playlistItemsByPlaylistId || {})
+            .flat()
+            .map((item) => item?.mix)
+            .filter(Boolean);
+          const allMixes = [
+            ...(myDevice?.mixes || myDevice?.myMixes || []),
+            ...playlistMixes,
+            ...(globalMixes || []),
+          ];
           const found = allMixes.find((m) => String(m.id) === String(mixId));
           if (found) {
-            await handleOpenAdvancedMix(found);
+            await openAdvancedMixRef.current(found, { skipNavigate: true });
             return;
           }
           if (!cancelled) {
             console.warn('Advanced mix not found or private. Opening base project.');
-            navigate(`/daw/projects/${projectId}`, { replace: true });
+            navigate(`/daw/projects/${encodeURIComponent(projectId)}`, { replace: true });
           }
           return;
         }
 
-        await handleOpenServerProject({ id: projectId });
+        await openProjectRef.current({ id: projectId }, { skipNavigate: true });
       } catch (err) {
         if (!cancelled) {
+          loadingKeyRef.current = '';
           setServerError(err.message || 'Failed to open project');
-          navigate('/daw', { replace: true });
+          navigate(mixId ? '/player' : '/daw', { replace: true });
         }
       }
     };
@@ -223,11 +238,7 @@ function DawProjectRoute({
     return () => {
       cancelled = true;
     };
-  }, [projectId, mixId, serverSession, remoteEditorSession, advancedMixSession, handleOpenServerProject, handleOpenAdvancedMix, navigate, setServerError]);
-
-  const isReady = mixId
-    ? advancedMixSession?.mix?.id === mixId && remoteEditorSession?.serverProjectId === projectId
-    : remoteEditorSession?.serverProjectId === projectId && !advancedMixSession;
+  }, [projectId, mixId, serverSession, isReady, navigate, setServerError]);
 
   if (!isReady) {
     return null;
@@ -387,7 +398,7 @@ function App() {
     navigate(openReturnViewRef.current === 'player' ? '/player' : '/daw');
   };
 
-  const handleOpenServerProject = async (projectMeta) => {
+  const handleOpenServerProject = async (projectMeta, { skipNavigate = false } = {}) => {
     setServerError('');
     setServerLoading(true);
     const attempt = ++openAttemptRef.current;
@@ -436,6 +447,12 @@ function App() {
         current: 'Loading audio…',
       });
       logLoadProgress('Editor mounting under the open screen to load stems and waveforms');
+      if (!skipNavigate && projectMeta?.id) {
+        const targetPath = `/daw/projects/${encodeURIComponent(String(projectMeta.id))}`;
+        if (location.pathname !== targetPath) {
+          navigate(targetPath);
+        }
+      }
     } catch (error) {
       if (openAttemptRef.current !== attempt) return;
       setServerError(error.message || 'Failed to open project');
@@ -446,7 +463,7 @@ function App() {
     }
   };
 
-  const handleOpenAdvancedMix = async (mix) => {
+  const handleOpenAdvancedMix = async (mix, { skipNavigate = false } = {}) => {
     const projectId = String(mix?.projectId || '').trim();
     if (!projectId || !mix?.id) return;
     setServerError('');
@@ -508,6 +525,12 @@ function App() {
         current: 'Loading audio…',
       });
       logLoadProgress('Mix editor mounting under the open screen to load stems and waveforms');
+      if (!skipNavigate) {
+        const targetPath = `/daw/projects/${encodeURIComponent(projectId)}/mix/${encodeURIComponent(String(mix.id))}`;
+        if (location.pathname !== targetPath) {
+          navigate(targetPath);
+        }
+      }
     } catch (error) {
       if (openAttemptRef.current !== attempt) return;
       setServerError(error.message || 'Failed to open mix editor');

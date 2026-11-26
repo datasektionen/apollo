@@ -3677,7 +3677,25 @@ function PlayerDashboard({
       return;
     }
 
-    // 2. Check if it's a Tutti show track (or has showId or presetId === 'tutti' or matches tuttiMixes)
+    // 2. Check if it's one of the user's custom/device mixes by exact ID (before falling back to Tutti)
+    const matchedMyMix = myMixes.find((c) => String(c.id) === String(mix.id));
+    if (matchedMyMix) {
+      const folderId = matchedMyMix.folderId || null;
+      const folderMixes = myMixes.filter((c) => (c.folderId || null) === folderId);
+      const folderIndex = Math.max(0, folderMixes.findIndex((c) => String(c.id) === String(matchedMyMix.id)));
+      setSelectedFolderId(folderId);
+      setSelectedPlaylistId(null);
+      setActiveCollectionType(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES);
+      setActiveCollectionId(folderId || 'root');
+      setActiveIndex(folderIndex);
+      const qItem = createQueueItemFromMix(matchedMyMix, PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES, folderId || 'root');
+      if (qItem) {
+        await playMixItem(qItem, folderIndex);
+      }
+      return;
+    }
+
+    // 3. Check if it's a Tutti show track (or has showId or presetId === 'tutti' or matches tuttiMixes)
     const matchTuttiIdx = tuttiMixes.findIndex(
       (c) => String(c.id) === String(mix.id) || String(c.projectId) === String(mix.projectId || mix.id)
     );
@@ -3700,23 +3718,6 @@ function PlayerDashboard({
       );
       if (qItem) {
         await playMixItem(qItem, qIndex);
-      }
-      return;
-    }
-
-    // 3. Check if it's in myMixes
-    const matchMyIdx = myMixes.findIndex((c) => String(c.id) === String(mix.id));
-    if (matchMyIdx >= 0) {
-      const target = myMixes[matchMyIdx];
-      const folderId = target.folderId || null;
-      setSelectedFolderId(folderId);
-      setSelectedPlaylistId(null);
-      setActiveCollectionType(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES);
-      setActiveCollectionId(folderId || 'root');
-      setActiveIndex(matchMyIdx);
-      const qItem = createQueueItemFromMix(target, PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES, folderId || 'root');
-      if (qItem) {
-        await playMixItem(qItem, matchMyIdx);
       }
       return;
     }
@@ -3837,6 +3838,7 @@ function PlayerDashboard({
           onSelectSearchItem={handleMobileSearchSelect}
           onPlaySearchItem={handleMobileSearchPlay}
           initialPlaylistId={routePlaylistId}
+          initialFolderId={routeFolderId}
           initialSearchOpen={isSearchRoute}
           // Stem & Choir controls
           playbackSpeed={playbackSpeed}

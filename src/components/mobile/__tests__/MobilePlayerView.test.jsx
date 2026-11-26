@@ -523,4 +523,116 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     await act(async () => { switchDawBtn.click(); });
     expect(handleSwitchDaw).toHaveBeenCalledWith({ replace: true });
   });
+
+  it('opens folders, nested subfolders, playlists, and mixes in mobile Your Library with step-by-step Back navigation', async () => {
+    let navRef = null;
+    function NavCapture() {
+      navRef = useNavigate();
+      return null;
+    }
+    const handlePlayLibraryMix = vi.fn();
+    const handlePlayPlaylistRow = vi.fn();
+
+    const folders = [
+      { id: 'folder-root', name: 'Rehearsal 2026', parentFolderId: null },
+      { id: 'folder-sub', name: 'Act 1', parentFolderId: 'folder-root' },
+    ];
+    const playlists = [
+      { id: 'pl-root', name: 'Top Playlist', folderId: null },
+      { id: 'pl-sub', name: 'Tenor Cuts', folderId: 'folder-sub' },
+    ];
+    const myMixes = [
+      { id: 'mix-in-folder', name: 'Solo Tenor Mix', folderId: 'folder-root', durationMs: 120000, showName: 'Show 2026' },
+      { id: 'mix-in-pl', name: 'Playlist Song', folderId: null, durationMs: 90000, showName: 'Show 2026' },
+    ];
+    const playlistItemsByPlaylistId = {
+      'pl-root': [],
+      'pl-sub': [{ id: 'item-sub-1', mixId: 'mix-in-pl', mix: myMixes[1] }],
+    };
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/player']}>
+          <NavCapture />
+          <MobilePlayerView
+            session={{ user: { name: 'Alice' } }}
+            activeQueueItem={null}
+            isPlaying={false}
+            shows={[]}
+            playlists={playlists}
+            folders={folders}
+            myMixes={myMixes}
+            playlistItemsByPlaylistId={playlistItemsByPlaylistId}
+            tuttiMixes={[]}
+            onPlayLibraryMix={handlePlayLibraryMix}
+            onPlayPlaylistRow={handlePlayPlaylistRow}
+          />
+        </MemoryRouter>
+      );
+    });
+
+    // Switch to Your Library
+    const libraryBtn = Array.from(container.querySelectorAll('nav button')).find((b) =>
+      b.textContent.includes('Your Library')
+    );
+    await act(async () => { libraryBtn.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Your Library');
+
+    // Root shows top-level folder & playlist, hiding nested subfolder & nested playlist from root
+    expect(container.textContent).toContain('Rehearsal 2026');
+    expect(container.textContent).toContain('Top Playlist');
+    expect(container.textContent).not.toContain('Act 1');
+    expect(container.textContent).not.toContain('Tenor Cuts');
+
+    // Open Rehearsal 2026 folder
+    const rootFolderRow = Array.from(container.querySelectorAll('div[role="button"]')).find((el) =>
+      el.textContent.includes('Rehearsal 2026')
+    );
+    expect(rootFolderRow).toBeDefined();
+    await act(async () => { rootFolderRow.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Rehearsal 2026');
+    expect(container.textContent).toContain('Act 1');
+    expect(container.textContent).toContain('Solo Tenor Mix');
+
+    // Playing a standalone mix inside the folder calls onPlayLibraryMix
+    const folderMixRow = Array.from(container.querySelectorAll('div[role="button"]')).find((el) =>
+      el.textContent.includes('Solo Tenor Mix')
+    );
+    await act(async () => { folderMixRow.click(); });
+    expect(handlePlayLibraryMix).toHaveBeenCalledWith(expect.objectContaining({ id: 'mix-in-folder' }));
+
+    // Open nested subfolder "Act 1"
+    const subFolderRow = Array.from(container.querySelectorAll('div[role="button"]')).find((el) =>
+      el.textContent.includes('Act 1')
+    );
+    await act(async () => { subFolderRow.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Act 1');
+    expect(container.textContent).toContain('Rehearsal 2026');
+    expect(container.textContent).toContain('Tenor Cuts');
+
+    // Open playlist "Tenor Cuts" inside subfolder "Act 1"
+    const subPlaylistRow = Array.from(container.querySelectorAll('div[role="button"]')).find((el) =>
+      el.textContent.includes('Tenor Cuts')
+    );
+    await act(async () => { subPlaylistRow.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Tenor Cuts');
+    expect(container.textContent).toContain('Act 1');
+    expect(container.textContent).toContain('Playlist Song');
+
+    // Back #1: Playlist -> Subfolder "Act 1"
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('h1')?.textContent).toBe('Act 1');
+
+    // Back #2: Subfolder "Act 1" -> Parent folder "Rehearsal 2026"
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('h1')?.textContent).toBe('Rehearsal 2026');
+
+    // Back #3: Parent folder -> Your Library
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('h1')?.textContent).toBe('Your Library');
+
+    // Back #4: Your Library -> Home
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('h1')?.textContent).toBe('Home');
+  });
 });
