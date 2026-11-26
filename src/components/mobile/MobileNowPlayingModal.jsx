@@ -14,15 +14,14 @@ import {
   Info,
   Gauge,
   Music,
-  Volume2,
-  VolumeX,
   Metronome,
   ChevronsLeftRightEllipsis,
   Headphones,
   HeadphoneOff,
   Scale,
+  Maximize2,
 } from 'lucide-react';
-import { formatClock, formatDurationMs } from '../../utils/playerTime';
+import { formatClock } from '../../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../../utils/naming';
 import { PLAYER_LOOP_MODES } from '../../types/player';
 import {
@@ -49,14 +48,6 @@ function formatFocusBadge(step) {
   if (!Number.isFinite(numeric)) return '0 dB';
   if (numeric === 0) return '0 dB';
   return `${numeric > 0 ? '+' : ''}${numeric} dB`;
-}
-
-function getBipolarTrackStyle(pct) {
-  const clamped = Math.max(0, Math.min(100, Number(pct) || 50));
-  return {
-    '--player-bipolar-start': `${Math.min(50, clamped)}%`,
-    '--player-bipolar-end': `${Math.max(50, clamped)}%`,
-  };
 }
 
 function MobileSliderControl({
@@ -113,13 +104,13 @@ function MobileSliderControl({
 export function MobileNowPlayingModal({
   isOpen,
   onClose,
+  lyricsFullscreenOpen: controlledLyricsFullscreen = undefined,
+  onLyricsFullscreenChange = null,
   activeQueueItem,
   isPlaying,
   isRendering,
   currentTimeSec,
   durationSec,
-  volume = 80,
-  onSetVolume,
   loopMode,
   shuffleEnabled,
   onTogglePlay,
@@ -152,16 +143,29 @@ export function MobileNowPlayingModal({
   hasCurrentLyrics,
   session,
 }) {
-  const [isMuted, setIsMuted] = useState(false);
-  const previousVolumeRef = useRef(volume);
   const previousMetronomeRef = useRef(metronomeVolume || 80);
   const previousTransposeRef = useRef(1);
   const previousNumericFocusRef = useRef(ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX);
   const [creditsState, setCreditsState] = useState({ status: 'idle', data: null, error: '' });
-  const [activeSection, setActiveSection] = useState('practice');
-  const practiceSectionRef = useRef(null);
-  const lyricsSectionRef = useRef(null);
-  const creditsSectionRef = useRef(null);
+  const [localLyricsFullscreen, setLocalLyricsFullscreen] = useState(false);
+
+  const isLyricsFullscreen = controlledLyricsFullscreen !== undefined
+    ? Boolean(controlledLyricsFullscreen)
+    : localLyricsFullscreen;
+  const setLyricsFullscreen = (next) => {
+    const nextOpen = Boolean(next);
+    if (onLyricsFullscreenChange) {
+      onLyricsFullscreenChange(nextOpen);
+    } else {
+      setLocalLyricsFullscreen(nextOpen);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen && localLyricsFullscreen) {
+      setLocalLyricsFullscreen(false);
+    }
+  }, [isOpen, localLyricsFullscreen]);
 
   // Load credits automatically for the active project
   useEffect(() => {
@@ -192,48 +196,53 @@ export function MobileNowPlayingModal({
   }, [activeQueueItem?.projectId, session]);
 
   const currentTimeMs = Math.max(0, Number(currentTimeSec || 0) * 1000);
-  const lyricPreview = useMemo(() => {
+  const lyricPreviewWindow = useMemo(() => {
     const rawLines = Array.isArray(currentPlaybackLyrics?.lines) ? currentPlaybackLyrics.lines : [];
-    const placed = getPlacedLyricLines(rawLines).filter(
-      (entry) => String(entry.line?.text ?? '').trim().length > 0
-    );
-    if (placed.length > 0) {
-      let activeIndex = -1;
-      for (let i = 0; i < placed.length; i += 1) {
-        if (placed[i].startMs <= currentTimeMs) {
-          activeIndex = i;
-        } else {
-          break;
-        }
-      }
-      if (activeIndex >= 0) {
-        return {
-          mode: 'synced',
-          primary: String(placed[activeIndex].line.text).trim(),
-          secondary: placed[activeIndex + 1] ? String(placed[activeIndex + 1].line.text).trim() : '',
-          eyebrow: 'Live Lyric',
-        };
-      }
-      return {
-        mode: 'intro',
-        primary: String(placed[0].line.text).trim(),
-        secondary: placed[1] ? String(placed[1].line.text).trim() : '',
-        eyebrow: 'Up Next',
-      };
+    const isSynced = currentPlaybackLyrics?.useSyncedLyrics === true;
+    const nonEmptyLines = rawLines
+      .map((line, index) => ({
+        id: line?.id || `line-${index}`,
+        text: String(line?.text ?? '').trim(),
+        startMs: line?.startMs == null || line.startMs === '' ? null : Number(line.startMs),
+      }))
+      .filter((line) => line.text.length > 0);
+    if (!nonEmptyLines.length) {
+      return { isSynced: false, lines: [], hasMore: false };
     }
 
-    const staticTexts = rawLines
-      .map((line) => String(line?.text ?? '').trim())
-      .filter(Boolean);
-    if (staticTexts.length > 0) {
-      return {
-        mode: 'static',
-        primary: staticTexts[0],
-        secondary: staticTexts[1] || '',
-        eyebrow: 'Lyrics',
-      };
+    const placed = isSynced
+      ? getPlacedLyricLines(rawLines).filter((entry) => String(entry.line?.text ?? '').trim().length > 0)
+      : [];
+    const currentEntry = isSynced
+      ? placed.reduce((curr, entry) => (entry.startMs <= currentTimeMs ? entry : curr), null)
+      : null;
+    const currentLineId = currentEntry?.line?.id || null;
+    const currentStartMs = currentEntry?.startMs ?? null;
+
+    const maxVisible = 5;
+    let startIdx = 0;
+    if (isSynced && currentLineId) {
+      const activeIdx = nonEmptyLines.findIndex((line) => line.id === currentLineId);
+      if (activeIdx > 1) {
+        startIdx = Math.min(activeIdx - 1, Math.max(0, nonEmptyLines.length - maxVisible));
+      }
     }
-    return null;
+    const lines = nonEmptyLines.slice(startIdx, startIdx + maxVisible).map((line) => {
+      const isCurrent = isSynced && line.id === currentLineId;
+      const isPast = isSynced
+        && currentStartMs != null
+        && Number.isFinite(line.startMs)
+        && line.startMs < currentStartMs;
+      return {
+        ...line,
+        state: !isSynced ? 'static' : (isCurrent ? 'current' : (isPast ? 'past' : 'upcoming')),
+      };
+    });
+    return {
+      isSynced: isSynced && placed.length > 0,
+      lines,
+      hasMore: nonEmptyLines.length > lines.length || startIdx > 0,
+    };
   }, [currentPlaybackLyrics, currentTimeMs]);
 
   if (!isOpen || !activeQueueItem) return null;
@@ -242,9 +251,6 @@ export function MobileNowPlayingModal({
   const subtitle = activeQueueItem.showName || activeQueueItem.artist || activeQueueItem.projectName || 'Apollo Choir';
   const musicalNumber = formatMusicalNumberForDisplay(activeQueueItem.musicalNumber || '');
   const collectionName = activeQueueItem.collectionName || activeQueueItem.showName || 'Queue';
-  const totalDurationLabel = formatDurationMs(
-    activeQueueItem.durationMs ?? (durationSec > 0 ? durationSec * 1000 : 0)
-  );
 
   const isLoopOne = loopMode === PLAYER_LOOP_MODES.ONE;
   const isLoopAll = loopMode === PLAYER_LOOP_MODES.ALL;
@@ -261,7 +267,6 @@ export function MobileNowPlayingModal({
   );
   const focusStep = focusSteps[clampedFocusIdx];
   const focusLabel = formatFocusBadge(focusStep);
-  const focusPct = focusSteps.length > 1 ? (clampedFocusIdx / (focusSteps.length - 1)) * 100 : 50;
   const FocusIcon = focusStep === 'omitted'
     ? HeadphoneOff
     : (focusStep === 'solo' ? Headphones : Scale);
@@ -295,21 +300,9 @@ export function MobileNowPlayingModal({
   const effectiveMetronome = Math.max(0, Math.min(100, Number(metronomeVolume) || 0));
   const isMetronomeMuted = effectiveMetronome <= 0;
 
-  const effectiveVolume = isMuted ? 0 : Math.max(0, Math.min(100, Number(volume) || 0));
   const seekMax = Math.max(durationSec, 0.001);
   const seekVal = Math.min(currentTimeSec, durationSec || 0);
   const seekPct = durationSec > 0 ? Math.min(100, Math.max(0, (seekVal / durationSec) * 100)) : 0;
-
-  const handleToggleMute = () => {
-    if (isMuted || effectiveVolume <= 0) {
-      setIsMuted(false);
-      onSetVolume?.(previousVolumeRef.current || 80);
-    } else {
-      previousVolumeRef.current = volume;
-      setIsMuted(true);
-      onSetVolume?.(0);
-    }
-  };
 
   const handleFocusIconClick = () => {
     if (onTogglePracticeFocus) {
@@ -372,11 +365,6 @@ export function MobileNowPlayingModal({
     }
   };
 
-  const scrollToSection = (sectionId, ref) => {
-    setActiveSection(sectionId);
-    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] pt-safe pb-safe select-none animate-in fade-in slide-in-from-bottom-8 duration-200 overflow-y-auto"
@@ -408,72 +396,23 @@ export function MobileNowPlayingModal({
       </header>
 
       {/* Main View Area */}
-      <div className="px-5 pt-4 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] space-y-7 max-w-lg mx-auto w-full">
+      <div className="px-5 pt-5 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] space-y-6 max-w-lg mx-auto w-full">
         {/* ============================================================ */}
-        {/* 1. TOP FOLD: Editorial Stage, Track Info, Scrubber, Transport */}
+        {/* 1. TOP FOLD: Track Title, Scrubber, Media Transport          */}
         {/* ============================================================ */}
         <section className="space-y-5">
-          {/* Typographic & Live-Lyric Song Stage (zero fake album art box) */}
-          <div className="player-hero-surface relative overflow-hidden rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] px-5 py-5 min-h-[188px] flex flex-col justify-between shadow-[var(--player-shadow-elevated)]">
-            <div className="flex items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-[0.14em]">
-              <span className="text-[var(--player-accent-text)]">
-                {lyricPreview ? lyricPreview.eyebrow : (musicalNumber ? `No. ${musicalNumber}` : 'Choir Practice')}
-              </span>
-              {lyricPreview && (lyricPreview.mode === 'synced' || lyricPreview.mode === 'intro') ? (
-                <span className="rounded-full border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--player-accent-text)]">
-                  Synced
-                </span>
-              ) : totalDurationLabel ? (
-                <span className="font-mono text-[var(--player-text-muted)] tabular-nums">
-                  {totalDurationLabel}
-                </span>
-              ) : null}
-            </div>
-
-            {lyricPreview ? (
-              <div className="my-4 space-y-2">
-                <p
-                  className={`text-lg font-bold leading-snug line-clamp-3 ${
-                    lyricPreview.mode === 'synced'
-                      ? 'text-[var(--player-text-primary)]'
-                      : 'text-[var(--player-lyric-upcoming)]'
-                  }`}
-                >
-                  {lyricPreview.primary}
-                </p>
-                {lyricPreview.secondary ? (
-                  <p className="text-xs font-medium leading-snug text-[var(--player-text-secondary)] line-clamp-2">
-                    {lyricPreview.secondary}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <div className="my-4 space-y-2.5">
-                <div className="text-4xl font-extrabold tracking-tight text-[var(--player-text-primary)] tabular-nums">
-                  {musicalNumber || 'APOLLO'}
-                </div>
-                <div className="h-[2px] w-10 rounded-full bg-[var(--player-accent)]" aria-hidden="true" />
-                <div className="text-xs font-medium text-[var(--player-text-secondary)] truncate">
-                  {subtitle}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between border-t border-[var(--player-border-subtle)] pt-2.5 text-[11px] font-medium text-[var(--player-text-secondary)]">
-              <span>{focusLabel === '0 dB' ? 'Balanced Mix' : `Focus ${focusLabel}`}</span>
-              <span>
-                {formatPlaybackSpeed(playbackSpeed)}x · {formatPlaybackTranspose(playbackTranspose)}
-              </span>
-            </div>
-          </div>
-
           {/* Track Info */}
           <div>
+            {musicalNumber ? (
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)] tabular-nums">
+                No. {musicalNumber}
+              </div>
+            ) : null}
             <h1 className="text-2xl font-extrabold tracking-tight text-[var(--player-text-primary)] line-clamp-2">
               {title}
             </h1>
-            <p className="mt-1 text-sm font-medium text-[var(--player-text-secondary)] truncate tabular-nums">
-              {[musicalNumber ? `No. ${musicalNumber}` : null, subtitle].filter(Boolean).join(' · ')}
+            <p className="mt-1 text-sm font-medium text-[var(--player-text-secondary)] truncate">
+              {subtitle}
             </p>
           </div>
 
@@ -578,49 +517,16 @@ export function MobileNowPlayingModal({
               ) : null}
             </button>
           </div>
-
-          {/* Interactive Section Segmented Switch */}
-          <div className="rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-1 grid grid-cols-3 gap-1">
-            {[
-              { id: 'practice', label: 'Practice', Icon: Sliders, ref: practiceSectionRef },
-              { id: 'lyrics', label: 'Lyrics', Icon: MicVocal, ref: lyricsSectionRef },
-              { id: 'credits', label: 'Credits', Icon: Info, ref: creditsSectionRef },
-            ].map(({ id, label, Icon, ref }) => {
-              const selected = activeSection === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => scrollToSection(id, ref)}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors active:scale-[0.98] ${
-                    selected
-                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
-                      : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
-                  }`}
-                >
-                  <Icon
-                    size={13}
-                    className={selected ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-muted)]'}
-                  />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
         </section>
 
         {/* ============================================================ */}
-        {/* 2. SCROLL SECTION: Choir Practice & Sound Controls           */}
+        {/* 2. SCROLL SECTION: Controls                                  */}
         {/* ============================================================ */}
-        <section
-          ref={practiceSectionRef}
-          className="space-y-2.5 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-4 scroll-mt-16"
-        >
+        <section className="space-y-2.5 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-4">
           <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-2.5">
             <Sliders size={17} className="shrink-0 text-[var(--player-accent-text)]" />
             <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)] whitespace-nowrap">
-              Choir Practice & Sound Controls
+              Controls
             </h2>
           </div>
 
@@ -734,60 +640,64 @@ export function MobileNowPlayingModal({
               className="w-full h-6"
             />
           </MobileSliderControl>
-
-          <MobileSliderControl
-            divider
-            label="Master Volume"
-            readout={isMuted || effectiveVolume === 0 ? 'Muted' : `${effectiveVolume}%`}
-            active={false}
-            danger={isMuted || effectiveVolume === 0}
-            icon={isMuted || effectiveVolume === 0 ? VolumeX : Volume2}
-            iconLabel={isMuted || effectiveVolume === 0 ? 'Unmute master volume' : 'Mute master volume'}
-            onIconClick={handleToggleMute}
-          >
-            <PlayerRangeSlider
-              touch
-              min={0}
-              max={100}
-              step={1}
-              value={effectiveVolume}
-              percent={effectiveVolume}
-              onChange={(e) => {
-                setIsMuted(false);
-                onSetVolume?.(Number(e.target.value));
-              }}
-              ariaLabel="Master Volume Slider"
-              className="w-full h-6"
-            />
-          </MobileSliderControl>
         </section>
 
         {/* ============================================================ */}
-        {/* 3. SCROLL SECTION: Synchronized Lyrics                       */}
+        {/* 3. SCROLL SECTION: Lyrics Preview (non-scrollable; tap for fullscreen) */}
         {/* ============================================================ */}
-        <section
-          ref={lyricsSectionRef}
-          className="space-y-3 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5 scroll-mt-16"
-        >
-          <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-3">
-            <MicVocal size={17} className="shrink-0 text-[var(--player-accent-text)]" />
-            <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
-              Lyrics
-            </h2>
+        <section className="space-y-3 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--player-border-subtle)] pb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <MicVocal size={17} className="shrink-0 text-[var(--player-accent-text)]" />
+              <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
+                Lyrics
+              </h2>
+            </div>
+            {hasCurrentLyrics && lyricPreviewWindow.lines.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setLyricsFullscreen(true)}
+                aria-label="Open fullscreen lyrics"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--player-text-secondary)] hover:border-[var(--player-accent-border)] hover:text-[var(--player-text-primary)] transition-colors"
+              >
+                <Maximize2 size={12} />
+                <span>Fullscreen</span>
+              </button>
+            ) : null}
           </div>
 
-          {hasCurrentLyrics ? (
-            <div className="h-[380px] flex flex-col overflow-hidden">
-              <PlayerLyricsView
-                lyrics={currentPlaybackLyrics}
-                currentTimeMs={currentTimeSec * 1000}
-                durationMs={durationSec * 1000}
-                songTitle={title}
-                showHeader={false}
-                contentClassName="px-0"
-                onSeek={onSeek}
-              />
-            </div>
+          {hasCurrentLyrics && lyricPreviewWindow.lines.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setLyricsFullscreen(true)}
+              aria-label="Tap to open lyrics in fullscreen"
+              className="relative block w-full overflow-hidden rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+            >
+              <div className="space-y-3 py-1">
+                {lyricPreviewWindow.lines.map((line) => {
+                  const lineClass = line.state === 'current' || line.state === 'static'
+                    ? 'font-extrabold text-[var(--player-text-primary)]'
+                    : (line.state === 'past'
+                        ? 'font-semibold text-[var(--player-lyric-past)]'
+                        : 'font-semibold text-[var(--player-lyric-upcoming)]');
+                  return (
+                    <p
+                      key={line.id}
+                      data-lyric-preview-state={line.state}
+                      className={`text-lg leading-snug tracking-tight ${lineClass}`}
+                    >
+                      {line.text}
+                    </p>
+                  );
+                })}
+              </div>
+              {lyricPreviewWindow.hasMore ? (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[var(--player-bg-surface)] to-transparent"
+                />
+              ) : null}
+            </button>
           ) : (
             <div className="py-8 text-center text-sm text-[var(--player-text-muted)]">
               No lyrics available for this song.
@@ -798,10 +708,7 @@ export function MobileNowPlayingModal({
         {/* ============================================================ */}
         {/* 4. SCROLL SECTION: Credits                                   */}
         {/* ============================================================ */}
-        <section
-          ref={creditsSectionRef}
-          className="space-y-4 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5 scroll-mt-16"
-        >
+        <section className="space-y-4 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5">
           <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-3">
             <Info size={17} className="shrink-0 text-[var(--player-accent-text)]" />
             <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
@@ -904,6 +811,115 @@ export function MobileNowPlayingModal({
           )}
         </section>
       </div>
+
+      {/* ============================================================ */}
+      {/* FULLSCREEN SCROLLABLE LYRICS MODAL                           */}
+      {/* ============================================================ */}
+      {isLyricsFullscreen && hasCurrentLyrics ? (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] pt-safe pb-safe select-none animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen Lyrics"
+        >
+          <header className="shrink-0 flex h-14 items-center justify-between border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] px-4 backdrop-blur-md">
+            <div className="flex w-16 shrink-0 justify-start">
+              <button
+                type="button"
+                onClick={() => setLyricsFullscreen(false)}
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+                aria-label="Close fullscreen lyrics"
+              >
+                <ChevronDown size={24} />
+              </button>
+            </div>
+            <div className="min-w-0 flex-1 px-2 text-center">
+              <div className="truncate text-sm font-bold text-[var(--player-text-primary)]">
+                {title}
+              </div>
+              <div className="truncate text-[11px] font-medium text-[var(--player-text-secondary)]">
+                {subtitle}
+              </div>
+            </div>
+            <div className="flex w-16 shrink-0 justify-end">
+              {lyricPreviewWindow.isSynced ? (
+                <span className="rounded-full border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--player-accent-text)]">
+                  Synced
+                </span>
+              ) : null}
+            </div>
+          </header>
+
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <PlayerLyricsView
+              lyrics={currentPlaybackLyrics}
+              currentTimeMs={currentTimeSec * 1000}
+              durationMs={durationSec * 1000}
+              songTitle={title}
+              showHeader={false}
+              contentClassName="px-6"
+              onSeek={onSeek}
+            />
+          </div>
+
+          <div className="shrink-0 border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] px-5 pt-3 pb-4 backdrop-blur-md">
+            <div className="mx-auto max-w-lg space-y-2.5">
+              <div className="space-y-1">
+                <PlayerRangeSlider
+                  touch
+                  min={0}
+                  max={seekMax}
+                  step={0.01}
+                  value={seekVal}
+                  percent={seekPct}
+                  onPointerDown={beginTimelineScrub}
+                  onPointerUp={endTimelineScrub}
+                  onPointerCancel={endTimelineScrub}
+                  onChange={(e) => onSeek?.(Number(e.target.value))}
+                  ariaLabel="Seek track position in fullscreen lyrics"
+                  className="w-full h-5"
+                />
+                <div className="flex justify-between text-[11px] font-medium text-[var(--player-text-secondary)] tabular-nums">
+                  <span>{formatClock(currentTimeSec)}</span>
+                  <span>{formatClock(durationSec)}</span>
+                </div>
+              </div>
+              <div className="flex items-center justify-center gap-6">
+                <button
+                  type="button"
+                  onClick={onPrevious}
+                  className="flex h-10 w-10 items-center justify-center text-[var(--player-text-primary)] hover:text-[var(--player-accent-text)] active:scale-90 transition-all"
+                  aria-label="Previous track"
+                >
+                  <SkipBack size={24} className="fill-current" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onTogglePlay}
+                  className="player-play-cta flex h-12 w-12 items-center justify-center rounded-full"
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isRendering ? (
+                    <Loader2 size={22} className="animate-spin" />
+                  ) : isPlaying ? (
+                    <Pause size={24} className="fill-current" />
+                  ) : (
+                    <Play size={24} className="fill-current translate-x-0.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onNext}
+                  className="flex h-10 w-10 items-center justify-center text-[var(--player-text-primary)] hover:text-[var(--player-accent-text)] active:scale-90 transition-all"
+                  aria-label="Next track"
+                >
+                  <SkipForward size={24} className="fill-current" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

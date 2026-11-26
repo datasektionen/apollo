@@ -1143,9 +1143,11 @@ function PlayerDashboard({
     void applyPlaybackOutputConfig();
   }, [applyPlaybackOutputConfig]);
 
+  const effectiveOutputVolume = isMobile ? 100 : Math.max(0, Math.min(100, volume));
+
   useEffect(() => {
-    audioManager.setOutputVolume(Math.max(0, Math.min(100, volume)));
-  }, [volume]);
+    audioManager.setOutputVolume(effectiveOutputVolume);
+  }, [effectiveOutputVolume]);
 
   useEffect(() => {
     const saved = localStorage.getItem(APP_SETTINGS_STORAGE_KEY);
@@ -1618,7 +1620,7 @@ function PlayerDashboard({
         'Configure playback output',
         async () => applyPlaybackOutputConfig()
       );
-      audioManager.setOutputVolume(Math.max(0, Math.min(100, volume)));
+      audioManager.setOutputVolume(effectiveOutputVolume);
       await withLoadStep(
         'Start Web Audio graph',
         async () => audioManager.play(playbackSnapshot, 0, getPlayerPlayOptions(null, {
@@ -1669,7 +1671,7 @@ function PlayerDashboard({
         setIsRendering(false);
       }
     }
-  }, [applyPlaybackMixSettings, applyPlaybackOutputConfig, ensureSnapshotAudioBuffers, metronomeVolume, playbackSpeed, session, volume]);
+  }, [applyPlaybackMixSettings, applyPlaybackOutputConfig, effectiveOutputVolume, ensureSnapshotAudioBuffers, metronomeVolume, playbackSpeed, session]);
 
   const playQueueItem = useCallback(async (index) => {
     if (index < 0 || index >= activeQueueItems.length) return;
@@ -1694,8 +1696,8 @@ function PlayerDashboard({
   }, [currentTimeSec]);
 
   useEffect(() => {
-    volumeRef.current = volume;
-  }, [volume]);
+    volumeRef.current = effectiveOutputVolume;
+  }, [effectiveOutputVolume]);
 
   useEffect(() => {
     if (!isPlaying) return undefined;

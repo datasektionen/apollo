@@ -99,6 +99,7 @@ export function MobilePlayerView({
     playlistId: initialPlaylistId ? String(initialPlaylistId) : null,
     creditId: null,
     nowPlayingOpen: false,
+    lyricsFullscreenOpen: false,
     userMenuOpen: false,
     userMenuSettings: false,
     depth: 0,
@@ -114,6 +115,7 @@ export function MobilePlayerView({
   const drilledPlaylistId = navState.playlistId ?? null;
   const navCreditId = navState.creditId ?? null;
   const nowPlayingOpen = Boolean(navState.nowPlayingOpen);
+  const lyricsFullscreenOpen = Boolean(navState.nowPlayingOpen && navState.lyricsFullscreenOpen);
   const userMenuOpen = Boolean(navState.userMenuOpen);
   const userMenuSettings = Boolean(navState.userMenuSettings);
   const navDepth = Number(navState.depth) || 0;
@@ -289,14 +291,31 @@ export function MobilePlayerView({
     pushNav({
       ...navState,
       nowPlayingOpen: true,
+      lyricsFullscreenOpen: false,
       depth: navDepth + 1,
     });
   }, [navDepth, navState, nowPlayingOpen, pushNav]);
 
   const handleCloseNowPlaying = useCallback(() => {
     if (!nowPlayingOpen) return;
-    popSteps(1, { ...navState, nowPlayingOpen: false });
-  }, [navState, nowPlayingOpen, popSteps]);
+    const steps = lyricsFullscreenOpen ? 2 : 1;
+    popSteps(steps, { ...navState, nowPlayingOpen: false, lyricsFullscreenOpen: false });
+  }, [lyricsFullscreenOpen, navState, nowPlayingOpen, popSteps]);
+
+  const handleLyricsFullscreenChange = useCallback((open) => {
+    if (open) {
+      if (lyricsFullscreenOpen) return;
+      pushNav({
+        ...navState,
+        nowPlayingOpen: true,
+        lyricsFullscreenOpen: true,
+        depth: navDepth + 1,
+      });
+    } else {
+      if (!lyricsFullscreenOpen) return;
+      popSteps(1, { ...navState, nowPlayingOpen: true, lyricsFullscreenOpen: false });
+    }
+  }, [lyricsFullscreenOpen, navDepth, navState, popSteps, pushNav]);
 
   const handleOpenUserMenu = useCallback(() => {
     if (userMenuOpen) return;
@@ -484,6 +503,8 @@ export function MobilePlayerView({
       <MobileNowPlayingModal
         isOpen={nowPlayingOpen}
         onClose={handleCloseNowPlaying}
+        lyricsFullscreenOpen={lyricsFullscreenOpen}
+        onLyricsFullscreenChange={handleLyricsFullscreenChange}
         activeQueueItem={activeQueueItem}
         isPlaying={isPlaying}
         isRendering={isRendering}

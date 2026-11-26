@@ -99,7 +99,7 @@ export function MobileControlsDrawer({
           <div className="flex items-center gap-2">
             <Sliders size={18} className="text-[var(--player-accent-text)]" />
             <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--player-text-primary)]">
-              Choir Practice & Controls
+              Controls
             </h2>
           </div>
           <button

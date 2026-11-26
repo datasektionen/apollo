@@ -1175,8 +1175,8 @@ async function captureMobile(browser, fixtures, errors) {
   const songMobilePath = path.join(OUTPUT_DIR, 'song-mobile.png');
   await page.screenshot({ path: songMobilePath, type: 'png', fullPage: false });
 
-  // Scrolled Mobile Now Playing showing Choir Practice & Sound Controls (connected clickable icons, zero preset buttons)
-  await page.getByRole('button', { name: 'Practice', exact: true }).click();
+  // Scrolled Mobile Now Playing showing Controls + non-scrollable Lyrics preview card
+  await page.locator('div[role="dialog"][aria-label="Now Playing"] h2', { hasText: 'Lyrics' }).scrollIntoViewIfNeeded();
   await page.waitForTimeout(350);
   await waitForStableRender(page);
 

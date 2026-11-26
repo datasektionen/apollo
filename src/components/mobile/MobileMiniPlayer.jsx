@@ -28,7 +28,7 @@ export function MobileMiniPlayer({
   return (
     <div
       onClick={onOpenNowPlaying}
-      className="relative mx-2.5 mb-2 cursor-pointer overflow-hidden rounded-xl border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] shadow-[var(--player-shadow-elevated)] backdrop-blur-md transition-transform active:scale-[0.99] select-none"
+      className="relative mx-2.5 mb-2 cursor-pointer overflow-hidden rounded-xl border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] shadow-[var(--player-shadow-elevated)] backdrop-blur-md transition-colors select-none"
       role="button"
       tabIndex={0}
       aria-label={`Now playing: ${title}. Tap to open player.`}

@@ -222,7 +222,7 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     expect(playedMix.id).toBe('mix-0');
   });
 
-  it('displays desktop-style sliders, lyrics, and credits accessible via vertical scroll in Now Playing view', async () => {
+  it('displays Controls without master volume, single non-scrollable lyrics preview opening fullscreen lyrics, no 3-tab bar, and no duplicate top lyrics/settings', async () => {
     await act(async () => {
       root.render(
         <MobileNowPlayingModal
@@ -232,8 +232,6 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
           isPlaying={true}
           currentTimeSec={51}
           durationSec={351}
-          volume={80}
-          onSetVolume={() => {}}
           loopMode="off"
           shuffleEnabled={false}
           onTogglePlay={() => {}}
@@ -249,7 +247,10 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
           onSetPracticePanRange={() => {}}
           currentPlaybackLyrics={{
             useSyncedLyrics: true,
-            lines: [{ id: 'l1', text: 'Please devote all your time to their care', startMs: 50000 }],
+            lines: [
+              { id: 'l1', text: 'Please devote all your time to their care', startMs: 50000 },
+              { id: 'l2', text: 'Every harmony held with precision', startMs: 56000 },
+            ],
           }}
           hasCurrentLyrics={true}
         />
@@ -259,26 +260,78 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     const modal = container.querySelector('div[role="dialog"][aria-label="Now Playing"]');
     expect(modal).not.toBeNull();
 
-    // 1. Fold 1: Track title, times, and media controls
+    // 1. Fold 1: Track title, times, and media controls (no 3-tab selector, no top settings summary)
     expect(modal.textContent).toContain('Dear Bill');
     expect(modal.textContent).toContain('Operation Mincemeat');
     expect(modal.textContent).toContain('0:51');
     expect(modal.textContent).toContain('5:51');
+    expect(modal.textContent).not.toContain('Balanced Mix');
+    expect(modal.textContent).not.toContain('Live Lyric');
+    const practiceTabBtn = Array.from(modal.querySelectorAll('button')).find((b) => b.textContent === 'Practice');
+    expect(practiceTabBtn).toBeUndefined();
 
-    // 2. Fold 2: Sliders accessible directly in scroll
-    expect(modal.textContent).toContain('Choir Practice & Sound Controls');
+    // 2. Controls section named "Controls", with NO Master Volume slider on mobile
+    const headings = Array.from(modal.querySelectorAll('h2')).map((h) => h.textContent);
+    expect(headings).toContain('Controls');
+    expect(modal.textContent).not.toContain('Choir Practice & Sound Controls');
     expect(modal.querySelector('input[aria-label="Practice Focus Slider"]')).not.toBeNull();
     expect(modal.querySelector('input[aria-label="Practice Pan Range Slider"]')).not.toBeNull();
     expect(modal.querySelector('input[aria-label="Playback Speed Slider"]')).not.toBeNull();
     expect(modal.querySelector('input[aria-label="Pitch Transpose Slider"]')).not.toBeNull();
-    expect(modal.querySelector('input[aria-label="Master Volume Slider"]')).not.toBeNull();
+    expect(modal.querySelector('input[aria-label="Master Volume Slider"]')).toBeNull();
 
-    // 3. Fold 3: Lyrics accessible directly in scroll
-    expect(modal.textContent).toContain('Lyrics');
-    expect(modal.textContent).toContain('Please devote all your time to their care');
+    // 3. Lyrics shown ONLY ONCE (under Controls, never above title) and NOT scrollable in default view
+    const lyricMatches = modal.textContent.match(/Please devote all your time to their care/g) || [];
+    expect(lyricMatches.length).toBe(1);
+    expect(modal.querySelector('[aria-label="Lyrics lines"]')).toBeNull();
 
-    // 4. Fold 4: Credits section accessible in scroll
+    // 4. Opening Fullscreen Lyrics renders scrollable PlayerLyricsView
+    const fullscreenBtn = modal.querySelector('button[aria-label="Open fullscreen lyrics"]');
+    expect(fullscreenBtn).not.toBeNull();
+    await act(async () => {
+      fullscreenBtn.click();
+    });
+    const fullscreenDialog = container.querySelector('div[role="dialog"][aria-label="Fullscreen Lyrics"]');
+    expect(fullscreenDialog).not.toBeNull();
+    expect(fullscreenDialog.querySelector('[aria-label="Lyrics lines"]')).not.toBeNull();
+    expect(fullscreenDialog.textContent).toContain('Please devote all your time to their care');
+
+    // Closing Fullscreen Lyrics returns cleanly to Now Playing
+    const closeFullscreenBtn = fullscreenDialog.querySelector('button[aria-label="Close fullscreen lyrics"]');
+    await act(async () => {
+      closeFullscreenBtn.click();
+    });
+    expect(container.querySelector('div[role="dialog"][aria-label="Fullscreen Lyrics"]')).toBeNull();
+
+    // 5. Credits section accessible in scroll
     expect(modal.textContent).toContain('Credits');
+  });
+
+  it('keeps MobileMiniPlayer card size stable on click without active scale classes', async () => {
+    const onTogglePlay = vi.fn();
+    const onOpenNowPlaying = vi.fn();
+    await act(async () => {
+      root.render(
+        <MobileMiniPlayer
+          activeQueueItem={mockQueueItem}
+          isPlaying={false}
+          isRendering={false}
+          currentTimeSec={30}
+          durationSec={180}
+          onTogglePlay={onTogglePlay}
+          onOpenNowPlaying={onOpenNowPlaying}
+        />
+      );
+    });
+    const card = container.querySelector('[aria-label^="Now playing:"]');
+    expect(card).not.toBeNull();
+    expect(card.className).not.toContain('active:scale');
+    const playBtn = card.querySelector('button[aria-label="Play"]');
+    await act(async () => {
+      playBtn.click();
+    });
+    expect(onTogglePlay).toHaveBeenCalledTimes(1);
+    expect(onOpenNowPlaying).not.toHaveBeenCalled();
   });
 
   it('handles mobile back navigation across Now Playing, drilled playlist, User Menu settings, and tabs', async () => {
@@ -302,6 +355,11 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
             folders={[]}
             playlistItemsByPlaylistId={{ 'pl-1': [{ id: 'item-1', mix: mockQueueItem }] }}
             tuttiMixes={[mockQueueItem]}
+            currentPlaybackLyrics={{
+              useSyncedLyrics: true,
+              lines: [{ id: 'l1', text: 'Please devote all your time to their care', startMs: 0 }],
+            }}
+            hasCurrentLyrics={true}
             audioSettings={{
               inputDeviceId: '',
               outputDeviceId: '',
@@ -333,6 +391,16 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
 
     const miniPlayer = container.querySelector('[aria-label^="Now playing:"]');
     await act(async () => { miniPlayer.click(); });
+    expect(container.querySelector('div[role="dialog"][aria-label="Now Playing"]')).not.toBeNull();
+
+    // Open Fullscreen Lyrics -> Back closes Fullscreen Lyrics while keeping Now Playing open
+    const fullscreenBtn = container.querySelector('button[aria-label="Open fullscreen lyrics"]');
+    expect(fullscreenBtn).not.toBeNull();
+    await act(async () => { fullscreenBtn.click(); });
+    expect(container.querySelector('div[role="dialog"][aria-label="Fullscreen Lyrics"]')).not.toBeNull();
+
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('div[role="dialog"][aria-label="Fullscreen Lyrics"]')).toBeNull();
     expect(container.querySelector('div[role="dialog"][aria-label="Now Playing"]')).not.toBeNull();
 
     // Back #1: closes Now Playing, stays inside Practice List
