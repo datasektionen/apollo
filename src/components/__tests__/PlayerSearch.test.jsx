@@ -123,6 +123,12 @@ describe('PlayerSearchBar', () => {
     });
     expect(onSearchSubmit).toHaveBeenCalledWith('dream');
     expect(document.activeElement).not.toBe(input);
+
+    // Results wrapper stretches full height without bottom-cutoff padding above the mobile bar
+    const resultsWrapper = view.container.querySelector('form').closest('div').nextElementSibling;
+    expect(resultsWrapper.className).toContain('flex-1');
+    expect(resultsWrapper.className).toContain('flex-col');
+    expect(resultsWrapper.className).not.toContain('pb-28');
     view.unmount();
   });
 });

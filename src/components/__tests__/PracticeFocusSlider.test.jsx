@@ -298,4 +298,70 @@ describe('PracticeFocusSlider', () => {
 
     view.unmount();
   });
+
+  it('locks touch-action and smoothly drags across window pointermove on mobile touch without losing drag', () => {
+    const onChangeIndex = vi.fn();
+    const view = render(
+      <PracticeFocusSlider
+        touch
+        valueIndex={ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX}
+        onChangeIndex={onChangeIndex}
+      />
+    );
+    const root = view.container.querySelector('[role="slider"]');
+    const svg = view.container.querySelector('svg');
+    expect(root.style.touchAction).toBe('none');
+    expect(svg.style.touchAction).toBe('none');
+
+    const viewWidth = Number(svg.getAttribute('viewBox').split(' ')[2]);
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: viewWidth,
+      bottom: 36,
+      width: viewWidth,
+      height: 36,
+    });
+    const geom = computeFocusGeometry(260, 0.85);
+
+    const makeTouchPointer = (type, clientX, pointerId = 7) => {
+      const evt = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+      Object.defineProperty(evt, 'pointerId', { value: pointerId });
+      Object.defineProperty(evt, 'pointerType', { value: 'touch' });
+      return evt;
+    };
+
+    // Touch down at center
+    act(() => {
+      svg.dispatchEvent(makeTouchPointer('pointerdown', geom.cxM, 7));
+    });
+    expect(root.getAttribute('data-hovered')).toBe('true');
+
+    // Drag smoothly on window (simulating finger drifting vertically off the SVG)
+    act(() => {
+      window.dispatchEvent(makeTouchPointer('pointermove', geom.handleMaxX, 7));
+    });
+    expect(onChangeIndex).toHaveBeenLastCalledWith(ADVANCED_MIX_PRACTICE_FOCUS_STEPS.indexOf(20));
+    expect(root.getAttribute('data-hovered')).toBe('true');
+
+    // Secondary touch finger is ignored while primary drag is active
+    act(() => {
+      window.dispatchEvent(makeTouchPointer('pointermove', geom.cxL, 8));
+    });
+    expect(onChangeIndex).toHaveBeenLastCalledWith(ADVANCED_MIX_PRACTICE_FOCUS_STEPS.indexOf(20));
+
+    // Continue dragging smoothly to Solo
+    act(() => {
+      window.dispatchEvent(makeTouchPointer('pointermove', geom.cxR, 7));
+    });
+    expect(onChangeIndex).toHaveBeenLastCalledWith(ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX);
+
+    // Lift finger -> cleanly ends drag and returns to rest bar
+    act(() => {
+      window.dispatchEvent(makeTouchPointer('pointerup', geom.cxR, 7));
+    });
+    expect(root.getAttribute('data-hovered')).toBe('false');
+
+    view.unmount();
+  });
 });

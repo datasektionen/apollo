@@ -314,8 +314,8 @@ function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay }) {
   const payload = credit?.payload || credit;
   const involvements = payload?.involvements || [];
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="player-hero-surface border-b border-[var(--player-border-subtle)] px-6 py-5">
+    <div className="flex h-full flex-1 min-h-0 flex-col">
+      <div className="player-hero-surface shrink-0 border-b border-[var(--player-border-subtle)] px-6 py-5">
         <button
           type="button"
           onClick={onBack}
@@ -336,7 +336,7 @@ function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay }) {
           ) : null}
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4">
         {!involvements.length ? (
           <div className="text-sm text-[var(--player-text-muted)]">No accessible credits for this person.</div>
         ) : (
@@ -459,7 +459,7 @@ export function PlayerSearchResults({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full flex-1 min-h-0 flex-col">
       <div className="shrink-0 border-b border-[var(--player-border-subtle)] px-5 py-4">
         <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
           Search
@@ -491,7 +491,7 @@ export function PlayerSearchResults({
           })}
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4">
         {!query ? (
           <div className="py-8 text-sm text-[var(--player-text-muted)]">Start typing to search your library.</div>
         ) : !visible.total ? (

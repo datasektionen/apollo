@@ -28,7 +28,7 @@ export function MobileSearchTab({
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] select-none">
       {/* Top Header: User Symbol + "Search" Title */}
-      <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] px-4 pt-3 pb-3 backdrop-blur-md border-b border-[var(--player-border-subtle)] space-y-3">
+      <div className="shrink-0 z-20 bg-[var(--player-bg-canvas-translucent)] px-4 pt-3 pb-3 backdrop-blur-md border-b border-[var(--player-border-subtle)] space-y-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -88,7 +88,7 @@ export function MobileSearchTab({
       </div>
 
       {/* Results view (reuses PlayerSearchResults) */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-28">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <PlayerSearchResults
           query={safeSearchDraft.trim()}
           results={searchResults}

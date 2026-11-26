@@ -135,7 +135,11 @@ export function PracticeFocusSlider({
 }) {
   const containerRef = useRef(null);
   const svgRef = useRef(null);
+  const draggingRef = useRef(false);
   const dragPointerIdRef = useRef(null);
+  const dragPointerTypeRef = useRef('mouse');
+  const lastTouchTimeRef = useRef(0);
+  const lastMoveEventRef = useRef(null);
   const movedDuringDragRef = useRef(false);
   const startClientXRef = useRef(0);
   const pointerFocusingRef = useRef(false);
@@ -241,31 +245,19 @@ export function PracticeFocusSlider({
     }
   }, [onChangeIndex, onDragIndexChange]);
 
-  const handlePointerDown = (event) => {
-    if (disabled) return;
-    if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return;
-    if (event.detail > 1) return;
-    event.preventDefault();
-    pointerFocusingRef.current = true;
-    pointerFocusedRef.current = true;
-    setFocusVisible(false);
-    containerRef.current?.focus({ preventScroll: true });
-    pointerFocusingRef.current = false;
-    dragPointerIdRef.current = event.pointerId ?? 'mouse';
-    movedDuringDragRef.current = false;
-    startClientXRef.current = event.clientX;
-    setDragging(true);
-    try {
-      svgRef.current?.setPointerCapture?.(event.pointerId);
-    } catch {
-      // ignore capture failure on synthetic test events
+  const applyPointerMove = useCallback((event) => {
+    if (disabled || !draggingRef.current) return;
+    const nativeEvent = event.nativeEvent || event;
+    if (lastMoveEventRef.current === nativeEvent) return;
+    if (
+      event.pointerId != null
+      && dragPointerIdRef.current !== 'mouse'
+      && dragPointerIdRef.current != null
+      && event.pointerId !== dragPointerIdRef.current
+    ) {
+      return;
     }
-    const svgX = toSvgX(event.clientX);
-    emitChange(resolveClickIndex(svgX), true);
-  };
-
-  const handlePointerMove = (event) => {
-    if (disabled || !dragging) return;
+    lastMoveEventRef.current = nativeEvent;
     if (Math.abs(event.clientX - startClientXRef.current) >= 2) {
       movedDuringDragRef.current = true;
     }
@@ -274,20 +266,66 @@ export function PracticeFocusSlider({
       ? resolveDragIndex(svgX)
       : resolveClickIndex(svgX);
     emitChange(nextIdx, true);
+  }, [disabled, emitChange, resolveClickIndex, resolveDragIndex, toSvgX]);
+
+  const handlePointerDown = (event) => {
+    if (disabled) return;
+    const pointerType = event.pointerType || 'mouse';
+    if (event.button !== undefined && event.button !== 0 && pointerType === 'mouse') return;
+    if (event.detail > 1 && pointerType !== 'touch') return;
+    event.preventDefault();
+    if (pointerType === 'touch') {
+      lastTouchTimeRef.current = Date.now();
+    } else {
+      pointerFocusingRef.current = true;
+      pointerFocusedRef.current = true;
+      setFocusVisible(false);
+      containerRef.current?.focus({ preventScroll: true });
+      pointerFocusingRef.current = false;
+    }
+    draggingRef.current = true;
+    dragPointerIdRef.current = event.pointerId ?? 'mouse';
+    dragPointerTypeRef.current = pointerType;
+    movedDuringDragRef.current = false;
+    startClientXRef.current = event.clientX;
+    setDragging(true);
+    try {
+      containerRef.current?.setPointerCapture?.(event.pointerId);
+    } catch {
+      // ignore capture failure on synthetic test events
+    }
+    const svgX = toSvgX(event.clientX);
+    emitChange(resolveClickIndex(svgX), true);
   };
 
   const finishDrag = useCallback((event) => {
-    if (!dragging) return;
+    if (!draggingRef.current) return;
+    if (
+      event?.pointerId != null
+      && dragPointerIdRef.current !== 'mouse'
+      && dragPointerIdRef.current != null
+      && event.pointerId !== dragPointerIdRef.current
+    ) {
+      return;
+    }
     if (event?.pointerId != null) {
       try {
-        svgRef.current?.releasePointerCapture?.(event.pointerId);
+        containerRef.current?.releasePointerCapture?.(event.pointerId);
       } catch {
         // ignore
       }
     }
+    const wasTouch = dragPointerTypeRef.current === 'touch' || event?.pointerType === 'touch';
+    draggingRef.current = false;
     dragPointerIdRef.current = null;
+    dragPointerTypeRef.current = 'mouse';
     setDragging(false);
     onDragIndexChange?.(null);
+    if (wasTouch) {
+      lastTouchTimeRef.current = Date.now();
+      setHovered(false);
+      return;
+    }
     const node = containerRef.current;
     if (node && event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
       const rect = node.getBoundingClientRect();
@@ -304,27 +342,37 @@ export function PracticeFocusSlider({
         }
       }
     }
-  }, [dragging, onDragIndexChange, scale]);
+  }, [onDragIndexChange, scale]);
 
   useEffect(() => {
     if (!dragging || typeof window === 'undefined') return undefined;
+    const handleGlobalMove = (event) => applyPointerMove(event);
     const handleGlobalUp = (event) => finishDrag(event);
+    const handleTouchMoveLock = (event) => {
+      if (draggingRef.current && event.cancelable) {
+        event.preventDefault();
+      }
+    };
     const handleWindowBlur = () => {
       finishDrag();
       setHovered(false);
       setFocusVisible(false);
     };
+    window.addEventListener('pointermove', handleGlobalMove);
+    window.addEventListener('touchmove', handleTouchMoveLock, { passive: false });
     window.addEventListener('pointerup', handleGlobalUp);
     window.addEventListener('pointercancel', handleGlobalUp);
     window.addEventListener('mouseup', handleGlobalUp);
     window.addEventListener('blur', handleWindowBlur);
     return () => {
+      window.removeEventListener('pointermove', handleGlobalMove);
+      window.removeEventListener('touchmove', handleTouchMoveLock);
       window.removeEventListener('pointerup', handleGlobalUp);
       window.removeEventListener('pointercancel', handleGlobalUp);
       window.removeEventListener('mouseup', handleGlobalUp);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [dragging, finishDrag]);
+  }, [applyPointerMove, dragging, finishDrag]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
@@ -458,12 +506,18 @@ export function PracticeFocusSlider({
       title={title}
       data-focus-state={visual.state}
       data-hovered={isHoverLayerVisible ? 'true' : 'false'}
-      onMouseEnter={() => !disabled && setHovered(true)}
+      onMouseEnter={() => {
+        if (!disabled && Date.now() - lastTouchTimeRef.current > 500) setHovered(true);
+      }}
       onMouseMove={() => {
-        if (!disabled && !hovered) setHovered(true);
+        if (!disabled && !hovered && Date.now() - lastTouchTimeRef.current > 500) setHovered(true);
       }}
       onMouseLeave={() => setHovered(false)}
       onPointerLeave={() => setHovered(false)}
+      onPointerDown={handlePointerDown}
+      onPointerMove={applyPointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
       onFocus={() => {
         if (!disabled && !pointerFocusingRef.current && !pointerFocusedRef.current) {
           setFocusVisible(true);
@@ -479,10 +533,13 @@ export function PracticeFocusSlider({
       onDoubleClick={() => {
         if (!disabled) onDoubleClick?.();
       }}
-      className={`relative flex items-center select-none overflow-visible focus:outline-none ${
+      className={`relative flex items-center select-none touch-none overflow-visible focus:outline-none ${
         disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
       } ${className}`}
-      style={{ height: svgHeightPx }}
+      style={{
+        height: touch ? Math.max(svgHeightPx, 36) : svgHeightPx,
+        touchAction: 'none',
+      }}
     >
       {inputAriaLabel ? (
         <input
@@ -503,17 +560,14 @@ export function PracticeFocusSlider({
         ref={svgRef}
         viewBox={`0 0 ${geometry.viewWidth} ${VIEWBOX_H}`}
         shapeRendering="geometricPrecision"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
-        className="block overflow-visible"
+        className="block touch-none overflow-visible"
         style={{
           position: 'relative',
           left: -padPx,
           width: `calc(100% + ${padPx * 2}px)`,
           height: svgHeightPx,
           flexShrink: 0,
+          touchAction: 'none',
         }}
       >
         <defs>
