@@ -290,6 +290,7 @@ export function PlayerLibrarySidebar({
   onMoveEntry = null,
   onEntryDragStart = null,
   playerTheme = 'dark-gold',
+  onWidthChangingChange = null,
 }) {
   const saved = useMemo(() => readLibrarySidebarSettings(), []);
   const [mode, setMode] = useState(saved.mode);
@@ -450,6 +451,14 @@ export function PlayerLibrarySidebar({
     document.addEventListener('mousedown', handleDocumentClick);
     return () => document.removeEventListener('mousedown', handleDocumentClick);
   }, [createMenu.menuRef, createMenu.triggerRef, sortMenu.menuRef, sortMenu.triggerRef]);
+
+  useEffect(() => {
+    onWidthChangingChange?.(Boolean(isResizing || isAnimating));
+  }, [isAnimating, isResizing, onWidthChangingChange]);
+
+  useEffect(() => () => {
+    onWidthChangingChange?.(false);
+  }, [onWidthChangingChange]);
 
   useEffect(() => {
     if (!isResizing) return undefined;
@@ -973,7 +982,7 @@ export function PlayerLibrarySidebar({
         </div>
 
         <div
-          className={`flex-1 overflow-auto transition-colors ${
+          className={`flex-1 overflow-y-auto overflow-x-hidden transition-colors ${
             !libraryScopeFolderId && canDropOnRoot && dropTarget?.kind === 'root'
               ? 'bg-[var(--player-accent-softer)]'
               : ''

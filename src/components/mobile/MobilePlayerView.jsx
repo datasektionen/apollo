@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { Home, Search, Library } from 'lucide-react';
 import MobileHomeTab from './MobileHomeTab';
 import MobileSearchTab from './MobileSearchTab';
@@ -56,6 +57,7 @@ export function MobilePlayerView({
   // Search
   searchDraft,
   onSearchDraftChange,
+  onSearchSubmit = null,
   searchType,
   onSearchTypeChange,
   searchResults,
@@ -64,6 +66,8 @@ export function MobilePlayerView({
   onFocusedCreditChange,
   onSelectSearchItem,
   onPlaySearchItem,
+  initialPlaylistId = null,
+  initialSearchOpen = false,
   // Stem Controls
   playbackSpeed,
   onSetPlaybackSpeed,
@@ -85,9 +89,258 @@ export function MobilePlayerView({
   currentPlaybackLyrics,
   hasCurrentLyrics,
 }) {
-  const [activeTab, setActiveTab] = useState('home');
-  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const inRouter = useInRouterContext();
+  const navigate = inRouter ? useNavigate() : null;
+  const location = inRouter ? useLocation() : null;
+
+  const initialTab = initialPlaylistId ? 'library' : (initialSearchOpen ? 'search' : 'home');
+  const defaultNavState = useMemo(() => ({
+    tab: initialTab,
+    playlistId: initialPlaylistId ? String(initialPlaylistId) : null,
+    creditId: null,
+    nowPlayingOpen: false,
+    userMenuOpen: false,
+    userMenuSettings: false,
+    depth: 0,
+  }), [initialPlaylistId, initialTab]);
+
+  const [localNav, setLocalNav] = useState(defaultNavState);
+  const pendingTabReplaceRef = useRef(null);
+  const navState = inRouter
+    ? (location?.state?.mobilePlayer || defaultNavState)
+    : localNav;
+
+  const activeTab = navState.tab || 'home';
+  const drilledPlaylistId = navState.playlistId ?? null;
+  const navCreditId = navState.creditId ?? null;
+  const nowPlayingOpen = Boolean(navState.nowPlayingOpen);
+  const userMenuOpen = Boolean(navState.userMenuOpen);
+  const userMenuSettings = Boolean(navState.userMenuSettings);
+  const navDepth = Number(navState.depth) || 0;
+  const effectiveCreditId = inRouter ? navCreditId : focusedSearchCreditId;
+
+  useEffect(() => {
+    if (!inRouter) return;
+    if (navCreditId !== focusedSearchCreditId) {
+      onFocusedCreditChange?.(navCreditId);
+    }
+  }, [inRouter, navCreditId, focusedSearchCreditId, onFocusedCreditChange]);
+
+  const currentUrl = inRouter ? `${location.pathname}${location.search}` : '/player';
+
+  const pushNav = useCallback((next) => {
+    if (inRouter && navigate) {
+      navigate(currentUrl, {
+        state: {
+          ...(location?.state || {}),
+          mobilePlayer: next,
+        },
+      });
+    } else {
+      setLocalNav(next);
+    }
+  }, [currentUrl, inRouter, location?.state, navigate]);
+
+  const replaceNav = useCallback((next) => {
+    if (inRouter && navigate) {
+      navigate(currentUrl, {
+        replace: true,
+        state: {
+          ...(location?.state || {}),
+          mobilePlayer: next,
+        },
+      });
+    } else {
+      setLocalNav(next);
+    }
+  }, [currentUrl, inRouter, location?.state, navigate]);
+
+  const popSteps = useCallback((steps, fallbackState) => {
+    if (inRouter && navigate && navDepth >= steps) {
+      navigate(-steps);
+    } else if (inRouter && navigate) {
+      replaceNav({ ...fallbackState, depth: 0 });
+    } else {
+      setLocalNav(fallbackState);
+    }
+  }, [inRouter, navDepth, navigate, replaceNav]);
+
+  const handleSelectTab = useCallback((nextTab) => {
+    if (nextTab === activeTab) {
+      if (activeTab === 'library' && drilledPlaylistId) {
+        popSteps(1, { ...navState, playlistId: null });
+      } else if (activeTab === 'search' && effectiveCreditId) {
+        popSteps(1, { ...navState, creditId: null });
+      }
+      return;
+    }
+
+    if (nextTab === 'home') {
+      if (inRouter && navigate && defaultNavState.tab === 'home' && navDepth > 0) {
+        navigate(-navDepth);
+      } else {
+        replaceNav({
+          ...defaultNavState,
+          tab: 'home',
+          playlistId: null,
+          creditId: null,
+          nowPlayingOpen: false,
+          userMenuOpen: false,
+          userMenuSettings: false,
+          depth: 0,
+        });
+      }
+      return;
+    }
+
+    if (activeTab === 'home') {
+      pushNav({
+        ...defaultNavState,
+        tab: nextTab,
+        playlistId: null,
+        creditId: null,
+        nowPlayingOpen: false,
+        userMenuOpen: false,
+        userMenuSettings: false,
+        depth: navDepth + 1,
+      });
+      return;
+    }
+
+    // Switching directly between sibling non-home tabs (Search <-> Library):
+    // collapse any deeper drilled entries back to depth 1, then replace the
+    // single non-home tab slot so Back always returns cleanly to Home.
+    if (inRouter && navigate && defaultNavState.tab === 'home' && navDepth > 1) {
+      pendingTabReplaceRef.current = nextTab;
+      navigate(-(navDepth - 1));
+      return;
+    }
+
+    replaceNav({
+      ...defaultNavState,
+      tab: nextTab,
+      playlistId: null,
+      creditId: null,
+      nowPlayingOpen: false,
+      userMenuOpen: false,
+      userMenuSettings: false,
+      depth: navDepth,
+    });
+  }, [
+    activeTab,
+    defaultNavState,
+    drilledPlaylistId,
+    effectiveCreditId,
+    inRouter,
+    navDepth,
+    navState,
+    navigate,
+    popSteps,
+    pushNav,
+    replaceNav,
+  ]);
+
+  useEffect(() => {
+    const pendingTab = pendingTabReplaceRef.current;
+    if (!pendingTab || !inRouter || navDepth > 1) return;
+    pendingTabReplaceRef.current = null;
+    replaceNav({
+      ...defaultNavState,
+      tab: pendingTab,
+      playlistId: null,
+      creditId: null,
+      nowPlayingOpen: false,
+      userMenuOpen: false,
+      userMenuSettings: false,
+      depth: navDepth,
+    });
+  }, [defaultNavState, inRouter, navDepth, replaceNav]);
+
+  const handleDrilledPlaylistChange = useCallback((nextPlaylistId) => {
+    if (nextPlaylistId) {
+      pushNav({
+        ...navState,
+        tab: 'library',
+        playlistId: String(nextPlaylistId),
+        depth: navDepth + 1,
+      });
+    } else {
+      popSteps(1, { ...navState, tab: 'library', playlistId: null });
+    }
+  }, [navDepth, navState, popSteps, pushNav]);
+
+  const handleFocusedCreditChange = useCallback((nextCreditId) => {
+    if (nextCreditId) {
+      onFocusedCreditChange?.(nextCreditId);
+      pushNav({
+        ...navState,
+        tab: 'search',
+        creditId: String(nextCreditId),
+        depth: navDepth + 1,
+      });
+    } else {
+      onFocusedCreditChange?.(null);
+      popSteps(1, { ...navState, tab: 'search', creditId: null });
+    }
+  }, [navDepth, navState, onFocusedCreditChange, popSteps, pushNav]);
+
+  const handleOpenNowPlaying = useCallback(() => {
+    if (nowPlayingOpen) return;
+    pushNav({
+      ...navState,
+      nowPlayingOpen: true,
+      depth: navDepth + 1,
+    });
+  }, [navDepth, navState, nowPlayingOpen, pushNav]);
+
+  const handleCloseNowPlaying = useCallback(() => {
+    if (!nowPlayingOpen) return;
+    popSteps(1, { ...navState, nowPlayingOpen: false });
+  }, [navState, nowPlayingOpen, popSteps]);
+
+  const handleOpenUserMenu = useCallback(() => {
+    if (userMenuOpen) return;
+    pushNav({
+      ...navState,
+      userMenuOpen: true,
+      userMenuSettings: false,
+      depth: navDepth + 1,
+    });
+  }, [navDepth, navState, pushNav, userMenuOpen]);
+
+  const handleShowUserMenuSettings = useCallback((show) => {
+    if (show) {
+      if (userMenuSettings) return;
+      pushNav({
+        ...navState,
+        userMenuOpen: true,
+        userMenuSettings: true,
+        depth: navDepth + 1,
+      });
+    } else {
+      if (!userMenuSettings) return;
+      popSteps(1, { ...navState, userMenuOpen: true, userMenuSettings: false });
+    }
+  }, [navDepth, navState, popSteps, pushNav, userMenuSettings]);
+
+  const handleCloseUserMenu = useCallback(() => {
+    if (!userMenuOpen) return;
+    const steps = userMenuSettings ? 2 : 1;
+    popSteps(steps, { ...navState, userMenuOpen: false, userMenuSettings: false });
+  }, [navState, popSteps, userMenuOpen, userMenuSettings]);
+
+  const handleMenuNavigateOut = useCallback((action, externalPath = null) => {
+    if (inRouter && navigate) {
+      if (externalPath) {
+        navigate(externalPath, { replace: true });
+      } else {
+        action?.({ replace: true });
+      }
+      return;
+    }
+    setLocalNav((prev) => ({ ...prev, userMenuOpen: false, userMenuSettings: false }));
+    action?.();
+  }, [inRouter, navigate]);
 
   return (
     <div className="relative flex h-full w-full flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-hidden pt-safe">
@@ -105,8 +358,8 @@ export function MobilePlayerView({
             onToggleShuffle={onToggleShuffle}
             onTogglePlay={onTogglePlay}
             onPlayMix={onPlayMix || onPlayLibraryMix}
-            onSelectPlaylist={() => setActiveTab('library')}
-            onOpenUserMenu={() => setUserMenuOpen(true)}
+            onSelectPlaylist={() => handleSelectTab('library')}
+            onOpenUserMenu={handleOpenUserMenu}
           />
         )}
 
@@ -114,15 +367,16 @@ export function MobilePlayerView({
           <MobileSearchTab
             searchDraft={searchDraft}
             onSearchDraftChange={onSearchDraftChange}
+            onSearchSubmit={onSearchSubmit}
             searchType={searchType}
             onSearchTypeChange={onSearchTypeChange}
             searchResults={searchResults}
             searchSongItems={searchSongItems}
-            focusedSearchCreditId={focusedSearchCreditId}
-            onFocusedCreditChange={onFocusedCreditChange}
+            focusedSearchCreditId={effectiveCreditId}
+            onFocusedCreditChange={handleFocusedCreditChange}
             onSelectSearchItem={onSelectSearchItem}
             onPlaySearchItem={onPlaySearchItem}
-            onOpenUserMenu={() => setUserMenuOpen(true)}
+            onOpenUserMenu={handleOpenUserMenu}
           />
         )}
 
@@ -141,7 +395,9 @@ export function MobilePlayerView({
             onTogglePlay={onTogglePlay}
             onPlayLibraryMix={onPlayLibraryMix}
             onPlayPlaylistRow={onPlayPlaylistRow}
-            onOpenUserMenu={() => setUserMenuOpen(true)}
+            onOpenUserMenu={handleOpenUserMenu}
+            drilledPlaylistId={drilledPlaylistId}
+            onDrilledPlaylistChange={handleDrilledPlaylistChange}
           />
         )}
       </main>
@@ -161,20 +417,20 @@ export function MobilePlayerView({
           currentTimeSec={currentTimeSec}
           durationSec={durationSec}
           onTogglePlay={onTogglePlay}
-          onOpenNowPlaying={() => setNowPlayingOpen(true)}
+          onOpenNowPlaying={handleOpenNowPlaying}
         />
       </div>
 
       {/* Uniform, Centered Obsidian Bottom Navigation Bar (Home, Search, Your Library) */}
       <nav
-        className="relative z-40 flex h-16 w-full items-center justify-center border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] backdrop-blur-md pb-safe select-none shrink-0"
+        className="relative z-40 flex w-full flex-col items-center justify-start border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] backdrop-blur-md pb-safe select-none shrink-0"
         aria-label="Mobile Navigation"
       >
-        <div className="grid h-full grid-cols-3 w-full max-w-md mx-auto items-stretch">
+        <div className="grid h-16 grid-cols-3 w-full max-w-md mx-auto items-stretch">
           {/* Tab 1: Home */}
           <button
             type="button"
-            onClick={() => setActiveTab('home')}
+            onClick={() => handleSelectTab('home')}
             data-active={activeTab === 'home' ? 'true' : 'false'}
             className={`relative flex h-full flex-col items-center justify-center gap-1 w-full transition-colors active:scale-95 ${
               activeTab === 'home'
@@ -191,7 +447,7 @@ export function MobilePlayerView({
           {/* Tab 2: Search */}
           <button
             type="button"
-            onClick={() => setActiveTab('search')}
+            onClick={() => handleSelectTab('search')}
             data-active={activeTab === 'search' ? 'true' : 'false'}
             className={`relative flex h-full flex-col items-center justify-center gap-1 w-full transition-colors active:scale-95 ${
               activeTab === 'search'
@@ -208,7 +464,7 @@ export function MobilePlayerView({
           {/* Tab 3: Your Library */}
           <button
             type="button"
-            onClick={() => setActiveTab('library')}
+            onClick={() => handleSelectTab('library')}
             data-active={activeTab === 'library' ? 'true' : 'false'}
             className={`relative flex h-full flex-col items-center justify-center gap-1 w-full transition-colors active:scale-95 ${
               activeTab === 'library'
@@ -227,7 +483,7 @@ export function MobilePlayerView({
       {/* Full-Screen Now Playing View (with scroll-down practice controls, sliders, lyrics, and credits) */}
       <MobileNowPlayingModal
         isOpen={nowPlayingOpen}
-        onClose={() => setNowPlayingOpen(false)}
+        onClose={handleCloseNowPlaying}
         activeQueueItem={activeQueueItem}
         isPlaying={isPlaying}
         isRendering={isRendering}
@@ -271,12 +527,20 @@ export function MobilePlayerView({
       {/* User Menu Modal / Slide-over */}
       <MobileUserMenuModal
         isOpen={userMenuOpen}
-        onClose={() => setUserMenuOpen(false)}
+        onClose={handleCloseUserMenu}
+        showSettingsView={userMenuSettings}
+        onShowSettingsViewChange={handleShowUserMenuSettings}
         session={session}
-        onOpenProfile={onOpenProfile}
-        onSwitchToDawDashboard={onSwitchToDawDashboard}
-        onOpenAdmin={onOpenAdmin}
-        onLogout={onLogout}
+        onOpenProfile={onOpenProfile ? () => handleMenuNavigateOut(onOpenProfile) : null}
+        onSwitchToDawDashboard={onSwitchToDawDashboard ? () => handleMenuNavigateOut(onSwitchToDawDashboard) : null}
+        onOpenAdmin={onOpenAdmin ? () => handleMenuNavigateOut(onOpenAdmin) : null}
+        onOpenDownload={inRouter ? () => handleMenuNavigateOut(null, '/download') : null}
+        onLogout={() => {
+          if (!inRouter) {
+            setLocalNav((prev) => ({ ...prev, userMenuOpen: false, userMenuSettings: false }));
+          }
+          onLogout?.();
+        }}
         audioSettings={audioSettings}
         setAudioSettings={setAudioSettings}
         audioInputs={audioInputs}

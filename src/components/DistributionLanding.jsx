@@ -381,7 +381,7 @@ export default function DistributionLanding() {
   return (
     <div
       ref={scrollContainerRef}
-      className="player-theme player-showcase-surface h-full w-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-y-auto"
+      className="player-theme player-showcase-surface h-full w-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-y-auto pt-safe pb-safe"
       data-player-theme="dark-gold"
     >
       {/* Full-bleed Header matching /player, /daw, and /admin */}
@@ -391,7 +391,7 @@ export default function DistributionLanding() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 px-4 py-7 sm:px-6 sm:py-10 max-w-4xl mx-auto w-full space-y-9">
+      <main className="flex-1 px-4 pt-7 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-10 sm:pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] max-w-4xl mx-auto w-full space-y-9">
         {/* Active installation guide displayed at the top */}
         {renderActiveGuide()}
 

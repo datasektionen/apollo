@@ -91,7 +91,7 @@ export function MobileControlsDrawer({
       onClick={onClose}
     >
       <div
-        className="w-full rounded-t-3xl bg-[var(--player-bg-surface)] border-t border-[var(--player-border-default)] p-5 space-y-5 pb-safe shadow-[var(--player-shadow-sheet)] max-h-[85vh] overflow-y-auto"
+        className="w-full rounded-t-3xl bg-[var(--player-bg-surface)] border-t border-[var(--player-border-default)] p-5 space-y-5 pb-safe shadow-[var(--player-shadow-sheet)] max-h-[85dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}

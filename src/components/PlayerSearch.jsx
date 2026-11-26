@@ -136,11 +136,23 @@ export function PlayerSearchBar({
     }
     if (suggestion.type === 'query') {
       setOpen(false);
+      inputRef.current?.blur();
       onSubmit?.(parsed.raw);
       return;
     }
     setOpen(false);
+    inputRef.current?.blur();
     onSelect?.(suggestion);
+  };
+
+  const commitSearchSubmit = () => {
+    if (open && suggestions[activeIndex]) {
+      applySuggestion(suggestions[activeIndex]);
+      return;
+    }
+    setOpen(false);
+    inputRef.current?.blur();
+    onSubmit?.(value.trim());
   };
 
   const handleKeyDown = (event) => {
@@ -156,14 +168,9 @@ export function PlayerSearchBar({
       setActiveIndex((current) => (current - 1 + suggestions.length) % suggestions.length);
       return;
     }
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' || event.keyCode === 13) {
       event.preventDefault();
-      if (open && suggestions[activeIndex]) {
-        applySuggestion(suggestions[activeIndex]);
-        return;
-      }
-      setOpen(false);
-      onSubmit?.(value.trim());
+      commitSearchSubmit();
       return;
     }
     if (event.key === 'Escape') {
@@ -171,6 +178,7 @@ export function PlayerSearchBar({
         event.preventDefault();
         setOpen(false);
       }
+      inputRef.current?.blur();
     }
   };
 
@@ -178,11 +186,19 @@ export function PlayerSearchBar({
 
   return (
     <div ref={rootRef} className="relative w-full min-w-0">
-      <div className="relative flex h-10 min-w-0 items-center">
+      <form
+        action=""
+        onSubmit={(event) => {
+          event.preventDefault();
+          commitSearchSubmit();
+        }}
+        className="relative flex h-10 min-w-0 items-center"
+      >
         <Search size={16} className="pointer-events-none absolute left-3.5 text-[var(--player-text-muted)]" />
         <input
           ref={inputRef}
-          type="text"
+          type="search"
+          enterKeyHint="search"
           value={value}
           placeholder="What do you want to play?"
           autoComplete="off"
@@ -215,7 +231,7 @@ export function PlayerSearchBar({
             <X size={14} />
           </button>
         ) : null}
-      </div>
+      </form>
       {showMenu ? (
         <div className="player-menu absolute left-0 right-0 z-50 mt-1.5 overflow-hidden rounded-xl py-1">
           {suggestions.map((suggestion, index) => (
@@ -320,7 +336,7 @@ function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay }) {
           ) : null}
         </div>
       </div>
-      <div className="flex-1 overflow-auto px-5 py-4">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-4">
         {!involvements.length ? (
           <div className="text-sm text-[var(--player-text-muted)]">No accessible credits for this person.</div>
         ) : (
@@ -400,7 +416,10 @@ export function PlayerSearchResults({
   }, [query]);
 
   useEffect(() => {
-    if (!focusedCreditId) return;
+    if (!focusedCreditId) {
+      setSelectedCredit(null);
+      return;
+    }
     const credit = (results?.byType?.credits || []).find((item) => item.id === focusedCreditId)
       || (results?.all || []).find((item) => item.id === focusedCreditId);
     if (credit) setSelectedCredit(credit);
@@ -472,7 +491,7 @@ export function PlayerSearchResults({
           })}
         </div>
       </div>
-      <div className="flex-1 overflow-auto px-5 py-4">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-4">
         {!query ? (
           <div className="py-8 text-sm text-[var(--player-text-muted)]">Start typing to search your library.</div>
         ) : !visible.total ? (

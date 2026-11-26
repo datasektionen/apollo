@@ -83,7 +83,7 @@ function HostedLogin({
 
   return (
     <div
-      className="player-theme player-showcase-surface grid h-full grid-rows-[minmax(0,45fr)_auto_minmax(0,55fr)] justify-items-center bg-[var(--player-bg-canvas)] p-6 text-[var(--player-text-primary)]"
+      className="player-theme player-showcase-surface grid h-full grid-rows-[minmax(0,45fr)_auto_minmax(0,55fr)] justify-items-center bg-[var(--player-bg-canvas)] p-6 pt-safe pb-safe text-[var(--player-text-primary)]"
       data-player-theme="dark-gold"
     >
       <BrandWordmark className="row-start-2 h-24 w-auto max-w-[90vw] sm:h-32 md:h-40" />

@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import MobilePlayerView from '../MobilePlayerView';
 import MobileMiniPlayer from '../MobileMiniPlayer';
@@ -278,5 +279,111 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
 
     // 4. Fold 4: Credits section accessible in scroll
     expect(modal.textContent).toContain('Credits');
+  });
+
+  it('handles mobile back navigation across Now Playing, drilled playlist, User Menu settings, and tabs', async () => {
+    let navRef = null;
+    function NavCapture() {
+      navRef = useNavigate();
+      return null;
+    }
+    const handleSwitchDaw = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/player']}>
+          <NavCapture />
+          <MobilePlayerView
+            session={{ user: { name: 'Alice', email: 'alice@example.com', isAdmin: true } }}
+            activeQueueItem={mockQueueItem}
+            isPlaying={true}
+            shows={[]}
+            playlists={[{ id: 'pl-1', name: 'Practice List' }]}
+            folders={[]}
+            playlistItemsByPlaylistId={{ 'pl-1': [{ id: 'item-1', mix: mockQueueItem }] }}
+            tuttiMixes={[mockQueueItem]}
+            audioSettings={{
+              inputDeviceId: '',
+              outputDeviceId: '',
+              forceMonoOutput: false,
+              stereoPanLawDb: -3,
+              recordingLatencyMs: 0,
+            }}
+            setAudioSettings={vi.fn()}
+            audioInputs={[]}
+            audioOutputs={[]}
+            onSwitchToDawDashboard={handleSwitchDaw}
+          />
+        </MemoryRouter>
+      );
+    });
+
+    // 1. Home -> Your Library -> Playlist -> Now Playing
+    const libraryBtn = Array.from(container.querySelectorAll('nav button')).find((b) =>
+      b.textContent.includes('Your Library')
+    );
+    await act(async () => { libraryBtn.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Your Library');
+
+    const playlistRow = Array.from(container.querySelectorAll('div[role="button"]')).find((el) =>
+      el.textContent.includes('Practice List')
+    );
+    await act(async () => { playlistRow.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Practice List');
+
+    const miniPlayer = container.querySelector('[aria-label^="Now playing:"]');
+    await act(async () => { miniPlayer.click(); });
+    expect(container.querySelector('div[role="dialog"][aria-label="Now Playing"]')).not.toBeNull();
+
+    // Back #1: closes Now Playing, stays inside Practice List
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('div[role="dialog"][aria-label="Now Playing"]')).toBeNull();
+    expect(container.querySelector('h1')?.textContent).toBe('Practice List');
+
+    // Back #2: exits Practice List back to Your Library
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('h1')?.textContent).toBe('Your Library');
+
+    // Back #3: exits Your Library back to Home
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('h1')?.textContent).toBe('Home');
+
+    // 1b. Home -> Library -> Playlist -> tap Search -> Back returns straight to Home (no duplicate Library)
+    await act(async () => { libraryBtn.click(); });
+    const playlistRowAgain = Array.from(container.querySelectorAll('div[role="button"]')).find((el) =>
+      el.textContent.includes('Practice List')
+    );
+    await act(async () => { playlistRowAgain.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Practice List');
+
+    const searchBtn = Array.from(container.querySelectorAll('nav button')).find((b) =>
+      b.textContent.includes('Search')
+    );
+    await act(async () => { searchBtn.click(); });
+    expect(container.querySelector('h1')?.textContent).toBe('Search');
+
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('h1')?.textContent).toBe('Home');
+
+    // 2. Home -> User Menu -> Audio Settings -> Back -> User Menu -> Back -> Home
+    await act(async () => { container.querySelector('button[aria-label="User Menu"]').click(); });
+    expect(container.querySelector('div[role="dialog"][aria-label="User Menu"]')).not.toBeNull();
+
+    const audioSettingsBtn = Array.from(container.querySelectorAll('div[role="dialog"] button')).find((b) =>
+      b.textContent.includes('Audio & Device Settings')
+    );
+    await act(async () => { audioSettingsBtn.click(); });
+    expect(container.textContent).toContain('Audio Settings');
+
+    await act(async () => { navRef(-1); });
+    expect(container.querySelector('div[role="dialog"][aria-label="User Menu"]')).not.toBeNull();
+    expect(container.textContent).toContain('Switch to DAW');
+
+    // Switching to DAW from mobile User Menu passes { replace: true } so Back skips the closed menu
+    const switchDawBtn = Array.from(container.querySelectorAll('div[role="dialog"] button')).find((b) =>
+      b.textContent.includes('Switch to DAW')
+    );
+    await act(async () => { switchDawBtn.click(); });
+    expect(handleSwitchDaw).toHaveBeenCalledWith({ replace: true });
   });
 });

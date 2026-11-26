@@ -587,6 +587,41 @@
   background-clip: padding-box;
 }
 
+/* Suppress transient main-window scrollbar flash while resizing/toggling sidebars */
+.player-theme .player-resizing-hide-scrollbar,
+.player-theme .player-resizing-hide-scrollbar * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.player-theme .player-resizing-hide-scrollbar::-webkit-scrollbar-thumb,
+.player-theme .player-resizing-hide-scrollbar ::-webkit-scrollbar-thumb {
+  background: transparent !important;
+}
+
+/* Hide all scrollbars inside Mobile Player (Admin mobile and DAW mobile retain theirs) */
+.player-theme.player-mobile-no-scrollbars,
+.player-theme.player-mobile-no-scrollbars * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.player-theme.player-mobile-no-scrollbars::-webkit-scrollbar,
+.player-theme.player-mobile-no-scrollbars ::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Hide native search cancel button where Apollo provides its own clear icon */
+.player-theme input[type='search']::-webkit-search-decoration,
+.player-theme input[type='search']::-webkit-search-cancel-button,
+.player-theme input[type='search']::-webkit-search-results-button,
+.player-theme input[type='search']::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 /* Shared SettingsPanels.jsx isolation host (keeps SettingsPanels.jsx untouched for /daw) */
 .player-theme .player-settings-host {
   color: var(--player-text-primary);

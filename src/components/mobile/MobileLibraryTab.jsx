@@ -37,9 +37,21 @@ export function MobileLibraryTab({
   onPlayLibraryMix,
   onPlayPlaylistRow,
   onOpenUserMenu,
+  drilledPlaylistId = undefined,
+  onDrilledPlaylistChange = null,
 }) {
   const [activeFilter, setActiveFilter] = useState('all');
-  const [drilledPlaylist, setDrilledPlaylist] = useState(null);
+  const [localDrilledPlaylist, setLocalDrilledPlaylist] = useState(null);
+  const drilledPlaylist = drilledPlaylistId !== undefined
+    ? (playlists.find((playlist) => String(playlist.id) === String(drilledPlaylistId)) || null)
+    : localDrilledPlaylist;
+  const setDrilledPlaylist = (nextPlaylist) => {
+    if (onDrilledPlaylistChange) {
+      onDrilledPlaylistChange(nextPlaylist ? String(nextPlaylist.id) : null);
+    } else {
+      setLocalDrilledPlaylist(nextPlaylist || null);
+    }
+  };
 
   if (drilledPlaylist) {
     const items = playlistItemsByPlaylistId[drilledPlaylist.id] || [];

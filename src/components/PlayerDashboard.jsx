@@ -441,7 +441,7 @@ function CreditsDialog({ state, onClose }) {
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm px-4">
       <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close credits" />
-      <div className="relative max-h-[86vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]">
+      <div className="relative max-h-[86dvh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]">
         <div className="player-hero-surface flex items-start justify-between gap-3 border-b border-[var(--player-border-subtle)] px-6 py-4">
           <div>
             <div className="text-lg font-bold tracking-tight">Credits</div>
@@ -455,7 +455,7 @@ function CreditsDialog({ state, onClose }) {
             Close
           </button>
         </div>
-        <div className="max-h-[calc(86vh-76px)] overflow-auto px-6 py-5">
+        <div className="max-h-[calc(86dvh-76px)] overflow-y-auto overflow-x-hidden px-6 py-5">
           {state.status === 'loading' ? (
             <div className="py-12 text-center text-sm text-[var(--player-text-secondary)]">Loading credits...</div>
           ) : state.error ? (
@@ -615,6 +615,33 @@ function PlayerDashboard({
   const routeFolderId = routeParams.folderId || (folderMatch ? decodeURIComponent(folderMatch[1]) : null);
   const isSearchRoute = inRouter && pathname.startsWith('/player/search');
   const isExactPlayerRoot = inRouter && (pathname === '/player' || pathname === '/player/');
+  const isMobile = useIsMobile();
+
+  const [libraryWidthChanging, setLibraryWidthChanging] = useState(false);
+  const [controlsWidthChanging, setControlsWidthChanging] = useState(false);
+  const [suppressMainScrollbar, setSuppressMainScrollbar] = useState(false);
+  const mainScrollbarSettleTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (libraryWidthChanging || controlsWidthChanging) {
+      if (mainScrollbarSettleTimerRef.current) {
+        clearTimeout(mainScrollbarSettleTimerRef.current);
+        mainScrollbarSettleTimerRef.current = null;
+      }
+      setSuppressMainScrollbar(true);
+      return undefined;
+    }
+    mainScrollbarSettleTimerRef.current = setTimeout(() => {
+      mainScrollbarSettleTimerRef.current = null;
+      setSuppressMainScrollbar(false);
+    }, 180);
+    return () => {
+      if (mainScrollbarSettleTimerRef.current) {
+        clearTimeout(mainScrollbarSettleTimerRef.current);
+        mainScrollbarSettleTimerRef.current = null;
+      }
+    };
+  }, [libraryWidthChanging, controlsWidthChanging]);
 
   const [loading, setLoading] = useState(() => Boolean(session));
   const [hasLoadedPlayerData, setHasLoadedPlayerData] = useState(() => !session);
@@ -2854,8 +2881,8 @@ function PlayerDashboard({
     setSearchType(PLAYER_SEARCH_TYPES.ALL);
     setFocusedSearchCreditId(null);
     if (!inRouter) setMainPanelView('library');
-    if (inRouter && isSearchRoute) navigate('/player', { replace: true });
-  }, [inRouter, isSearchRoute, navigate]);
+    if (inRouter && !isMobile && isSearchRoute) navigate('/player', { replace: true });
+  }, [inRouter, isMobile, isSearchRoute, navigate]);
 
   const handleSubmitSearch = useCallback((query) => {
     if (searchDebounceTimerRef.current) {
@@ -2870,10 +2897,10 @@ function PlayerDashboard({
     lastSyncedSearchQueryRef.current = nextQuery;
     if (!inRouter) setMainPanelView('search');
     void ensureSearchCredits();
-    if (inRouter) {
+    if (inRouter && !isMobile) {
       navigate(`/player/search?q=${encodeURIComponent(nextQuery)}&type=${encodeURIComponent(searchTypeRef.current)}`, { replace: isSearchRoute });
     }
-  }, [ensureSearchCredits, handleClearSearch, inRouter, isSearchRoute, navigate]);
+  }, [ensureSearchCredits, handleClearSearch, inRouter, isMobile, isSearchRoute, navigate]);
 
   const handleSearchInputChange = useCallback((next) => {
     if (searchDebounceTimerRef.current) {
@@ -2888,14 +2915,14 @@ function PlayerDashboard({
       lastSyncedSearchTypeRef.current = PLAYER_SEARCH_TYPES.ALL;
       setSearchType(PLAYER_SEARCH_TYPES.ALL);
       if (!inRouter) setMainPanelView('library');
-      if (inRouter && isSearchRoute) navigate('/player', { replace: true });
+      if (inRouter && !isMobile && isSearchRoute) navigate('/player', { replace: true });
       return;
     }
 
     if (!inRouter) setMainPanelView('search');
     void ensureSearchCredits();
 
-    if (inRouter) {
+    if (inRouter && !isMobile) {
       if (!isSearchRoute) {
         lastSyncedSearchQueryRef.current = trimmed;
         navigate(`/player/search?q=${encodeURIComponent(trimmed)}&type=${encodeURIComponent(searchTypeRef.current)}`);
@@ -2906,7 +2933,7 @@ function PlayerDashboard({
         }, 300);
       }
     }
-  }, [ensureSearchCredits, inRouter, isSearchRoute, navigate]);
+  }, [ensureSearchCredits, inRouter, isMobile, isSearchRoute, navigate]);
 
   const handleSearchTypeChange = useCallback((nextType) => {
     if (searchDebounceTimerRef.current) {
@@ -2914,12 +2941,12 @@ function PlayerDashboard({
     }
     setSearchType(nextType);
     lastSyncedSearchTypeRef.current = nextType;
-    if (inRouter) {
+    if (inRouter && !isMobile) {
       const q = searchDraftRef.current.trim();
       lastSyncedSearchQueryRef.current = q;
       navigate(`/player/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(nextType)}`, { replace: true });
     }
-  }, [inRouter, navigate]);
+  }, [inRouter, isMobile, navigate]);
 
   const playSearchMix = useCallback(async (mix, collectionType, collectionId, index) => {
     const queueItem = createQueueItemFromMix(mix, collectionType, collectionId);
@@ -3033,7 +3060,7 @@ function PlayerDashboard({
       setFocusedSearchCreditId(item.id);
       if (!inRouter) setMainPanelView('search');
       void ensureSearchCredits();
-      if (inRouter) {
+      if (inRouter && !isMobile) {
         const q = searchDraftRef.current.trim();
         lastSyncedSearchQueryRef.current = q;
         navigate(`/player/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(PLAYER_SEARCH_TYPES.CREDITS)}`, { replace: true });
@@ -3045,6 +3072,7 @@ function PlayerDashboard({
     handleNavigateToShow,
     handleSelectCollection,
     handleSelectLibraryEntry,
+    isMobile,
     myMixes,
     playSearchMix,
     tuttiMixes,
@@ -3742,12 +3770,10 @@ function PlayerDashboard({
     }
   }, [defaultTuttiCollectionId, inRouter, navigate]);
 
-  const isMobile = useIsMobile();
-
   if (isMobile) {
     return (
       <div
-        className="player-theme h-full w-full overflow-hidden bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
+        className="player-theme player-mobile-no-scrollbars h-full w-full overflow-hidden bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
         data-player-theme="dark-gold"
       >
         <MobilePlayerView
@@ -3799,6 +3825,7 @@ function PlayerDashboard({
           // Search
           searchDraft={searchDraft}
           onSearchDraftChange={handleSearchInputChange}
+          onSearchSubmit={handleSubmitSearch}
           searchType={searchType}
           onSearchTypeChange={handleSearchTypeChange}
           searchResults={searchResults}
@@ -3807,6 +3834,8 @@ function PlayerDashboard({
           onFocusedCreditChange={setFocusedSearchCreditId}
           onSelectSearchItem={handleMobileSearchSelect}
           onPlaySearchItem={handleMobileSearchPlay}
+          initialPlaylistId={routePlaylistId}
+          initialSearchOpen={isSearchRoute}
           // Stem & Choir controls
           playbackSpeed={playbackSpeed}
           onSetPlaybackSpeed={setPlaybackSpeed}
@@ -4040,9 +4069,15 @@ function PlayerDashboard({
                 setLibraryMoveSubmenuOpen(false);
                 setLibraryContextMenu({ entry, x: event.clientX, y: event.clientY });
               }}
+              onWidthChangingChange={setLibraryWidthChanging}
             />
 
-            <div className="flex-1 min-w-0 rounded-[10px] border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] flex flex-col overflow-hidden">
+            <div
+              data-player-main-panel="true"
+              className={`flex-1 min-w-0 rounded-[10px] border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] flex flex-col overflow-hidden ${
+                suppressMainScrollbar ? 'player-resizing-hide-scrollbar' : ''
+              }`}
+            >
               {effectiveMainPanelView === 'settings' ? (
                 <>
                   <div className="player-hero-surface flex items-center justify-between px-6 py-4 border-b border-[var(--player-border-subtle)]">
@@ -4061,7 +4096,7 @@ function PlayerDashboard({
                       Close
                     </button>
                   </div>
-                  <div className="player-settings-host flex-1 overflow-auto p-6">
+                  <div className="player-settings-host flex-1 overflow-y-auto overflow-x-hidden p-6">
                     <PlaybackDevicesSettingsPanel
                       audioSettings={audioSettings}
                       setAudioSettings={setAudioSettings}
@@ -4186,7 +4221,7 @@ function PlayerDashboard({
                       <div />
                     </div>
                   )}
-                  <div className="flex-1 overflow-auto px-2 py-2">
+                  <div className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
                     {selectedPlaylist && activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST ? (
                       <>
                         {(() => {
@@ -4537,6 +4572,7 @@ function PlayerDashboard({
               commitSliderEdit={commitSliderEdit}
               setSliderEditTooltip={setSliderEditTooltip}
               formatSliderValue={formatSliderValue}
+              onWidthChangingChange={setControlsWidthChanging}
             />
           </div>
         </div>

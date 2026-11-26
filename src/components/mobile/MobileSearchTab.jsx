@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Search, X, CircleUserRound } from 'lucide-react';
 import { BrandMark } from '../BrandLogo';
 import { PlayerSearchResults } from '../PlayerSearch';
@@ -6,6 +6,7 @@ import { PlayerSearchResults } from '../PlayerSearch';
 export function MobileSearchTab({
   searchDraft = '',
   onSearchDraftChange,
+  onSearchSubmit = null,
   searchType,
   onSearchTypeChange,
   searchResults,
@@ -16,7 +17,14 @@ export function MobileSearchTab({
   onPlaySearchItem,
   onOpenUserMenu,
 }) {
+  const inputRef = useRef(null);
   const safeSearchDraft = searchDraft || '';
+
+  const commitSearch = () => {
+    inputRef.current?.blur();
+    onSearchSubmit?.(safeSearchDraft.trim());
+  };
+
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] select-none">
       {/* Top Header: User Symbol + "Search" Title */}
@@ -35,30 +43,52 @@ export function MobileSearchTab({
         </div>
 
         {/* Obsidian Search Pill Input */}
-        <div className="relative flex items-center">
+        <form
+          action=""
+          onSubmit={(event) => {
+            event.preventDefault();
+            commitSearch();
+          }}
+          className="relative flex items-center"
+        >
           <Search size={18} className="absolute left-4 text-[var(--player-text-muted)] pointer-events-none" />
           <input
-            type="text"
+            ref={inputRef}
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
             value={safeSearchDraft}
             onChange={(e) => onSearchDraftChange?.(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.keyCode === 13) {
+                e.preventDefault();
+                commitSearch();
+              } else if (e.key === 'Escape') {
+                inputRef.current?.blur();
+              }
+            }}
             placeholder="What do you want to play?"
             className="w-full h-11 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] text-[var(--player-text-primary)] pl-11 pr-10 text-sm font-medium placeholder:text-[var(--player-text-muted)] focus:outline-none focus:border-[var(--player-accent-border)] focus:ring-1 focus:ring-[var(--player-focus-ring)]"
           />
           {safeSearchDraft ? (
             <button
               type="button"
-              onClick={() => onSearchDraftChange?.('')}
+              onClick={() => {
+                onSearchDraftChange?.('');
+                inputRef.current?.focus();
+              }}
               className="absolute right-3 p-1 text-[var(--player-text-muted)] hover:text-[var(--player-text-primary)] active:scale-90 transition-transform"
               aria-label="Clear search"
             >
               <X size={16} />
             </button>
           ) : null}
-        </div>
+        </form>
       </div>
 
       {/* Results view (reuses PlayerSearchResults) */}
-      <div className="flex-1 min-h-0 overflow-y-auto pb-28">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-28">
         <PlayerSearchResults
           query={safeSearchDraft.trim()}
           results={searchResults}
@@ -67,8 +97,14 @@ export function MobileSearchTab({
           focusedCreditId={focusedSearchCreditId}
           onFocusedCreditChange={onFocusedCreditChange}
           onTypeChange={onSearchTypeChange}
-          onSelect={onSelectSearchItem}
-          onPlay={onPlaySearchItem}
+          onSelect={(item) => {
+            inputRef.current?.blur();
+            onSelectSearchItem?.(item);
+          }}
+          onPlay={(item) => {
+            inputRef.current?.blur();
+            onPlaySearchItem?.(item);
+          }}
         />
       </div>
     </div>

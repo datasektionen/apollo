@@ -408,7 +408,7 @@ export function MobileNowPlayingModal({
       </header>
 
       {/* Main View Area */}
-      <div className="px-5 pt-4 pb-16 space-y-7 max-w-lg mx-auto w-full">
+      <div className="px-5 pt-4 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] space-y-7 max-w-lg mx-auto w-full">
         {/* ============================================================ */}
         {/* 1. TOP FOLD: Editorial Stage, Track Info, Scrubber, Transport */}
         {/* ============================================================ */}

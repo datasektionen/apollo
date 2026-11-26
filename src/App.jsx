@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import useStore from './store/useStore';
+import { useIsMobile } from './hooks/useIsMobile';
 import Editor from './components/Editor';
 import HostedLogin from './components/HostedLogin';
 import HostedDashboard from './components/HostedDashboard';
@@ -252,6 +253,8 @@ function DawProjectRoute({
 
 function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isMobile = useIsMobile();
   const openAttemptRef = useRef(0);
   const openReturnViewRef = useRef('player');
   const [serverSession, setServerSession] = useState(loadServerSession());
@@ -720,24 +723,54 @@ function App() {
     navigate('/player');
   };
 
-  const handleSwitchToDawMode = () => {
+  const handleSwitchToDawMode = (options) => {
     setRemoteEditorSession(null);
     setAdvancedMixSession(null);
-    navigate('/daw');
+    navigate('/daw', options?.replace === true ? { replace: true } : undefined);
   };
 
-  const handleOpenAdmin = () => {
+  const handleOpenAdmin = (options) => {
     setRemoteEditorSession(null);
     setAdvancedMixSession(null);
-    navigate('/admin');
+    navigate('/admin', options?.replace === true ? { replace: true } : undefined);
   };
 
   const handleLeaveAdmin = () => {
     navigate('/player');
   };
 
-  const handleOpenProfile = () => {
+  const mobileProfileOpen = isMobile && Boolean(location.state?.mobileProfileOpen);
+
+  const handleOpenProfile = (options) => {
+    if (isMobile) {
+      const currentMobilePlayer = location.state?.mobilePlayer;
+      navigate(`${location.pathname}${location.search}`, {
+        replace: options?.replace === true,
+        state: {
+          ...(location.state || {}),
+          ...(currentMobilePlayer
+            ? {
+                mobilePlayer: {
+                  ...currentMobilePlayer,
+                  userMenuOpen: false,
+                  userMenuSettings: false,
+                },
+              }
+            : {}),
+          mobileProfileOpen: true,
+        },
+      });
+      return;
+    }
     setProfileDialogOpen(true);
+  };
+
+  const handleCloseProfile = () => {
+    if (isMobile && location.state?.mobileProfileOpen) {
+      navigate(-1);
+      return;
+    }
+    setProfileDialogOpen(false);
   };
 
   const handleProfileSaved = (nextSession) => {
@@ -775,7 +808,7 @@ function App() {
 
   return (
     <div
-      className="h-screen w-screen overflow-hidden bg-[#050506] text-white"
+      className="h-full w-full overflow-hidden bg-[#050506] text-white"
       style={{ overscrollBehaviorX: 'auto', overscrollBehaviorY: 'none' }}
     >
       <Routes>
@@ -890,9 +923,9 @@ function App() {
       </Routes>
       {serverSession ? (
         <ProfileDialog
-          open={profileDialogOpen}
+          open={isMobile ? mobileProfileOpen : profileDialogOpen}
           session={serverSession}
-          onClose={() => setProfileDialogOpen(false)}
+          onClose={handleCloseProfile}
           onSaved={handleProfileSaved}
         />
       ) : null}

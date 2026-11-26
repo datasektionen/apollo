@@ -119,6 +119,7 @@ export function PlayerControlsSidebar({
   setSliderEditTooltip,
   formatSliderValue,
   playerTheme = 'dark-gold',
+  onWidthChangingChange = null,
 }) {
   const saved = useMemo(() => readControlsSidebarSettings(), []);
   const [mode, setMode] = useState(saved.mode);
@@ -248,6 +249,14 @@ export function PlayerControlsSidebar({
     if (isResizing || isAnimating) return;
     writeControlsSidebarSettings({ mode, width });
   }, [isAnimating, isResizing, mode, width]);
+
+  useEffect(() => {
+    onWidthChangingChange?.(Boolean(isResizing || isAnimating));
+  }, [isAnimating, isResizing, onWidthChangingChange]);
+
+  useEffect(() => () => {
+    onWidthChangingChange?.(false);
+  }, [onWidthChangingChange]);
 
   useEffect(() => {
     if (!isResizing) return undefined;

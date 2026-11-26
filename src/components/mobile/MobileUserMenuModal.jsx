@@ -16,10 +16,13 @@ import { PlaybackDevicesSettingsPanel } from '../SettingsPanels';
 export function MobileUserMenuModal({
   isOpen,
   onClose,
+  showSettingsView: controlledShowSettings = undefined,
+  onShowSettingsViewChange = null,
   session,
   onOpenProfile,
   onSwitchToDawDashboard,
   onOpenAdmin,
+  onOpenDownload = null,
   onLogout,
   // Audio settings
   audioSettings,
@@ -30,7 +33,15 @@ export function MobileUserMenuModal({
   outputChannelCount,
   onRefreshAudioDevices,
 }) {
-  const [showSettingsView, setShowSettingsView] = useState(false);
+  const [localShowSettingsView, setLocalShowSettingsView] = useState(false);
+  const showSettingsView = controlledShowSettings !== undefined ? controlledShowSettings : localShowSettingsView;
+  const setShowSettingsView = (next) => {
+    if (onShowSettingsViewChange) {
+      onShowSettingsViewChange(Boolean(next));
+    } else {
+      setLocalShowSettingsView(Boolean(next));
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -47,7 +58,7 @@ export function MobileUserMenuModal({
       onClick={onClose}
     >
       <div
-        className="w-full rounded-t-3xl bg-[var(--player-bg-surface)] border-t border-[var(--player-border-default)] p-5 space-y-4 pb-safe shadow-[var(--player-shadow-sheet)] max-h-[85vh] overflow-y-auto"
+        className="w-full rounded-t-3xl bg-[var(--player-bg-surface)] border-t border-[var(--player-border-default)] p-5 space-y-4 pb-safe shadow-[var(--player-shadow-sheet)] max-h-[85dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header without title */}
@@ -88,7 +99,7 @@ export function MobileUserMenuModal({
               </span>
             </div>
 
-            <div className="player-settings-host rounded-xl bg-[var(--player-bg-elevated)] border border-[var(--player-border-subtle)] p-3 max-h-[55vh] overflow-y-auto">
+            <div className="player-settings-host rounded-xl bg-[var(--player-bg-elevated)] border border-[var(--player-border-subtle)] p-3 max-h-[55dvh] overflow-y-auto">
               <PlaybackDevicesSettingsPanel
                 audioSettings={audioSettings}
                 setAudioSettings={setAudioSettings}
@@ -108,7 +119,6 @@ export function MobileUserMenuModal({
               <button
                 type="button"
                 onClick={() => {
-                  onClose();
                   onOpenProfile();
                 }}
                 className="flex w-full items-center justify-between rounded-xl p-3 text-left transition-colors hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)]"
@@ -142,7 +152,6 @@ export function MobileUserMenuModal({
               <button
                 type="button"
                 onClick={() => {
-                  onClose();
                   onSwitchToDawDashboard();
                 }}
                 className="flex w-full items-center justify-between rounded-xl p-3 text-left transition-colors hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)]"
@@ -160,7 +169,6 @@ export function MobileUserMenuModal({
               <button
                 type="button"
                 onClick={() => {
-                  onClose();
                   onOpenAdmin();
                 }}
                 className="flex w-full items-center justify-between rounded-xl p-3 text-left transition-colors hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)]"
@@ -177,7 +185,14 @@ export function MobileUserMenuModal({
             {!isStandalone && (
               <a
                 href="/download"
-                onClick={onClose}
+                onClick={(event) => {
+                  if (onOpenDownload) {
+                    event.preventDefault();
+                    onOpenDownload();
+                    return;
+                  }
+                  onClose();
+                }}
                 className="flex w-full items-center justify-between rounded-xl p-3 text-left transition-colors hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)]"
               >
                 <div className="flex items-center gap-3 text-[var(--player-text-primary)]">
