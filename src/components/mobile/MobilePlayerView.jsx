@@ -62,6 +62,7 @@ export function MobilePlayerView({
   onSearchTypeChange,
   searchResults,
   searchSongItems,
+  searchCreditsLoading = false,
   focusedSearchCreditId,
   onFocusedCreditChange,
   onSelectSearchItem,
@@ -490,6 +491,8 @@ export function MobilePlayerView({
 
         {activeTab === 'search' && (
           <MobileSearchTab
+            loading={loading}
+            creditsLoading={searchCreditsLoading}
             searchDraft={searchDraft}
             onSearchDraftChange={onSearchDraftChange}
             onSearchSubmit={onSearchSubmit}

@@ -480,6 +480,10 @@ export function MobileLibraryTab({
     );
   }
 
+  if ((drilledPlaylistId && !drilledPlaylist) || (activeFolderId && !drilledFolder)) {
+    return <div className="flex-1 overflow-y-auto pb-36 select-none" />;
+  }
+
   const rootFolders = (folders || []).filter(
     (folder) => !folder.parentFolderId || !folderById.has(String(folder.parentFolderId))
   );

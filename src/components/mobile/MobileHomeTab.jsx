@@ -28,7 +28,7 @@ export function MobileHomeTab({
   onSelectPlaylist,
   onOpenUserMenu,
 }) {
-  const showName = shows[0]?.name || tuttiMixes[0]?.showName || 'Show';
+  const showName = shows[0]?.name || tuttiMixes[0]?.showName || '';
   const durationLabel = formatShowDurationLabel(tuttiMixes);
   const countLabel = `${tuttiMixes.length} ${tuttiMixes.length === 1 ? 'number' : 'numbers'}`;
   const heroMeta = [countLabel, durationLabel].filter(Boolean).join(' · ');
@@ -61,14 +61,18 @@ export function MobileHomeTab({
       </div>
 
       {/* Editorial Show Hero (Typography-First, Stacked Parity with Playlist & Desktop) */}
-      {tuttiMixes.length > 0 ? (
+      {!loading && tuttiMixes.length > 0 ? (
         <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-3.5">
-          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
-            Show
-          </div>
-          <h2 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)]">
-            {showName}
-          </h2>
+          {showName ? (
+            <>
+              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+                Show
+              </div>
+              <h2 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)]">
+                {showName}
+              </h2>
+            </>
+          ) : null}
           <p className="mt-1 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
             {heroMeta}
           </p>
@@ -83,7 +87,7 @@ export function MobileHomeTab({
                 }
               }}
               className="player-play-cta inline-flex h-10 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-bold"
-              aria-label={isShowPlaying ? `Pause ${showName}` : `Play ${showName}`}
+              aria-label={isShowPlaying ? (showName ? `Pause ${showName}` : 'Pause') : (showName ? `Play ${showName}` : 'Play')}
             >
               {isShowPlaying ? (
                 <Pause size={16} className="fill-current" />
@@ -114,7 +118,7 @@ export function MobileHomeTab({
 
       {/* Full-Bleed High-Contrast Tracklist */}
       <div className="divide-y divide-[var(--player-border-subtle)]">
-        {tuttiMixes.length > 0 ? (
+        {!loading && tuttiMixes.length > 0 ? (
           tuttiMixes.map((mix, idx) => {
             const isThisPlaying = Boolean(
               activeQueueItem && (

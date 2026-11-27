@@ -3,6 +3,7 @@ import { useInRouterContext, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, CircleUserRound, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import '../styles/player-theme.css';
 import { dismissNotification, notifyError } from '../lib/notifications';
+import { isPageUnloading } from '../utils/pageLifecycle';
 import { CornerNotificationDock } from './LoadProgressDialog';
 import { BrandMark, BrandWordmark } from './BrandLogo';
 import AdminShowsPanel from './AdminShowsPanel';
@@ -320,6 +321,7 @@ export default function AdminPanel({
   const rolePickerRef = useRef(null);
   const userActionMenuRef = useRef(null);
   const roleNameInputRef = useRef(null);
+  const roleLoadRequestRef = useRef(0);
 
   const loadBaseData = async () => {
     const [nextRoles, nextUsers, nextCatalog, nextArtists] = await Promise.all([
@@ -328,6 +330,7 @@ export default function AdminPanel({
       getRbacCatalog(session),
       listAdminArtists(session),
     ]);
+    if (isPageUnloading()) return;
     setRoles(nextRoles);
     setUsers(nextUsers);
     setArtists(nextArtists || { users: [], groups: [], guests: [] });
@@ -341,7 +344,9 @@ export default function AdminPanel({
       scopeTypes: [],
     });
     listAdminStorage(session).then((nextStorage) => {
-      setStorage(nextStorage);
+      if (!isPageUnloading()) {
+        setStorage(nextStorage);
+      }
     }).catch(() => {
       // Storage is optional for the rest of the admin UI.
     });
@@ -351,6 +356,7 @@ export default function AdminPanel({
   };
 
   const loadRole = async (roleId = selectedRoleId) => {
+    const requestId = ++roleLoadRequestRef.current;
     if (!roleId) {
       setSelectedRole(null);
       setRoleGrantDraft([]);
@@ -360,6 +366,7 @@ export default function AdminPanel({
       return;
     }
     const role = await getRbacRole(roleId, session);
+    if (roleLoadRequestRef.current !== requestId || isPageUnloading()) return;
     const parentIds = (role?.parents || []).map((parent) => parent.id);
     setSelectedRole(role);
     setRoleNameDraft(role?.name || '');
@@ -378,13 +385,12 @@ export default function AdminPanel({
       setError('');
       try {
         await loadBaseData();
-      } catch (loadError) {
-        if (!cancelled) {
-          setError(loadError.message || 'Failed to load admin data.');
-        }
-      } finally {
-        if (!cancelled) {
+        if (!cancelled && !isPageUnloading()) {
           setLoading(false);
+        }
+      } catch (loadError) {
+        if (!cancelled && !isPageUnloading()) {
+          setError(loadError.message || 'Failed to load admin data.');
         }
       }
     };
@@ -406,7 +412,9 @@ export default function AdminPanel({
       return;
     }
     loadRole(selectedRoleId).catch((loadError) => {
-      setError(loadError.message || 'Failed to load role.');
+      if (!isPageUnloading()) {
+        setError(loadError.message || 'Failed to load role.');
+      }
     });
   }, [selectedRoleId]);
 
@@ -1209,7 +1217,7 @@ export default function AdminPanel({
                   onSessionRefresh={onSessionRefresh}
                 />
               ) : tab === 'roles' ? (
-                selectedRole ? (
+                selectedRole && (!selectedRoleId || String(selectedRole.id) === String(selectedRoleId)) ? (
                   <div className="grid min-h-full items-stretch gap-3.5 lg:grid-cols-[12.5rem,minmax(0,1fr)]">
                     <aside className="flex h-full flex-col space-y-2 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-2.5">
                       <div className="flex items-center gap-2">

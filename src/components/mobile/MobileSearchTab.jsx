@@ -4,6 +4,8 @@ import { BrandMark } from '../BrandLogo';
 import { PlayerSearchResults } from '../PlayerSearch';
 
 export function MobileSearchTab({
+  loading = false,
+  creditsLoading = false,
   searchDraft = '',
   onSearchDraftChange,
   onSearchSubmit = null,
@@ -96,6 +98,8 @@ export function MobileSearchTab({
           results={searchResults}
           songItems={searchSongItems}
           activeType={searchType}
+          loading={loading}
+          creditsLoading={creditsLoading}
           focusedCreditId={focusedSearchCreditId}
           onFocusedCreditChange={onFocusedCreditChange}
           onTypeChange={onSearchTypeChange}

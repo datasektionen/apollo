@@ -144,7 +144,9 @@ export default function DistributionLanding() {
   const [pwaState, setPwaState] = useState({ isInstallable: false, isStandalone: false });
   const [versionState, setVersionState] = useState(getVersionState());
   const [installingPwa, setInstallingPwa] = useState(false);
-  const [macBrowserTab, setMacBrowserTab] = useState('safari');
+  const [macBrowserTab, setMacBrowserTab] = useState(() => (
+    detectedPlatform.browser === 'chrome' || detectedPlatform.browser === 'edge' ? 'chrome' : 'safari'
+  ));
 
   useEffect(() => {
     const unsubVersion = subscribeVersionStatus((state) => {

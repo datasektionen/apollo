@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GripVertical, Loader2 } from 'lucide-react';
 import { dismissNotification, notifyError } from '../lib/notifications';
+import { isPageUnloading } from '../utils/pageLifecycle';
 import {
   getAdminShowsConfig,
   reorderAdminShows,
@@ -117,20 +118,18 @@ export default function AdminShowsPanel({
     setError('');
     getAdminShowsConfig(session)
       .then((payload) => {
-        if (cancelled) return;
+        if (cancelled || isPageUnloading()) return;
         const nextShows = Array.isArray(payload?.shows) ? payload.shows : [];
         const normalized = normalizeSettings(payload?.settings, nextShows[0]?.id);
         setShows(nextShows);
         setSettings(normalized);
         savedSettingsRef.current = normalized;
+        setLoading(false);
       })
       .catch((loadError) => {
-        if (!cancelled) {
+        if (!cancelled && !isPageUnloading()) {
           setError(loadError.message || 'Failed to load show configuration.');
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;

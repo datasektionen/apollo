@@ -117,9 +117,13 @@ function HostedDashboard({
     show.canSeeShow || show.canCreateProjects || show.canManageShow || projectShowIds.has(show.id)
   ));
   const selectableShowIds = selectableShows.map((show) => show.id).join('|');
-  const selectedShow = selectableShows.find((show) => show.id === selectedShowId)
+  const selectedShow = (
+    (urlShowId && selectableShows.find((show) => String(show.id) === String(urlShowId)))
+    || (selectedShowId && selectableShows.find((show) => String(show.id) === String(selectedShowId)))
+    || (defaultDawShowId && selectableShows.find((show) => String(show.id) === String(defaultDawShowId)))
     || selectableShows[0]
-    || null;
+    || null
+  );
   const canCreateProjectsInSelectedShow = Boolean(selectedShow?.canCreateProjects);
   const canRenameSelectedShow = Boolean(selectedShow?.canManageShow && onRenameShow);
   const visibleProjects = (projects || []).filter((project) => (
@@ -475,6 +479,7 @@ function HostedDashboard({
               <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
                 DAW Studio
               </div>
+              {selectedShow ? (
               <div className="relative max-w-full" ref={showSelectorRef}>
                 <button
                   type="button"
@@ -498,10 +503,10 @@ function HostedDashboard({
                       ? '-ml-2 px-2 py-0.5 hover:bg-[var(--player-hover)] cursor-pointer'
                       : 'cursor-default'
                   }`}
-                  title={selectableShows.length > 1 ? 'Switch show' : (selectedShow?.name || 'No show selected')}
+                  title={selectableShows.length > 1 ? 'Switch show' : selectedShow.name}
                 >
                   <span className="truncate text-2xl font-extrabold tracking-tight text-[var(--player-text-primary)] sm:text-4xl">
-                    {selectedShow?.name || 'No show selected'}
+                    {selectedShow.name}
                   </span>
                   {selectableShows.length > 1 ? (
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] text-[var(--player-text-secondary)] transition-colors group-hover:border-[var(--player-accent-border)] group-hover:text-[var(--player-accent-text)]">
@@ -558,6 +563,7 @@ function HostedDashboard({
                   </div>
                 ) : null}
               </div>
+              ) : null}
 
               {selectedShow ? (
                 <p className="text-sm font-medium tabular-nums text-[var(--player-text-secondary)]">

@@ -21,6 +21,7 @@ import { registerAndUploadMediaBlob } from './lib/mediaUpload';
 import { normalizeProjectName, suggestNextUniqueMusicalNumber } from './utils/naming';
 import { createId } from './utils/id';
 import { installNativeDragGuard } from './utils/nativeDrag';
+import { isPageUnloading } from './utils/pageLifecycle';
 import {
   beginOidcLogin,
   bootstrapServerProject,
@@ -225,7 +226,7 @@ function DawProjectRoute({
 
         await openProjectRef.current({ id: projectId }, { skipNavigate: true });
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !isPageUnloading()) {
           loadingKeyRef.current = '';
           setServerError(err.message || 'Failed to open project');
           navigate(mixId ? '/player' : '/daw', { replace: true });
@@ -268,6 +269,7 @@ function App() {
   const isMobile = useIsMobile();
   const openAttemptRef = useRef(0);
   const openReturnViewRef = useRef('player');
+  const serverDataRequestRef = useRef(0);
   const [serverSession, setServerSession] = useState(loadServerSession());
   const [authBootstrapping, setAuthBootstrapping] = useState(true);
   const [serverProjects, setServerProjects] = useState([]);
@@ -284,6 +286,7 @@ function App() {
     const activeSession = sessionOverride || serverSession;
     if (!activeSession) return;
 
+    const requestId = ++serverDataRequestRef.current;
     setServerLoading(true);
     setServerError('');
     try {
@@ -291,13 +294,17 @@ function App() {
         listShows(activeSession),
         listServerProjects(activeSession),
       ]);
+      if (serverDataRequestRef.current !== requestId || isPageUnloading()) return;
       setServerShows(shows);
       setServerProjects(projects);
+      setServerDataLoaded(true);
     } catch (error) {
+      if (serverDataRequestRef.current !== requestId || isPageUnloading()) return;
       setServerError(error.message || 'Failed to refresh server data');
     } finally {
-      setServerLoading(false);
-      setServerDataLoaded(true);
+      if (serverDataRequestRef.current === requestId && !isPageUnloading()) {
+        setServerLoading(false);
+      }
     }
   };
 
@@ -328,20 +335,18 @@ function App() {
 
       try {
         const session = await getCurrentSession();
+        if (cancelled || isPageUnloading()) return;
         saveServerSession(session);
-        if (!cancelled) {
-          setServerSession(session);
-        }
+        setServerSession(session);
       } catch (error) {
+        if (cancelled || isPageUnloading()) return;
         clearServerSession();
-        if (!cancelled) {
-          setServerSession(null);
-          if (!isSessionRecoveryError(error) && !/401\s+Unauthorized/i.test(String(error?.message || ''))) {
-            setServerError((previous) => previous || error.message || 'Failed to load session');
-          }
+        setServerSession(null);
+        if (!isSessionRecoveryError(error) && !/401\s+Unauthorized/i.test(String(error?.message || ''))) {
+          setServerError((previous) => previous || error.message || 'Failed to load session');
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !isPageUnloading()) {
           setAuthBootstrapping(false);
         }
       }
@@ -405,7 +410,7 @@ function App() {
     openReturnViewRef.current = 'daw';
     const progressId = startLoadProgress({
       kind: 'open',
-      title: projectMeta?.name || 'Project',
+      title: projectMeta?.name || '',
       detail: `DAW open · ${projectMeta?.id || 'unknown id'}`,
       onAbort: () => abandonOpen(attempt),
     });
@@ -415,6 +420,10 @@ function App() {
         'Fetch project snapshot (bootstrap)',
         async () => bootstrapServerProject(projectMeta.id, serverSession, 0, { purpose: 'daw' })
       );
+      const resolvedProjectTitle = projectMeta?.name || payload?.project?.name || payload?.snapshot?.projectName || '';
+      if (resolvedProjectTitle) {
+        updateLoadProgress({ title: resolvedProjectTitle });
+      }
       summarizeProjectForLoadLog(payload?.snapshot, 'Project snapshot');
       await withLoadStep(
         'Load snapshot into editor store',

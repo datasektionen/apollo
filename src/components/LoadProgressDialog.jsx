@@ -208,16 +208,19 @@ function OpenLoadPage({ state, now }) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="open-progress-title"
+          aria-labelledby={state.title ? 'open-progress-title' : undefined}
+          aria-label={state.title ? undefined : (state.status === 'error' ? 'Could not open project' : 'Opening project')}
           className="w-full max-w-md space-y-5 rounded-2xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-6 shadow-[var(--player-shadow-elevated)]"
         >
           <div>
             <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
               {state.status === 'error' ? 'Could not open project' : 'Opening project'}
             </div>
-            <h2 id="open-progress-title" className="mt-1 truncate text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">
-              {state.title}
-            </h2>
+            {state.title ? (
+              <h2 id="open-progress-title" className="mt-1 truncate text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">
+                {state.title}
+              </h2>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2 text-sm text-[var(--player-text-secondary)]">

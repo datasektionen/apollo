@@ -46,6 +46,7 @@ import { PlayerLibrarySidebar } from './PlayerLibrarySidebar';
 import { PlayerControlsSidebar } from './PlayerControlsSidebar';
 import PlayerRangeSlider from './PlayerRangeSlider';
 import { compareMusicalNumbers, formatMusicalNumberForDisplay } from '../utils/naming';
+import { isPageUnloading } from '../utils/pageLifecycle';
 import { useIsMobile } from '../hooks/useIsMobile';
 import MobilePlayerView from './mobile/MobilePlayerView';
 import {
@@ -664,10 +665,20 @@ function PlayerDashboard({
   const [tuttiMixes, setTuttiMixes] = useState([]);
   const [globalMixes, setGlobalMixes] = useState([]);
 
-  const [selectedFolderId, setSelectedFolderId] = useState(null);
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState(null);
-  const [activeCollectionType, setActiveCollectionType] = useState(PLAYER_COLLECTION_TYPES.TUTTI);
-  const [activeCollectionId, setActiveCollectionId] = useState('tutti');
+  const [selectedFolderId, setSelectedFolderId] = useState(() => (inRouter && routeFolderId ? routeFolderId : null));
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState(() => (inRouter && routePlaylistId ? routePlaylistId : null));
+  const [activeCollectionType, setActiveCollectionType] = useState(() => (
+    inRouter && routePlaylistId
+      ? PLAYER_COLLECTION_TYPES.PLAYLIST
+      : (inRouter && routeFolderId ? PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES : PLAYER_COLLECTION_TYPES.TUTTI)
+  ));
+  const [activeCollectionId, setActiveCollectionId] = useState(() => (
+    inRouter && routePlaylistId
+      ? routePlaylistId
+      : (inRouter && routeFolderId
+          ? routeFolderId
+          : (inRouter && routeShowId ? `show:${routeShowId}` : 'tutti'))
+  ));
   const [activeIndex, setActiveIndex] = useState(-1);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -778,7 +789,7 @@ function PlayerDashboard({
   }, []);
   const [searchCreditsLoading, setSearchCreditsLoading] = useState(false);
   const [focusedSearchCreditId, setFocusedSearchCreditId] = useState(null);
-  const [libraryScopeFolderId, setLibraryScopeFolderId] = useState(null);
+  const [libraryScopeFolderId, setLibraryScopeFolderId] = useState(() => (inRouter && routeFolderId ? routeFolderId : null));
   const [libraryContextMenu, setLibraryContextMenu] = useState(null);
   const [libraryMoveSubmenuOpen, setLibraryMoveSubmenuOpen] = useState(false);
   const [projectContextMenu, setProjectContextMenu] = useState(null);
@@ -888,12 +899,14 @@ function PlayerDashboard({
     playbackPanLawDb,
   ]);
 
+  const playerDataRequestRef = useRef(0);
   const refreshPlayerData = useCallback(async () => {
     if (!session) {
       setLoading(false);
       setHasLoadedPlayerData(true);
       return;
     }
+    const requestId = ++playerDataRequestRef.current;
     setLoading(true);
     setError('');
     try {
@@ -902,6 +915,7 @@ function PlayerDashboard({
         fetchPlayerTuttiMixes(session),
         fetchPlayerGlobalMixes(session),
       ]);
+      if (playerDataRequestRef.current !== requestId || isPageUnloading()) return;
       setFolders(myDevice.folders || []);
       setMyMixes(myDevice.mixes || []);
       setPlaylists(myDevice.playlists || []);
@@ -909,13 +923,16 @@ function PlayerDashboard({
       setTuttiMixes(tutti || []);
       setGlobalMixes(global || []);
       searchCreditsLoadedRef.current = false;
+      setHasLoadedPlayerData(true);
     } catch (loadError) {
+      if (playerDataRequestRef.current !== requestId || isPageUnloading()) return;
       setError(loadError.message || 'Failed to load player library');
     } finally {
-      setLoading(false);
-      setHasLoadedPlayerData(true);
+      if (playerDataRequestRef.current === requestId && !isPageUnloading()) {
+        setLoading(false);
+      }
     }
-  }, [session]);
+  }, [session, setError]);
 
   useEffect(() => {
     refreshPlayerData();
@@ -928,16 +945,26 @@ function PlayerDashboard({
     setSearchCreditsLoading(true);
     try {
       const credits = await fetchPlayerSearchCredits(session);
+      if (isPageUnloading()) return;
       setSearchCredits(credits);
       searchCreditsLoadedRef.current = true;
     } catch (creditsError) {
+      if (isPageUnloading()) return;
       setSearchCredits([]);
       console.error('Failed to load searchable credits', creditsError);
     } finally {
       searchCreditsInFlightRef.current = false;
-      setSearchCreditsLoading(false);
+      if (!isPageUnloading()) {
+        setSearchCreditsLoading(false);
+      }
     }
   }, [session]);
+
+  useEffect(() => {
+    if (isSearchRoute && hasLoadedPlayerData && session) {
+      void ensureSearchCredits();
+    }
+  }, [ensureSearchCredits, hasLoadedPlayerData, isSearchRoute, session]);
 
   useEffect(() => {
     if (!mixDialog) return undefined;
@@ -1331,12 +1358,16 @@ function PlayerDashboard({
     };
   }, [applySliderDragValue]);
 
+  const effectiveSelectedPlaylistId = (inRouter && routePlaylistId)
+    ? routePlaylistId
+    : (inRouter && (routeShowId || routeFolderId || isExactPlayerRoot) ? null : selectedPlaylistId);
+
   const selectedPlaylistItems = useMemo(() => {
-    if (!selectedPlaylistId) return [];
-    return playlistItemsByPlaylistId[selectedPlaylistId]
-      || playlistItemsByPlaylistId[String(selectedPlaylistId)]
+    if (!effectiveSelectedPlaylistId) return [];
+    return playlistItemsByPlaylistId[effectiveSelectedPlaylistId]
+      || playlistItemsByPlaylistId[String(effectiveSelectedPlaylistId)]
       || [];
-  }, [playlistItemsByPlaylistId, selectedPlaylistId]);
+  }, [playlistItemsByPlaylistId, effectiveSelectedPlaylistId]);
 
   const myDeviceQueue = useMemo(() => (
     buildMyDeviceQueue(myMixes, selectedFolderId)
@@ -1349,14 +1380,14 @@ function PlayerDashboard({
         const queueItem = createQueueItemFromMix(
           item.mix,
           PLAYER_COLLECTION_TYPES.PLAYLIST,
-          selectedPlaylistId
+          effectiveSelectedPlaylistId
         );
         return queueItem
           ? { ...queueItem, playlistItemId: String(item.id) }
           : null;
       })
       .filter(Boolean)
-  ), [selectedPlaylistItems, selectedPlaylistId]);
+  ), [selectedPlaylistItems, effectiveSelectedPlaylistId]);
 
   const tuttiShows = useMemo(() => {
     const groups = new Map();
@@ -1418,11 +1449,17 @@ function PlayerDashboard({
     [searchItems]
   );
 
-  const activeTuttiShowId = activeCollectionType === PLAYER_COLLECTION_TYPES.TUTTI
-    && String(activeCollectionId || '').startsWith('show:')
-    ? String(activeCollectionId).slice('show:'.length)
-    : defaultTuttiShowId;
-  const activeTuttiShow = tuttiShows.find((show) => show.id === activeTuttiShowId) || tuttiShows[0] || null;
+  const activeTuttiShowId = (inRouter && routeShowId)
+    ? routeShowId
+    : (
+        activeCollectionType === PLAYER_COLLECTION_TYPES.TUTTI
+        && String(activeCollectionId || '').startsWith('show:')
+          ? String(activeCollectionId).slice('show:'.length)
+          : defaultTuttiShowId
+      );
+  const activeTuttiShow = (inRouter && routeShowId)
+    ? (tuttiShows.find((show) => String(show.id) === String(routeShowId)) || null)
+    : (tuttiShows.find((show) => String(show.id) === String(activeTuttiShowId)) || tuttiShows[0] || null);
   const activeTuttiMixes = activeTuttiShow?.mixes || [];
 
   const tuttiQueue = useMemo(() => (
@@ -2705,7 +2742,7 @@ function PlayerDashboard({
     setLyricsViewOpen((open) => !open);
   };
   const defaultTuttiCollectionId = defaultTuttiShowId ? `show:${defaultTuttiShowId}` : 'tutti';
-  const selectedPlaylist = playlists.find((playlist) => String(playlist.id) === String(selectedPlaylistId)) || null;
+  const selectedPlaylist = playlists.find((playlist) => String(playlist.id) === String(effectiveSelectedPlaylistId)) || null;
   const loopLabel = loopMode === PLAYER_LOOP_MODES.OFF
     ? 'Loop off'
     : (loopMode === PLAYER_LOOP_MODES.ALL ? 'Loop all' : 'Loop one');
@@ -3111,61 +3148,58 @@ function PlayerDashboard({
   }, [inRouter, location.pathname, isSearchRoute]);
 
   useEffect(() => {
-    if (!inRouter || loading) return;
+    if (!inRouter || loading || !hasLoadedPlayerData) return;
 
     if (routePlaylistId) {
-      if (playlists.length > 0) {
-        const found = playlists.some((p) => String(p.id) === String(routePlaylistId));
-        if (found) {
-          if (String(selectedPlaylistId) !== String(routePlaylistId)) {
-            setSelectedPlaylistId(routePlaylistId);
-            setSelectedFolderId(null);
-            setLibraryScopeFolderId(null);
-            setActiveCollectionType(PLAYER_COLLECTION_TYPES.PLAYLIST);
-            setActiveCollectionId(routePlaylistId);
-          }
-        } else {
-          setError('Playlist not found or private.');
-          navigate('/player', { replace: true });
+      const found = playlists.some((p) => String(p.id) === String(routePlaylistId));
+      if (found) {
+        if (
+          String(selectedPlaylistId) !== String(routePlaylistId)
+          || activeCollectionType !== PLAYER_COLLECTION_TYPES.PLAYLIST
+        ) {
+          setSelectedPlaylistId(routePlaylistId);
+          setSelectedFolderId(null);
+          setLibraryScopeFolderId(null);
+          setActiveCollectionType(PLAYER_COLLECTION_TYPES.PLAYLIST);
+          setActiveCollectionId(routePlaylistId);
         }
+      } else {
+        setError('Playlist not found or private.');
+        navigate('/player', { replace: true });
       }
       return;
     }
 
     if (routeFolderId) {
-      if (folders.length > 0) {
-        const found = folders.some((f) => String(f.id) === String(routeFolderId));
-        if (found) {
-          if (String(selectedFolderId) !== String(routeFolderId) || String(libraryScopeFolderId) !== String(routeFolderId)) {
-            setLibraryScopeFolderId(routeFolderId);
-            setSelectedFolderId(routeFolderId);
-            setSelectedPlaylistId(null);
-            setActiveCollectionType(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES);
-            setActiveCollectionId(routeFolderId);
-          }
-        } else {
-          setError('Folder not found or private.');
-          navigate('/player', { replace: true });
+      const found = folders.some((f) => String(f.id) === String(routeFolderId));
+      if (found) {
+        if (String(selectedFolderId) !== String(routeFolderId) || String(libraryScopeFolderId) !== String(routeFolderId)) {
+          setLibraryScopeFolderId(routeFolderId);
+          setSelectedFolderId(routeFolderId);
+          setSelectedPlaylistId(null);
+          setActiveCollectionType(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES);
+          setActiveCollectionId(routeFolderId);
         }
+      } else {
+        setError('Folder not found or private.');
+        navigate('/player', { replace: true });
       }
       return;
     }
 
     if (routeShowId) {
-      if (tuttiShows.length > 0) {
-        const found = tuttiShows.some((s) => String(s.id) === String(routeShowId));
-        if (found) {
-          const targetId = `show:${routeShowId}`;
-          if (activeCollectionId !== targetId || activeCollectionType !== PLAYER_COLLECTION_TYPES.TUTTI) {
-            setSelectedPlaylistId(null);
-            setSelectedFolderId(null);
-            setLibraryScopeFolderId(null);
-            setActiveCollectionType(PLAYER_COLLECTION_TYPES.TUTTI);
-            setActiveCollectionId(targetId);
-          }
-        } else {
-          navigate('/player', { replace: true });
+      const found = tuttiShows.some((s) => String(s.id) === String(routeShowId));
+      if (found) {
+        const targetId = `show:${routeShowId}`;
+        if (activeCollectionId !== targetId || activeCollectionType !== PLAYER_COLLECTION_TYPES.TUTTI) {
+          setSelectedPlaylistId(null);
+          setSelectedFolderId(null);
+          setLibraryScopeFolderId(null);
+          setActiveCollectionType(PLAYER_COLLECTION_TYPES.TUTTI);
+          setActiveCollectionId(targetId);
         }
+      } else {
+        navigate('/player', { replace: true });
       }
       return;
     }
@@ -3200,6 +3234,7 @@ function PlayerDashboard({
   }, [
     inRouter,
     loading,
+    hasLoadedPlayerData,
     routePlaylistId,
     routeFolderId,
     routeShowId,
@@ -3216,6 +3251,7 @@ function PlayerDashboard({
     routerSearchParams,
     defaultTuttiCollectionId,
     navigate,
+    setError,
   ]);
 
   const playParam = routerSearchParams?.get('play');
@@ -3824,13 +3860,13 @@ function PlayerDashboard({
           // Active queue
           activeQueueItem={activeQueueItem}
           // Library content
-          loading={Boolean(session) && !hasLoadedPlayerData}
-          shows={defaultTuttiShow ? [defaultTuttiShow] : []}
+          loading={Boolean(session) && !hasLoadedPlayerData || Boolean(inRouter && routeShowId && !activeTuttiShow)}
+          shows={activeTuttiShow ? [activeTuttiShow] : []}
           playlists={playlists}
           folders={folders}
           playlistItemsByPlaylistId={playlistItemsByPlaylistId}
           tuttiMixes={tuttiMixes}
-          homeMixes={defaultTuttiShow?.mixes || []}
+          homeMixes={activeTuttiShow?.mixes || []}
           globalMixes={globalMixes}
           myMixes={myMixes}
           onPlayMix={handlePlayMobileMix}
@@ -3844,6 +3880,7 @@ function PlayerDashboard({
           onSearchTypeChange={handleSearchTypeChange}
           searchResults={searchResults}
           searchSongItems={searchSongItems}
+          searchCreditsLoading={searchCreditsLoading}
           focusedSearchCreditId={focusedSearchCreditId}
           onFocusedCreditChange={setFocusedSearchCreditId}
           onSelectSearchItem={handleMobileSearchSelect}
@@ -3883,7 +3920,10 @@ function PlayerDashboard({
   }
 
   const isPlaylistCollectionView = Boolean(
-    selectedPlaylist && activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
+    selectedPlaylist && (
+      (inRouter && routePlaylistId)
+      || activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
+    )
   );
   const currentShowCollectionId = activeTuttiShow ? `show:${activeTuttiShow.id}` : 'tutti';
   const heroItemsForMeta = isPlaylistCollectionView
@@ -3919,6 +3959,19 @@ function PlayerDashboard({
   const masterVolumePct = Math.max(0, Math.min(100, Number(volume) || 0));
 
   const isInitialPlayerLoading = Boolean(session) && !hasLoadedPlayerData;
+  const isAwaitingRouteResolution = Boolean(
+    inRouter && (
+      (routePlaylistId && !selectedPlaylist)
+      || (routeShowId && !activeTuttiShow)
+    )
+  );
+  const isMainPanelPending = isInitialPlayerLoading || isAwaitingRouteResolution;
+  const effectiveLibraryScopeFolderId = (inRouter && routeFolderId)
+    ? routeFolderId
+    : libraryScopeFolderId;
+  const isLibrarySidebarLoading = isInitialPlayerLoading || Boolean(
+    inRouter && routeFolderId && !folders.some((folder) => String(folder.id) === String(routeFolderId))
+  );
 
   return (
     <div
@@ -4059,12 +4112,12 @@ function PlayerDashboard({
 
           <div className="flex-1 min-h-0 flex gap-2.5">
             <PlayerLibrarySidebar
-              loading={isInitialPlayerLoading}
+              loading={isLibrarySidebarLoading}
               folders={folders}
               playlists={playlists}
               myMixes={myMixes}
               playlistItemsByPlaylistId={playlistItemsByPlaylistId}
-              libraryScopeFolderId={libraryScopeFolderId}
+              libraryScopeFolderId={effectiveLibraryScopeFolderId}
               onLibraryScopeChange={handleLibraryScopeChange}
               activeCollectionType={activeCollectionType}
               activeCollectionId={activeCollectionId}
@@ -4135,20 +4188,29 @@ function PlayerDashboard({
                   songTitle={nowPlayingLabel || activeQueueItem?.name || ''}
                   onSeek={commitTimelineSeek}
                 />
+              ) : isInitialPlayerLoading ? (
+                <div className="flex-1" />
               ) : effectiveMainPanelView === 'search' ? (
                 <PlayerSearchResults
                   query={searchDraft.trim()}
                   results={searchResults}
                   songItems={searchSongItems}
                   activeType={searchType}
+                  creditsLoading={searchCreditsLoading}
                   focusedCreditId={focusedSearchCreditId}
                   onFocusedCreditChange={setFocusedSearchCreditId}
                   onTypeChange={handleSearchTypeChange}
                   onSelect={handleSearchSelect}
                   onPlay={handleSearchPlay}
                 />
-              ) : isInitialPlayerLoading ? (
+              ) : isMainPanelPending ? (
                 <div className="flex-1" />
+              ) : !isPlaylistCollectionView && !activeTuttiShow ? (
+                <div className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
+                  {!showNoAccessBanner ? (
+                    <div className="px-4 py-6 text-sm text-[var(--player-text-muted)]">No readable projects found.</div>
+                  ) : null}
+                </div>
               ) : (
                 <>
                   <header className="player-hero-surface shrink-0 border-b border-[var(--player-border-subtle)] px-6 pt-6 pb-5">
@@ -4160,7 +4222,7 @@ function PlayerDashboard({
                     <h2 className="m-0 mt-1.5 truncate text-3xl lg:text-[2.5rem] font-extrabold leading-[1.08] tracking-[-0.025em] text-[var(--player-text-primary)]">
                       {isPlaylistCollectionView
                         ? selectedPlaylist.name
-                        : (activeTuttiShow?.name || 'Show')}
+                        : activeTuttiShow.name}
                     </h2>
                     <div className="mt-2 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
                       {heroMetaText}
@@ -4238,7 +4300,7 @@ function PlayerDashboard({
                     </div>
                   )}
                   <div className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
-                    {selectedPlaylist && activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST ? (
+                    {isPlaylistCollectionView ? (
                       <>
                         {(() => {
                           const activeDrag = playlistDragState?.playlistId === selectedPlaylist.id

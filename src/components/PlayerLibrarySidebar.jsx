@@ -849,7 +849,7 @@ export function PlayerLibrarySidebar({
           )}
         </div>
 
-        {libraryScopeFolderId && !searchQuery ? (
+        {libraryScopeFolderId && currentFolder && !loading && !searchQuery ? (
           <div
             onDragOver={handleRootDragOver}
             onDragLeave={handleRootDragLeave}
@@ -1002,7 +1002,7 @@ export function PlayerLibrarySidebar({
             onContextMenu?.(null, event);
           }}
         >
-          {displayedItems.map((entry) => {
+          {!loading ? displayedItems.map((entry) => {
             const rowTarget = targetForEntry(entry);
             return (
               <LibraryEntryRow
@@ -1025,7 +1025,7 @@ export function PlayerLibrarySidebar({
                 onDrop={handleRowDrop}
               />
             );
-          })}
+          }) : null}
           {!displayedItems.length && !loading ? (
             <div
               className="text-xs text-[var(--player-text-muted)]"

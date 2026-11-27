@@ -394,6 +394,8 @@ export function PlayerSearchResults({
   results,
   songItems = [],
   activeType = PLAYER_SEARCH_TYPES.ALL,
+  loading = false,
+  creditsLoading = false,
   focusedCreditId = null,
   onFocusedCreditChange = null,
   onTypeChange,
@@ -485,17 +487,19 @@ export function PlayerSearchResults({
                 }`}
               >
                 {tab.label}
-                {query ? ` ${count}` : ''}
+                {query && !loading ? ` ${count}` : ''}
               </button>
             );
           })}
         </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4">
-        {!query ? (
+        {loading ? null : !query ? (
           <div className="py-8 text-sm text-[var(--player-text-muted)]">Start typing to search your library.</div>
         ) : !visible.total ? (
-          <div className="py-8 text-sm text-[var(--player-text-muted)]">No results found.</div>
+          activeType === PLAYER_SEARCH_TYPES.CREDITS && creditsLoading ? null : (
+            <div className="py-8 text-sm text-[var(--player-text-muted)]">No results found.</div>
+          )
         ) : activeType === PLAYER_SEARCH_TYPES.ALL ? (
           <div className="space-y-6">
             {visible.topResult ? (
