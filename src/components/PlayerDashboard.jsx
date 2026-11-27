@@ -68,7 +68,17 @@ import {
   buildMyDeviceQueue,
   listLibraryFolderMoveTargets,
   listLibraryPlaylistMoveTargets,
+  resolveFirstPlayableEntryInFolder,
 } from '../utils/playerLibrary';
+import {
+  buildPlaylistQueueItems,
+  buildShowQueueItems,
+  clearLastPlayedState,
+  getLastPlayedUserScope,
+  readLastPlayedState,
+  resolveRestoredPlayback,
+  writeLastPlayedState,
+} from '../utils/playerLastPlayed';
 import {
   addPlayerPlaylistItem,
   bootstrapServerProject,
@@ -679,7 +689,11 @@ function PlayerDashboard({
           ? routeFolderId
           : (inRouter && routeShowId ? `show:${routeShowId}` : 'tutti'))
   ));
-  const [activeIndex, setActiveIndex] = useState(-1);
+  const [highlightedRow, setHighlightedRow] = useState(null);
+  const [playbackCollectionType, setPlaybackCollectionType] = useState(null);
+  const [playbackCollectionId, setPlaybackCollectionId] = useState(null);
+  const [playbackIndex, setPlaybackIndex] = useState(-1);
+  const [currentPlaybackItem, setCurrentPlaybackItem] = useState(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
@@ -688,7 +702,6 @@ function PlayerDashboard({
   const [volume, setVolume] = useState(80);
   const [shuffleEnabled, setShuffleEnabled] = useState(false);
   const [loopMode, setLoopMode] = useState(PLAYER_LOOP_MODES.OFF);
-  const [nowPlayingLabel, setNowPlayingLabel] = useState('');
   const [currentPlaybackLyrics, setCurrentPlaybackLyrics] = useState(null);
   const [practicePanRange, setPracticePanRange] = useState(DEFAULT_PLAYER_PLAYBACK_PREFERENCES.practicePanRange);
   const [practiceFocusControl, setPracticeFocusControl] = useState(DEFAULT_PLAYER_PLAYBACK_PREFERENCES.practiceFocusControl);
@@ -805,8 +818,13 @@ function PlayerDashboard({
     SHOW_SETTINGS_MODES.PLAYER
   );
 
-  const activeQueueRef = useRef([]);
-  const activeIndexRef = useRef(-1);
+  const playbackQueueRef = useRef([]);
+  const playbackIndexRef = useRef(-1);
+  const playbackCollectionRef = useRef({ type: null, id: null });
+  const currentPlaybackItemRef = useRef(null);
+  const restoredLastPlayedScopeRef = useRef('');
+  const lastPersistedAtRef = useRef(0);
+  const flushLastPlayedRef = useRef(null);
   const loopModeRef = useRef(loopMode);
   const shuffleEnabledRef = useRef(shuffleEnabled);
   const realtimePlaybackRef = useRef({
@@ -818,7 +836,7 @@ function PlayerDashboard({
   const lastNonZeroVolumeRef = useRef(80);
   const lastNonZeroMetronomeVolumeRef = useRef(METRONOME_VOLUME_UNITY);
   const lastNumericPracticeFocusIndexRef = useRef(PRACTICE_FOCUS_DEFAULT_INDEX);
-  const playQueueItemRef = useRef(null);
+  const playPlaybackQueueIndexRef = useRef(null);
   const hasHydratedPlayerPlaybackPreferencesRef = useRef(false);
   const profileMenuRef = useRef(null);
   const libraryContextMenuRef = useRef(null);
@@ -1115,9 +1133,59 @@ function PlayerDashboard({
     }
   }, [applyRealtimeMixSettings, metronomeVolume]);
 
+  const persistLastPlayed = useCallback((itemOverride = null, options = {}) => {
+    const item = itemOverride ?? currentPlaybackItemRef.current;
+    if (!item || !session) return;
+    const collectionType = options.collectionType ?? playbackCollectionRef.current.type ?? item.collectionType ?? null;
+    const collectionId = options.collectionId ?? playbackCollectionRef.current.id ?? item.collectionId ?? null;
+    const positionSec = options.positionSec !== undefined
+      ? Number(options.positionSec)
+      : (
+          isPlayingRef.current
+            ? Math.max(0, Number(audioManager.getCurrentTime() || 0) / 1000)
+            : Number(currentTimeSecRef.current || 0)
+        );
+    const durationSecValue = options.durationSec !== undefined
+      ? Number(options.durationSec)
+      : Number(durationSecRef.current || 0);
+    writeLastPlayedState(session, {
+      item,
+      collectionType,
+      collectionId,
+      positionSec,
+      durationSec: durationSecValue,
+    });
+    lastPersistedAtRef.current = Date.now();
+  }, [session]);
+
+  useEffect(() => {
+    flushLastPlayedRef.current = () => {
+      persistLastPlayed();
+    };
+  }, [persistLastPlayed]);
+
+  useEffect(() => {
+    const handleFlush = () => {
+      flushLastPlayedRef.current?.();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        handleFlush();
+      }
+    };
+    window.addEventListener('beforeunload', handleFlush);
+    window.addEventListener('pagehide', handleFlush);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', handleFlush);
+      window.removeEventListener('pagehide', handleFlush);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
   const handlePlaybackEnded = useCallback(async () => {
-    const queue = activeQueueRef.current || [];
-    const currentIdx = activeIndexRef.current;
+    const queue = playbackQueueRef.current || [];
+    const currentIdx = playbackIndexRef.current;
     const mode = loopModeRef.current;
     const shuffle = shuffleEnabledRef.current;
     if (!queue.length || currentIdx < 0) {
@@ -1126,16 +1194,16 @@ function PlayerDashboard({
     }
 
     if (mode === PLAYER_LOOP_MODES.ONE) {
-      if (typeof playQueueItemRef.current === 'function') {
-        await playQueueItemRef.current(currentIdx);
+      if (typeof playPlaybackQueueIndexRef.current === 'function') {
+        await playPlaybackQueueIndexRef.current(currentIdx);
       }
       return;
     }
 
     if (shuffle && queue.length > 1) {
       const randomIndex = pickRandomQueueIndex(currentIdx, queue.length);
-      if (typeof playQueueItemRef.current === 'function') {
-        await playQueueItemRef.current(randomIndex);
+      if (typeof playPlaybackQueueIndexRef.current === 'function') {
+        await playPlaybackQueueIndexRef.current(randomIndex);
       }
       return;
     }
@@ -1148,17 +1216,19 @@ function PlayerDashboard({
         setIsPlaying(false);
         isPlayingRef.current = false;
         setMediaSessionPlaybackState(false);
+        persistLastPlayed(undefined, { positionSec: durationSecRef.current });
         return;
       }
     }
 
-    if (typeof playQueueItemRef.current === 'function') {
-      await playQueueItemRef.current(nextIndex);
+    if (typeof playPlaybackQueueIndexRef.current === 'function') {
+      await playPlaybackQueueIndexRef.current(nextIndex);
     }
-  }, []);
+  }, [persistLastPlayed]);
 
   useEffect(() => {
     return () => {
+      flushLastPlayedRef.current?.();
       audioManager.stop();
       realtimePlaybackRef.current = { project: null, item: null, durationMs: 0 };
     };
@@ -1482,16 +1552,61 @@ function PlayerDashboard({
       .filter(Boolean)
   ), [globalMixes]);
 
-  const activeQueueItems = useMemo(() => {
+  const viewedQueueItems = useMemo(() => {
     if (activeCollectionType === PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES) return myDeviceQueue;
     if (activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST) return playlistQueue;
     if (activeCollectionType === PLAYER_COLLECTION_TYPES.GLOBAL) return globalQueue;
     return tuttiQueue;
   }, [activeCollectionType, myDeviceQueue, playlistQueue, globalQueue, tuttiQueue]);
 
+  const playbackQueueItems = useMemo(() => {
+    let items = [];
+    if (playbackCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST && playbackCollectionId) {
+      const rawItems = playlistItemsByPlaylistId[playbackCollectionId]
+        || playlistItemsByPlaylistId[String(playbackCollectionId)]
+        || [];
+      items = buildPlaylistQueueItems(rawItems, playbackCollectionId);
+    } else if (playbackCollectionType === PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES) {
+      const folderId = playbackCollectionId && playbackCollectionId !== 'root' ? playbackCollectionId : null;
+      items = buildMyDeviceQueue(myMixes, folderId);
+    } else if (playbackCollectionType === PLAYER_COLLECTION_TYPES.TUTTI) {
+      const showId = String(playbackCollectionId || '').startsWith('show:')
+        ? String(playbackCollectionId).slice('show:'.length)
+        : (currentPlaybackItem?.showId || defaultTuttiShowId);
+      const show = tuttiShows.find((candidate) => String(candidate.id) === String(showId)) || null;
+      items = buildShowQueueItems(show);
+    } else if (playbackCollectionType === PLAYER_COLLECTION_TYPES.GLOBAL) {
+      items = globalQueue;
+    }
+    if (!items.length && currentPlaybackItem) {
+      return [currentPlaybackItem];
+    }
+    return items;
+  }, [
+    currentPlaybackItem,
+    defaultTuttiShowId,
+    globalQueue,
+    myMixes,
+    playbackCollectionId,
+    playbackCollectionType,
+    playlistItemsByPlaylistId,
+    tuttiShows,
+  ]);
+
   useEffect(() => {
-    activeQueueRef.current = activeQueueItems;
-  }, [activeQueueItems]);
+    playbackQueueRef.current = playbackQueueItems;
+  }, [playbackQueueItems]);
+
+  useEffect(() => {
+    playbackCollectionRef.current = {
+      type: playbackCollectionType,
+      id: playbackCollectionId,
+    };
+  }, [playbackCollectionId, playbackCollectionType]);
+
+  useEffect(() => {
+    currentPlaybackItemRef.current = currentPlaybackItem;
+  }, [currentPlaybackItem]);
 
   useEffect(() => {
     if (
@@ -1500,13 +1615,12 @@ function PlayerDashboard({
       && defaultTuttiShowId
     ) {
       setActiveCollectionId(`show:${defaultTuttiShowId}`);
-      setActiveIndex(-1);
     }
   }, [activeCollectionId, activeCollectionType, defaultTuttiShowId]);
 
   useEffect(() => {
-    activeIndexRef.current = activeIndex;
-  }, [activeIndex]);
+    playbackIndexRef.current = playbackIndex;
+  }, [playbackIndex]);
 
   useEffect(() => {
     loopModeRef.current = loopMode;
@@ -1517,14 +1631,17 @@ function PlayerDashboard({
   }, [shuffleEnabled]);
 
   useEffect(() => {
-    if (!activeQueueItems.length) {
-      setActiveIndex(-1);
-      return;
+    if (!currentPlaybackItem || !playbackQueueItems.length) return;
+    const matchIndex = playbackQueueItems.findIndex((candidate) => (
+      (currentPlaybackItem.playlistItemId && String(candidate.playlistItemId || '') === String(currentPlaybackItem.playlistItemId))
+      || (currentPlaybackItem.mixId && String(candidate.mixId || '') === String(currentPlaybackItem.mixId))
+      || (currentPlaybackItem.id && String(candidate.id || '') === String(currentPlaybackItem.id))
+    ));
+    if (matchIndex >= 0 && matchIndex !== playbackIndex) {
+      playbackIndexRef.current = matchIndex;
+      setPlaybackIndex(matchIndex);
     }
-    if (activeIndex >= activeQueueItems.length) {
-      setActiveIndex(-1);
-    }
-  }, [activeQueueItems, activeIndex]);
+  }, [currentPlaybackItem, playbackIndex, playbackQueueItems]);
 
   const ensureSnapshotAudioBuffers = useCallback(async (snapshot, blobIds = null, isCancelled = null) => {
     const ids = Array.isArray(blobIds) ? blobIds : collectLiveMixBlobIds(snapshot, { scope: 'daw' });
@@ -1544,30 +1661,59 @@ function PlayerDashboard({
     return audioBuffers;
   }, [session]);
 
-  const playMixItem = useCallback(async (item, indexForState = null) => {
+  const playMixItem = useCallback(async (item, indexForState = null, options = {}) => {
     if (!session) return;
     if (!item?.projectId || !item?.presetId) return;
+
+    const resolvedCollectionType = options.collectionType ?? item.collectionType ?? playbackCollectionRef.current.type ?? null;
+    const resolvedCollectionId = options.collectionId !== undefined
+      ? (options.collectionId != null ? String(options.collectionId) : null)
+      : (item.collectionId != null ? String(item.collectionId) : playbackCollectionRef.current.id ?? null);
+    const initialDurationSec = Math.max(0, Number(item.durationMs || 0) / 1000);
+    const requestedStartSec = Math.max(0, Number(options.startTimeSec) || 0);
+    const initialStartSec = initialDurationSec > 0
+      ? Math.min(initialDurationSec, requestedStartSec)
+      : requestedStartSec;
 
     unlockAudioSession();
     updateMediaSessionMetadata({
       title: item.name || item.projectName || 'Mix',
       artist: item.artist || item.groupName || 'Apollo Choir',
       album: 'Apollo Choir Player',
-      durationSec: Math.max(0, Number(item.durationMs || 0) / 1000),
+      durationSec: initialDurationSec,
     });
 
     // Stop existing playback immediately so the previous track does not keep playing during load
     audioManager.stop();
     realtimePlaybackRef.current = { project: null, item: null, durationMs: 0 };
     realtimeEndInFlightRef.current = false;
-    currentTimeSecRef.current = 0;
-    setCurrentTimeSec(0);
-    setDurationSec(Math.max(0, Number(item.durationMs || 0) / 1000));
-    if (typeof indexForState === 'number' && indexForState >= 0) {
-      activeIndexRef.current = indexForState;
-      setActiveIndex(indexForState);
+    currentTimeSecRef.current = initialStartSec;
+    durationSecRef.current = initialDurationSec;
+    setCurrentTimeSec(initialStartSec);
+    setDurationSec(initialDurationSec);
+    if (resolvedCollectionType) {
+      playbackCollectionRef.current = {
+        type: resolvedCollectionType,
+        id: resolvedCollectionId,
+      };
+      setPlaybackCollectionType(resolvedCollectionType);
+      setPlaybackCollectionId(resolvedCollectionId);
     }
-    setNowPlayingLabel(item.name || item.projectName || 'Mix');
+    if (Array.isArray(options.queueOverride)) {
+      playbackQueueRef.current = options.queueOverride;
+    }
+    if (typeof indexForState === 'number' && indexForState >= 0) {
+      playbackIndexRef.current = indexForState;
+      setPlaybackIndex(indexForState);
+    }
+    currentPlaybackItemRef.current = item;
+    setCurrentPlaybackItem(item);
+    persistLastPlayed(item, {
+      collectionType: resolvedCollectionType,
+      collectionId: resolvedCollectionId,
+      positionSec: initialStartSec,
+      durationSec: initialDurationSec,
+    });
 
     setIsRendering(true);
     setCurrentPlaybackLyrics(null);
@@ -1610,13 +1756,15 @@ function PlayerDashboard({
       realtimePlaybackRef.current = { project: null, item: null, durationMs: 0 };
       realtimeEndInFlightRef.current = false;
 
-      setCurrentTimeSec(0);
-      setDurationSec(Math.max(0, Number(item.durationMs || 0) / 1000));
+      currentTimeSecRef.current = initialStartSec;
+      setCurrentTimeSec(initialStartSec);
+      setDurationSec(initialDurationSec);
       if (typeof indexForState === 'number' && indexForState >= 0) {
-        activeIndexRef.current = indexForState;
-        setActiveIndex(indexForState);
+        playbackIndexRef.current = indexForState;
+        setPlaybackIndex(indexForState);
       }
-      setNowPlayingLabel(item.name || item.projectName || 'Mix');
+      currentPlaybackItemRef.current = item;
+      setCurrentPlaybackItem(item);
       updateMediaSessionMetadata({
         title: item.name || item.projectName || 'Mix',
         artist: item.artist || item.groupName || 'Apollo Choir',
@@ -1633,7 +1781,16 @@ function PlayerDashboard({
         ? withSnapshotMetronomeMuted(mixSnapshot, false)
         : mixSnapshot;
       const durationMs = computeSnapshotDurationMs(playbackSnapshot);
-      setDurationSec(Math.max(0, durationMs / 1000));
+      const resolvedDurationSec = Math.max(0, durationMs / 1000);
+      durationSecRef.current = resolvedDurationSec;
+      setDurationSec(resolvedDurationSec);
+      let startMs = Math.max(0, Math.round(initialStartSec * 1000));
+      if (durationMs > 0 && startMs >= Math.max(0, durationMs - 50)) {
+        startMs = 0;
+      }
+      const startSec = startMs / 1000;
+      currentTimeSecRef.current = startSec;
+      setCurrentTimeSec(startSec);
       const metronomeNote = snapshotHasMetronome
         ? (metronomeVolume <= 0 ? ' · metronome muted' : ` · metronome ${metronomeVolume}`)
         : '';
@@ -1671,7 +1828,7 @@ function PlayerDashboard({
       audioManager.setOutputVolume(effectiveOutputVolume);
       await withLoadStep(
         'Start Web Audio graph',
-        async () => audioManager.play(playbackSnapshot, 0, getPlayerPlayOptions(null, {
+        async () => audioManager.play(playbackSnapshot, startMs, getPlayerPlayOptions(null, {
           liveMixableTrackIds,
           playbackRate: playbackSpeedRef.current,
         }))
@@ -1692,12 +1849,18 @@ function PlayerDashboard({
       if (!hasPlayerLyrics(playbackLyrics)) setLyricsViewOpen(false);
       isPlayingRef.current = true;
       setIsPlaying(true);
-      setMediaSessionPlaybackState(true, 0);
+      setMediaSessionPlaybackState(true, startSec);
       updateMediaSessionPositionState({
-        durationSec: durationMs / 1000,
-        positionSec: 0,
+        durationSec: resolvedDurationSec,
+        positionSec: startSec,
         playbackRate: playbackSpeedRef.current,
         force: true,
+      });
+      persistLastPlayed(item, {
+        collectionType: resolvedCollectionType,
+        collectionId: resolvedCollectionId,
+        positionSec: startSec,
+        durationSec: resolvedDurationSec,
       });
     } catch (error) {
       if (error?.name === 'StaleAudioLoad' || isCancelled()) {
@@ -1719,17 +1882,41 @@ function PlayerDashboard({
         setIsRendering(false);
       }
     }
-  }, [applyPlaybackMixSettings, applyPlaybackOutputConfig, effectiveOutputVolume, ensureSnapshotAudioBuffers, metronomeVolume, playbackSpeed, session]);
+  }, [applyPlaybackMixSettings, applyPlaybackOutputConfig, effectiveOutputVolume, ensureSnapshotAudioBuffers, metronomeVolume, persistLastPlayed, playbackSpeed, session, setError]);
 
-  const playQueueItem = useCallback(async (index) => {
-    if (index < 0 || index >= activeQueueItems.length) return;
-    const item = activeQueueItems[index];
-    await playMixItem(item, index);
-  }, [activeQueueItems, playMixItem]);
+  const playCollectionAtIndex = useCallback(async ({
+    collectionType,
+    collectionId = null,
+    queue = [],
+    index = 0,
+    startTimeSec = 0,
+  }) => {
+    if (!Array.isArray(queue) || index < 0 || index >= queue.length) return;
+    const item = queue[index];
+    if (!item) return;
+    await playMixItem(item, index, {
+      startTimeSec,
+      collectionType,
+      collectionId: collectionId != null ? String(collectionId) : null,
+      queueOverride: queue,
+    });
+  }, [playMixItem]);
+
+  const playPlaybackQueueIndex = useCallback(async (index, { startTimeSec = 0 } = {}) => {
+    const queue = playbackQueueRef.current || [];
+    if (index < 0 || index >= queue.length) return;
+    const item = queue[index];
+    await playMixItem(item, index, {
+      startTimeSec,
+      collectionType: playbackCollectionRef.current.type ?? item?.collectionType ?? null,
+      collectionId: playbackCollectionRef.current.id ?? item?.collectionId ?? null,
+      queueOverride: queue,
+    });
+  }, [playMixItem]);
 
   useEffect(() => {
-    playQueueItemRef.current = playQueueItem;
-  }, [playQueueItem]);
+    playPlaybackQueueIndexRef.current = playPlaybackQueueIndex;
+  }, [playPlaybackQueueIndex]);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -1764,6 +1951,12 @@ function PlayerDashboard({
           playbackRate: playbackSpeedRef.current,
         });
       }
+      if (Date.now() - lastPersistedAtRef.current >= 1000) {
+        persistLastPlayed(undefined, {
+          positionSec: currentSec,
+          durationSec: duration,
+        });
+      }
 
       const durationMs = Number(realtimePlaybackRef.current?.durationMs || 0);
       if (durationMs <= 0 || currentMs < durationMs) {
@@ -1781,7 +1974,7 @@ function PlayerDashboard({
       });
     }, 50);
     return () => clearInterval(interval);
-  }, [handlePlaybackEnded, isPlaying]);
+  }, [handlePlaybackEnded, isPlaying, persistLastPlayed]);
 
   useEffect(() => {
     const current = realtimePlaybackRef.current;
@@ -1797,13 +1990,15 @@ function PlayerDashboard({
     setMainPanelView('library');
     setActiveCollectionType(type);
     setActiveCollectionId(id || type);
+    setHighlightedRow(null);
   }, []);
 
-  const handleSelectItem = useCallback((type, collectionId, index) => {
-    setMainPanelView('library');
-    setActiveCollectionType(type);
-    setActiveCollectionId(collectionId || type);
-    setActiveIndex(index);
+  const handleHighlightRow = useCallback((type, collectionId, index) => {
+    setHighlightedRow({
+      collectionType: type,
+      collectionId: collectionId != null ? String(collectionId) : null,
+      index,
+    });
   }, []);
 
   const handlePause = useCallback(async () => {
@@ -1811,10 +2006,14 @@ function PlayerDashboard({
     setIsRendering(false);
 
     // 1. Freeze current timeline position
-    const actualCurrentMs = Math.max(0, Number(audioManager.getCurrentTime() || 0));
+    const hasLoadedProject = Boolean(realtimePlaybackRef.current?.project && realtimePlaybackRef.current?.item);
+    const actualCurrentMs = hasLoadedProject
+      ? Math.max(0, Number(audioManager.getCurrentTime() || 0))
+      : Math.max(0, Math.round((Number(currentTimeSecRef.current) || 0) * 1000));
     const actualCurrentSec = actualCurrentMs / 1000;
     currentTimeSecRef.current = actualCurrentSec;
     setCurrentTimeSec(actualCurrentSec);
+    persistLastPlayed(undefined, { positionSec: actualCurrentSec });
 
     // 2. Immediately update playing state synchronously so UI toggles without delay
     isPlayingRef.current = false;
@@ -1832,14 +2031,15 @@ function PlayerDashboard({
         setIsPlaying(false);
       }
     }
-  }, []);
+  }, [persistLastPlayed]);
 
   const handlePlay = useCallback(async () => {
     unlockAudioSession();
     const current = realtimePlaybackRef.current;
     const hasLoadedProject = Boolean(current?.project && current?.item);
+    const preQueuedItem = currentPlaybackItemRef.current;
 
-    if (!hasLoadedProject && !activeQueueRef.current.length) {
+    if (!hasLoadedProject && !preQueuedItem && !viewedQueueItems.length) {
       isPlayingRef.current = false;
       setIsPlaying(false);
       setMediaSessionPlaybackState(false);
@@ -1896,6 +2096,7 @@ function PlayerDashboard({
           playbackRate: playbackSpeedRef.current,
           force: true,
         });
+        persistLastPlayed(current.item, { positionSec: resumeSec });
       } catch (playError) {
         console.error('[PlayerDashboard] handlePlay failed:', playError);
         if (!isCancelled()) {
@@ -1910,11 +2111,51 @@ function PlayerDashboard({
       return;
     }
 
-    const startIndex = activeIndexRef.current >= 0 ? activeIndexRef.current : 0;
-    if (playQueueItemRef.current) {
-      await playQueueItemRef.current(startIndex);
+    if (preQueuedItem) {
+      let resumeSec = Number(currentTimeSecRef.current) || 0;
+      const duration = Number(durationSecRef.current) || 0;
+      if (duration > 0 && resumeSec >= Math.max(0, duration - 0.05)) {
+        resumeSec = 0;
+      }
+      const queue = playbackQueueRef.current?.length ? playbackQueueRef.current : [preQueuedItem];
+      const idx = playbackIndexRef.current >= 0 ? playbackIndexRef.current : 0;
+      await playMixItem(preQueuedItem, idx, {
+        startTimeSec: resumeSec,
+        collectionType: playbackCollectionRef.current.type ?? preQueuedItem.collectionType ?? null,
+        collectionId: playbackCollectionRef.current.id ?? preQueuedItem.collectionId ?? null,
+        queueOverride: queue,
+      });
+      return;
     }
-  }, [applyPlaybackMixSettings, applyPlaybackOutputConfig]);
+
+    if (viewedQueueItems.length > 0) {
+      const targetType = activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST && effectiveSelectedPlaylistId
+        ? PLAYER_COLLECTION_TYPES.PLAYLIST
+        : activeCollectionType;
+      const targetId = targetType === PLAYER_COLLECTION_TYPES.PLAYLIST
+        ? effectiveSelectedPlaylistId
+        : (targetType === PLAYER_COLLECTION_TYPES.TUTTI
+            ? (activeTuttiShow ? `show:${activeTuttiShow.id}` : 'tutti')
+            : activeCollectionId);
+      await playCollectionAtIndex({
+        collectionType: targetType,
+        collectionId: targetId,
+        queue: viewedQueueItems,
+        index: 0,
+      });
+    }
+  }, [
+    activeCollectionId,
+    activeCollectionType,
+    activeTuttiShow,
+    applyPlaybackMixSettings,
+    applyPlaybackOutputConfig,
+    effectiveSelectedPlaylistId,
+    persistLastPlayed,
+    playCollectionAtIndex,
+    playMixItem,
+    viewedQueueItems,
+  ]);
 
   const handleTogglePlay = useCallback(async () => {
     if (isPlayingRef.current || isRendering) {
@@ -1932,43 +2173,75 @@ function PlayerDashboard({
       event.preventDefault();
       if (event.repeat || isRendering) return;
 
+      const highlightedIdx = highlightedRow && Number.isInteger(highlightedRow.index)
+        ? highlightedRow.index
+        : -1;
       const action = resolvePlayerSpaceAction({
         isPlaying,
         canResumeCurrent: canResumePlayerPlayback({
           currentTimeSec,
           durationSec,
           hasRealtimeItem: Boolean(
-            realtimePlaybackRef.current?.project && realtimePlaybackRef.current?.item
+            (realtimePlaybackRef.current?.project && realtimePlaybackRef.current?.item)
+            || currentPlaybackItem
           ),
         }),
-        highlightedIndex: activeIndex,
+        highlightedIndex: highlightedIdx,
       });
 
       if (action === 'toggle-current') {
         void handleTogglePlay();
         return;
       }
-      if (action === 'play-highlighted' && activeIndex >= 0) {
-        void playQueueItem(activeIndex);
+      if (action === 'play-highlighted' && highlightedRow && highlightedIdx >= 0) {
+        if (highlightedRow.collectionType === PLAYER_COLLECTION_TYPES.PLAYLIST && highlightedRow.collectionId) {
+          const rawItems = playlistItemsByPlaylistId[highlightedRow.collectionId]
+            || playlistItemsByPlaylistId[String(highlightedRow.collectionId)]
+            || [];
+          const queue = buildPlaylistQueueItems(rawItems, highlightedRow.collectionId);
+          void playCollectionAtIndex({
+            collectionType: PLAYER_COLLECTION_TYPES.PLAYLIST,
+            collectionId: highlightedRow.collectionId,
+            queue,
+            index: highlightedIdx,
+          });
+        } else if (highlightedRow.collectionType === PLAYER_COLLECTION_TYPES.TUTTI) {
+          const showId = String(highlightedRow.collectionId || '').startsWith('show:')
+            ? String(highlightedRow.collectionId).slice('show:'.length)
+            : (activeTuttiShow?.id || defaultTuttiShowId);
+          const show = tuttiShows.find((candidate) => String(candidate.id) === String(showId)) || activeTuttiShow;
+          const queue = buildShowQueueItems(show);
+          void playCollectionAtIndex({
+            collectionType: PLAYER_COLLECTION_TYPES.TUTTI,
+            collectionId: show ? `show:${show.id}` : 'tutti',
+            queue,
+            index: highlightedIdx,
+          });
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [
-    activeIndex,
+    activeTuttiShow,
+    currentPlaybackItem,
     currentTimeSec,
+    defaultTuttiShowId,
     durationSec,
     handleTogglePlay,
+    highlightedRow,
     isPlaying,
     isRendering,
-    playQueueItem,
+    playCollectionAtIndex,
+    playlistItemsByPlaylistId,
+    tuttiShows,
   ]);
 
   const handleNext = useCallback(async () => {
-    const queue = activeQueueRef.current || [];
+    const queue = playbackQueueRef.current || [];
     if (!queue.length) return;
-    const currentIdx = activeIndexRef.current >= 0 ? activeIndexRef.current : 0;
+    const currentIdx = playbackIndexRef.current >= 0 ? playbackIndexRef.current : 0;
     let nextIndex;
     if (shuffleEnabledRef.current && queue.length > 1) {
       nextIndex = pickRandomQueueIndex(currentIdx, queue.length);
@@ -1983,53 +2256,56 @@ function PlayerDashboard({
         }
       }
     }
-    // Update active index immediately so rapid taps advance 1 -> 2 -> 3
-    activeIndexRef.current = nextIndex;
-    setActiveIndex(nextIndex);
-    await playQueueItemRef.current?.(nextIndex);
+    // Update playback index immediately so rapid taps advance 1 -> 2 -> 3
+    playbackIndexRef.current = nextIndex;
+    setPlaybackIndex(nextIndex);
+    await playPlaybackQueueIndexRef.current?.(nextIndex);
   }, [handlePause]);
 
   const handlePrevious = useCallback(async () => {
-    const queue = activeQueueRef.current || [];
-    if (!queue.length) return;
-    const currentIdx = activeIndexRef.current >= 0 ? activeIndexRef.current : 0;
+    const queue = playbackQueueRef.current || [];
+    const currentIdx = playbackIndexRef.current >= 0 ? playbackIndexRef.current : 0;
     const timeSec = currentTimeSecRef.current;
-    if (timeSec > 3 && realtimePlaybackRef.current?.project && realtimePlaybackRef.current?.item) {
+    if (timeSec > 3 && currentPlaybackItemRef.current) {
       const current = realtimePlaybackRef.current;
       currentTimeSecRef.current = 0;
       setCurrentTimeSec(0);
-      if (isPlayingRef.current) {
-        await audioManager.seek(current.project, 0, getPlayerPlayOptions(current, {
-          playbackRate: playbackSpeedRef.current,
-        }));
-        applyPlaybackMixSettings(current.project, current.item);
-        updateMediaSessionPositionState({
-          durationSec: durationSecRef.current,
-          positionSec: 0,
-          playbackRate: playbackSpeedRef.current,
-          force: true,
-        });
-      } else {
-        await audioManager.pause(0);
-        updateMediaSessionPositionState({
-          durationSec: durationSecRef.current,
-          positionSec: 0,
-          playbackRate: 1.0,
-          force: true,
-        });
+      persistLastPlayed(currentPlaybackItemRef.current, { positionSec: 0 });
+      if (current?.project && current?.item) {
+        if (isPlayingRef.current) {
+          await audioManager.seek(current.project, 0, getPlayerPlayOptions(current, {
+            playbackRate: playbackSpeedRef.current,
+          }));
+          applyPlaybackMixSettings(current.project, current.item);
+          updateMediaSessionPositionState({
+            durationSec: durationSecRef.current,
+            positionSec: 0,
+            playbackRate: playbackSpeedRef.current,
+            force: true,
+          });
+        } else {
+          await audioManager.pause(0);
+          updateMediaSessionPositionState({
+            durationSec: durationSecRef.current,
+            positionSec: 0,
+            playbackRate: 1.0,
+            force: true,
+          });
+        }
       }
       return;
     }
+    if (!queue.length) return;
     let previousIndex = currentIdx - 1;
     if (previousIndex < 0) {
       previousIndex = loopModeRef.current === PLAYER_LOOP_MODES.ALL
         ? queue.length - 1
         : 0;
     }
-    activeIndexRef.current = previousIndex;
-    setActiveIndex(previousIndex);
-    await playQueueItemRef.current?.(previousIndex);
-  }, [applyPlaybackMixSettings]);
+    playbackIndexRef.current = previousIndex;
+    setPlaybackIndex(previousIndex);
+    await playPlaybackQueueIndexRef.current?.(previousIndex);
+  }, [applyPlaybackMixSettings, persistLastPlayed]);
 
   const previewTimelineTime = useCallback((nextTimeSec) => {
     const { timeSec } = clampPlayerSeek(nextTimeSec, durationSecRef.current);
@@ -2042,7 +2318,11 @@ function PlayerDashboard({
     const { timeSec, timeMs } = clampPlayerSeek(nextTimeSec, durationSecRef.current);
     timelineScrubRef.current.lastUserSec = timeSec;
     timelineScrubRef.current.lastAudioSeekMs = timeMs;
+    currentTimeSecRef.current = timeSec;
     setCurrentTimeSec(timeSec);
+    if (currentPlaybackItemRef.current) {
+      persistLastPlayed(currentPlaybackItemRef.current, { positionSec: timeSec });
+    }
 
     const current = realtimePlaybackRef.current;
     if (!current?.project || !current?.item) return;
@@ -2071,7 +2351,7 @@ function PlayerDashboard({
     } catch (seekError) {
       setError(seekError.message || 'Seek failed');
     }
-  }, [applyPlaybackMixSettings, playbackSpeed]);
+  }, [applyPlaybackMixSettings, persistLastPlayed, playbackSpeed, setError]);
 
   const handleSeek = useCallback((nextTimeSec, event = null) => {
     const scrub = timelineScrubRef.current;
@@ -2727,7 +3007,7 @@ function PlayerDashboard({
     }
   }, [refreshPlayerData, session]);
 
-  const activeQueueItem = activeQueueItems[activeIndex] || null;
+  const activeQueueItem = currentPlaybackItem;
   const hasCurrentLyrics = hasPlayerLyrics(currentPlaybackLyrics);
   const handleToggleLyricsView = () => {
     if (!hasCurrentLyrics) return;
@@ -2757,11 +3037,10 @@ function PlayerDashboard({
   const isMetronomeMuted = metronomeVolume <= 0;
   const VolumeIcon = isMuted ? VolumeX : Volume2;
   const hasActiveSong = Boolean(
-    (activeQueueItems.length > 0 && activeIndex >= 0 && activeQueueItem)
+    currentPlaybackItem
     || realtimePlaybackRef.current?.item
-    || nowPlayingLabel
   );
-  const practiceControlItem = realtimePlaybackRef.current?.item || activeQueueItem;
+  const practiceControlItem = realtimePlaybackRef.current?.item || currentPlaybackItem;
   const practiceControlsEnabled = Boolean(
     hasActiveSong && (
       isPracticePresetId(practiceControlItem?.presetId)
@@ -2861,6 +3140,61 @@ function PlayerDashboard({
     }
   }, [inRouter, navigate]);
 
+  const handlePlayLibraryMix = useCallback(async (mix) => {
+    if (!mix) return;
+    const mixFolderId = mix.folderId || null;
+    const nextQueue = buildMyDeviceQueue(myMixes, mixFolderId);
+    const queueIndex = nextQueue.findIndex((candidate) => String(candidate.mixId || '') === String(mix.id));
+    if (queueIndex < 0) return;
+    await playCollectionAtIndex({
+      collectionType: PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES,
+      collectionId: mixFolderId || 'root',
+      queue: nextQueue,
+      index: queueIndex,
+    });
+  }, [myMixes, playCollectionAtIndex]);
+
+  const handlePlayLibraryPlaylist = useCallback(async (playlist) => {
+    if (!playlist?.id) return;
+    const rawItems = playlistItemsByPlaylistId[playlist.id]
+      || playlistItemsByPlaylistId[String(playlist.id)]
+      || [];
+    const queue = buildPlaylistQueueItems(rawItems, playlist.id);
+    if (!queue.length) return;
+    await playCollectionAtIndex({
+      collectionType: PLAYER_COLLECTION_TYPES.PLAYLIST,
+      collectionId: String(playlist.id),
+      queue,
+      index: 0,
+    });
+  }, [playCollectionAtIndex, playlistItemsByPlaylistId]);
+
+  const handlePlayLibraryFolder = useCallback(async (folder, sortOptions = {}) => {
+    if (!folder?.id) return;
+    const resolved = resolveFirstPlayableEntryInFolder({
+      folderId: folder.id,
+      folders,
+      playlists,
+      myMixes,
+      playlistItemsByPlaylistId,
+      sort: sortOptions?.sort,
+      sortReversed: Boolean(sortOptions?.sortReversed),
+    });
+    if (!resolved) return;
+    if (resolved.kind === 'playlist' && resolved.playlist?.id && resolved.queue?.length) {
+      await playCollectionAtIndex({
+        collectionType: PLAYER_COLLECTION_TYPES.PLAYLIST,
+        collectionId: String(resolved.playlist.id),
+        queue: resolved.queue,
+        index: resolved.index || 0,
+      });
+      return;
+    }
+    if (resolved.kind === 'mix' && resolved.mix) {
+      await handlePlayLibraryMix(resolved.mix);
+    }
+  }, [folders, handlePlayLibraryMix, myMixes, playCollectionAtIndex, playlistItemsByPlaylistId, playlists]);
+
   const handleSelectLibraryEntry = useCallback((entry) => {
     if (!entry) return;
     if (searchDebounceTimerRef.current) {
@@ -2876,7 +3210,6 @@ function PlayerDashboard({
       setLibraryScopeFolderId(folderId);
       setSelectedFolderId(folderId);
       setSelectedPlaylistId(null);
-      setActiveIndex(-1);
       handleSelectCollection(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES, folderId || 'root');
       if (inRouter && folderId) {
         navigate(`/player/folders/${folderId}`);
@@ -2886,7 +3219,6 @@ function PlayerDashboard({
     if (entry.kind === 'playlist' && entry.playlist?.id) {
       setSelectedPlaylistId(entry.playlist.id);
       setSelectedFolderId(null);
-      setActiveIndex(-1);
       handleSelectCollection(PLAYER_COLLECTION_TYPES.PLAYLIST, entry.playlist.id);
       if (inRouter) {
         navigate(`/player/playlists/${entry.playlist.id}`);
@@ -2894,32 +3226,12 @@ function PlayerDashboard({
       return;
     }
     if (entry.kind === 'mix' && entry.mix) {
-      const mixFolderId = entry.mix.folderId || null;
-      const nextQueue = buildMyDeviceQueue(myMixes, mixFolderId);
-      const queueIndex = nextQueue.findIndex((candidate) => String(candidate.mixId || '') === String(entry.mix.id));
-      setSelectedFolderId(mixFolderId);
-      setSelectedPlaylistId(null);
-      if (queueIndex >= 0) {
-        handleSelectItem(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES, mixFolderId || 'root', queueIndex);
-      } else {
-        handleSelectCollection(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES, mixFolderId || 'root');
+      // A mix saved directly in Library root starts playing directly on single click.
+      if (!entry.mix.folderId) {
+        void handlePlayLibraryMix(entry.mix);
       }
     }
-  }, [handleSelectCollection, handleSelectItem, myMixes, inRouter, navigate]);
-
-  const handlePlayLibraryMix = useCallback(async (mix) => {
-    if (!mix) return;
-    const mixFolderId = mix.folderId || null;
-    const nextQueue = buildMyDeviceQueue(myMixes, mixFolderId);
-    const queueIndex = nextQueue.findIndex((candidate) => String(candidate.mixId || '') === String(mix.id));
-    if (queueIndex < 0) return;
-    setSelectedFolderId(mixFolderId);
-    setSelectedPlaylistId(null);
-    setActiveCollectionType(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES);
-    setActiveCollectionId(mixFolderId || 'root');
-    setActiveIndex(queueIndex);
-    await playMixItem(nextQueue[queueIndex], queueIndex);
-  }, [myMixes, playMixItem]);
+  }, [handlePlayLibraryMix, handleSelectCollection, inRouter, navigate]);
 
   const handleClearSearch = useCallback(() => {
     if (searchDebounceTimerRef.current) {
@@ -2999,18 +3311,40 @@ function PlayerDashboard({
   }, [inRouter, isMobile, navigate]);
 
   const playSearchMix = useCallback(async (mix, collectionType, collectionId, index) => {
-    const queueItem = createQueueItemFromMix(mix, collectionType, collectionId);
-    if (!queueItem) return;
-    setMainPanelView('library');
-    setSelectedPlaylistId(collectionType === PLAYER_COLLECTION_TYPES.PLAYLIST ? collectionId : null);
-    if (collectionType === PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES) {
-      setSelectedFolderId(collectionId === 'root' ? null : collectionId);
-    } else {
-      setSelectedFolderId(null);
+    let queue = [];
+    if (collectionType === PLAYER_COLLECTION_TYPES.TUTTI) {
+      const showId = String(collectionId || '').startsWith('show:')
+        ? String(collectionId).slice('show:'.length)
+        : (mix?.showId || '');
+      const show = tuttiShows.find((candidate) => String(candidate.id) === String(showId)) || null;
+      queue = buildShowQueueItems(show);
+    } else if (collectionType === PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES) {
+      const folderId = collectionId && collectionId !== 'root' ? collectionId : null;
+      queue = buildMyDeviceQueue(myMixes, folderId);
+    } else if (collectionType === PLAYER_COLLECTION_TYPES.PLAYLIST && collectionId) {
+      const rawItems = playlistItemsByPlaylistId[collectionId]
+        || playlistItemsByPlaylistId[String(collectionId)]
+        || [];
+      queue = buildPlaylistQueueItems(rawItems, collectionId);
+    } else if (collectionType === PLAYER_COLLECTION_TYPES.GLOBAL) {
+      queue = globalQueue;
     }
-    handleSelectItem(collectionType, collectionId, index);
-    await playMixItem(queueItem, index);
-  }, [handleSelectItem, playMixItem]);
+
+    const fallbackItem = createQueueItemFromMix(mix, collectionType, collectionId);
+    if (!queue.length && !fallbackItem) return;
+    const resolvedQueue = queue.length ? queue : [fallbackItem];
+    const resolvedIndex = queue.length
+      ? Math.max(0, Math.min(queue.length - 1, Number(index) || 0))
+      : 0;
+
+    setMainPanelView('library');
+    await playCollectionAtIndex({
+      collectionType,
+      collectionId,
+      queue: resolvedQueue,
+      index: resolvedIndex,
+    });
+  }, [globalQueue, myMixes, playCollectionAtIndex, playlistItemsByPlaylistId, tuttiShows]);
 
   const handleNavigateToShow = useCallback((showId) => {
     const normalizedShowId = String(showId || '').trim();
@@ -3027,7 +3361,6 @@ function PlayerDashboard({
     setSelectedFolderId(null);
     setLibraryScopeFolderId(null);
     handleSelectCollection(PLAYER_COLLECTION_TYPES.TUTTI, `show:${normalizedShowId}`);
-    setActiveIndex(-1);
     if (inRouter) {
       navigate(`/player/shows/${encodeURIComponent(normalizedShowId)}`);
     }
@@ -3258,6 +3591,55 @@ function PlayerDashboard({
   const playHandledRef = useRef('');
 
   useEffect(() => {
+    if (!hasLoadedPlayerData || !session || playParam) return;
+    const scope = getLastPlayedUserScope(session);
+    if (restoredLastPlayedScopeRef.current === scope) return;
+    restoredLastPlayedScopeRef.current = scope;
+    if (currentPlaybackItemRef.current || isPlayingRef.current || isRendering) return;
+
+    const saved = readLastPlayedState(session);
+    if (!saved) return;
+    const restored = resolveRestoredPlayback(saved, {
+      playlists,
+      playlistItemsByPlaylistId,
+      myMixes,
+      tuttiShows,
+      globalMixes,
+    });
+    if (!restored) {
+      clearLastPlayedState(session);
+      return;
+    }
+
+    playbackCollectionRef.current = {
+      type: restored.collectionType,
+      id: restored.collectionId,
+    };
+    playbackQueueRef.current = restored.queue;
+    playbackIndexRef.current = restored.index;
+    currentPlaybackItemRef.current = restored.item;
+    currentTimeSecRef.current = restored.positionSec;
+    durationSecRef.current = restored.durationSec;
+
+    setPlaybackCollectionType(restored.collectionType);
+    setPlaybackCollectionId(restored.collectionId);
+    setPlaybackIndex(restored.index);
+    setCurrentPlaybackItem(restored.item);
+    setCurrentTimeSec(restored.positionSec);
+    setDurationSec(restored.durationSec);
+  }, [
+    globalMixes,
+    hasLoadedPlayerData,
+    isRendering,
+    myMixes,
+    playParam,
+    playlistItemsByPlaylistId,
+    playlists,
+    session,
+    tuttiShows,
+  ]);
+
+  useEffect(() => {
     if (!playParam || loading || !inRouter) return;
     if (playHandledRef.current === playParam) return;
     playHandledRef.current = playParam;
@@ -3270,12 +3652,18 @@ function PlayerDashboard({
       }
     };
 
-    // 1. Look in activeQueueItems
-    const queueIndex = activeQueueItems.findIndex((item) => (
+    // 1. Look in viewedQueueItems
+    const queueIndex = viewedQueueItems.findIndex((item) => (
       String(item.mixId || item.id || item.projectId) === String(playParam)
     ));
     if (queueIndex >= 0) {
-      playMixItem(activeQueueItems[queueIndex], queueIndex);
+      const targetItem = viewedQueueItems[queueIndex];
+      void playCollectionAtIndex({
+        collectionType: targetItem.collectionType || activeCollectionType,
+        collectionId: targetItem.collectionId || activeCollectionId,
+        queue: viewedQueueItems,
+        index: queueIndex,
+      });
       clearPlayParam();
       return;
     }
@@ -3285,13 +3673,25 @@ function PlayerDashboard({
       String(m.id) === String(playParam) || String(m.projectId) === String(playParam)
     ));
     if (userMix) {
-      const qItem = createQueueItemFromMix(
-        userMix,
-        PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES,
-        userMix.folderId || 'root'
-      );
-      if (qItem) {
-        playMixItem(qItem, 0);
+      const isOwned = myMixes.some((m) => String(m.id) === String(userMix.id));
+      if (isOwned) {
+        const folderId = userMix.folderId || null;
+        const queue = buildMyDeviceQueue(myMixes, folderId);
+        const idx = Math.max(0, queue.findIndex((c) => String(c.mixId || '') === String(userMix.id)));
+        void playCollectionAtIndex({
+          collectionType: PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES,
+          collectionId: folderId || 'root',
+          queue,
+          index: idx,
+        });
+      } else {
+        const idx = Math.max(0, globalQueue.findIndex((c) => String(c.mixId || '') === String(userMix.id)));
+        void playCollectionAtIndex({
+          collectionType: PLAYER_COLLECTION_TYPES.GLOBAL,
+          collectionId: 'global',
+          queue: globalQueue,
+          index: idx,
+        });
       }
       clearPlayParam();
       return;
@@ -3319,15 +3719,19 @@ function PlayerDashboard({
     playParam,
     loading,
     inRouter,
-    activeQueueItems,
+    activeCollectionId,
+    activeCollectionType,
+    viewedQueueItems,
+    globalQueue,
     myMixes,
     globalMixes,
     tuttiMixes,
     tuttiShows,
-    playMixItem,
+    playCollectionAtIndex,
     playSearchMix,
     routerSearchParams,
     setRouterSearchParams,
+    setError,
   ]);
 
   const openCreditsForMix = useCallback(async (mix) => {
@@ -3643,23 +4047,24 @@ function PlayerDashboard({
     }
 
     const activePlaylistItemId = (
-      activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
-      && activeCollectionId === selectedPlaylist.id
+      playbackCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
+      && String(playbackCollectionId) === String(selectedPlaylist.id)
     )
-      ? String(playlistQueue[activeIndex]?.playlistItemId || '')
+      ? String(currentPlaybackItem?.playlistItemId || playbackQueueItems[playbackIndex]?.playlistItemId || '')
       : '';
-    const previousActiveIndex = activeIndex;
+    const previousPlaybackIndex = playbackIndex;
     const nextPlayableItems = nextItems.filter((item) => !item.unavailable && item.mix);
-    const nextActiveIndex = activePlaylistItemId
+    const nextPlaybackIndex = activePlaylistItemId
       ? nextPlayableItems.findIndex((item) => String(item.id) === activePlaylistItemId)
-      : previousActiveIndex;
+      : previousPlaybackIndex;
 
     setPlaylistItemsByPlaylistId((previous) => ({
       ...previous,
       [selectedPlaylist.id]: nextItems,
     }));
-    if (activePlaylistItemId) {
-      setActiveIndex(nextActiveIndex);
+    if (activePlaylistItemId && nextPlaybackIndex >= 0) {
+      playbackIndexRef.current = nextPlaybackIndex;
+      setPlaybackIndex(nextPlaybackIndex);
     }
     setPlaylistReorderPendingId(selectedPlaylist.id);
 
@@ -3671,55 +4076,68 @@ function PlayerDashboard({
         [selectedPlaylist.id]: currentItems,
       }));
       if (activePlaylistItemId) {
-        setActiveIndex(previousActiveIndex);
+        playbackIndexRef.current = previousPlaybackIndex;
+        setPlaybackIndex(previousPlaybackIndex);
       }
       setError(reorderError.message || 'Failed to reorder playlist items');
     } finally {
       setPlaylistReorderPendingId(null);
     }
   }, [
-    activeCollectionId,
-    activeCollectionType,
-    activeIndex,
+    currentPlaybackItem,
+    playbackCollectionId,
+    playbackCollectionType,
+    playbackIndex,
+    playbackQueueItems,
     playlistDragState,
-    playlistQueue,
     playlistReorderPendingId,
     selectedPlaylist,
     selectedPlaylistItems,
     session,
+    setError,
   ]);
 
   const handlePlayPlaylistRow = useCallback(async (row) => {
     if (!selectedPlaylist || !row || row.unavailable || row.queueIndex < 0 || !row.mix) return;
-    setSelectedPlaylistId(selectedPlaylist.id);
-    setSelectedFolderId(null);
-    setActiveCollectionType(PLAYER_COLLECTION_TYPES.PLAYLIST);
-    setActiveCollectionId(selectedPlaylist.id);
-    setActiveIndex(row.queueIndex);
-    const queueItem = createQueueItemFromMix(row.mix, PLAYER_COLLECTION_TYPES.PLAYLIST, selectedPlaylist.id);
-    if (!queueItem) return;
-    await playMixItem(queueItem, row.queueIndex);
-  }, [playMixItem, selectedPlaylist]);
+    await playCollectionAtIndex({
+      collectionType: PLAYER_COLLECTION_TYPES.PLAYLIST,
+      collectionId: String(selectedPlaylist.id),
+      queue: playlistQueue,
+      index: row.queueIndex,
+    });
+  }, [playCollectionAtIndex, playlistQueue, selectedPlaylist]);
 
   const handlePlayMobileMix = useCallback(async (mix, playlist = null, indexInList = null) => {
     if (!mix) return;
 
     // 1. If playing from a playlist (or mix belongs to a specified playlist)
     if (playlist?.id) {
-      const items = (playlistItemsByPlaylistId[playlist.id] || []).filter((it) => !it.unavailable && (it.mix || it.id));
+      const rawItems = playlistItemsByPlaylistId[playlist.id]
+        || playlistItemsByPlaylistId[String(playlist.id)]
+        || [];
+      const queue = buildPlaylistQueueItems(rawItems, playlist.id);
       const qIndex = typeof indexInList === 'number' && indexInList >= 0
         ? indexInList
-        : items.findIndex((it) => String(it.mix?.id || it.id) === String(mix.id || mix.mixId));
-      const targetIndex = qIndex >= 0 ? qIndex : 0;
-      setSelectedPlaylistId(playlist.id);
-      setSelectedFolderId(null);
-      setActiveCollectionType(PLAYER_COLLECTION_TYPES.PLAYLIST);
-      setActiveCollectionId(playlist.id);
-      setActiveIndex(targetIndex);
-      const mixPayload = mix.presetId ? mix : (items[targetIndex]?.mix || { ...mix, presetId: 'tutti' });
+        : queue.findIndex((it) => String(it.mixId || it.id) === String(mix.id || mix.mixId));
+      const targetIndex = qIndex >= 0 && qIndex < queue.length ? qIndex : 0;
+      if (queue.length > 0) {
+        await playCollectionAtIndex({
+          collectionType: PLAYER_COLLECTION_TYPES.PLAYLIST,
+          collectionId: String(playlist.id),
+          queue,
+          index: targetIndex,
+        });
+        return;
+      }
+      const mixPayload = mix.presetId ? mix : { ...mix, presetId: 'tutti' };
       const qItem = createQueueItemFromMix(mixPayload, PLAYER_COLLECTION_TYPES.PLAYLIST, playlist.id);
       if (qItem) {
-        await playMixItem(qItem, targetIndex);
+        await playCollectionAtIndex({
+          collectionType: PLAYER_COLLECTION_TYPES.PLAYLIST,
+          collectionId: String(playlist.id),
+          queue: [qItem],
+          index: 0,
+        });
       }
       return;
     }
@@ -3728,17 +4146,14 @@ function PlayerDashboard({
     const matchedMyMix = myMixes.find((c) => String(c.id) === String(mix.id));
     if (matchedMyMix) {
       const folderId = matchedMyMix.folderId || null;
-      const folderMixes = myMixes.filter((c) => (c.folderId || null) === folderId);
-      const folderIndex = Math.max(0, folderMixes.findIndex((c) => String(c.id) === String(matchedMyMix.id)));
-      setSelectedFolderId(folderId);
-      setSelectedPlaylistId(null);
-      setActiveCollectionType(PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES);
-      setActiveCollectionId(folderId || 'root');
-      setActiveIndex(folderIndex);
-      const qItem = createQueueItemFromMix(matchedMyMix, PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES, folderId || 'root');
-      if (qItem) {
-        await playMixItem(qItem, folderIndex);
-      }
+      const queue = buildMyDeviceQueue(myMixes, folderId);
+      const folderIndex = Math.max(0, queue.findIndex((c) => String(c.mixId || c.id) === String(matchedMyMix.id)));
+      await playCollectionAtIndex({
+        collectionType: PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES,
+        collectionId: folderId || 'root',
+        queue,
+        index: folderIndex,
+      });
       return;
     }
 
@@ -3749,22 +4164,24 @@ function PlayerDashboard({
     if (matchTuttiIdx >= 0 || mix.showId || mix.presetId === 'tutti' || mix.presetId === 'all_parts') {
       const target = matchTuttiIdx >= 0 ? tuttiMixes[matchTuttiIdx] : mix;
       const showId = target.showId || activeTuttiShowId || defaultTuttiShowId;
-      const collectionId = showId ? `show:${showId}` : 'tutti';
-      const qIndex = typeof indexInList === 'number' && indexInList >= 0
-        ? indexInList
-        : (matchTuttiIdx >= 0 ? matchTuttiIdx : 0);
-      setSelectedPlaylistId(null);
-      setSelectedFolderId(null);
-      setActiveCollectionType(PLAYER_COLLECTION_TYPES.TUTTI);
-      setActiveCollectionId(collectionId);
-      setActiveIndex(qIndex);
-      const qItem = createQueueItemFromMix(
-        target.presetId ? target : { ...target, presetId: 'tutti' },
-        PLAYER_COLLECTION_TYPES.TUTTI,
-        collectionId
+      const show = tuttiShows.find((s) => String(s.id) === String(showId)) || activeTuttiShow;
+      const collectionId = show ? `show:${show.id}` : (showId ? `show:${showId}` : 'tutti');
+      const queue = show
+        ? buildShowQueueItems(show)
+        : [createQueueItemFromMix(target.presetId ? target : { ...target, presetId: 'tutti' }, PLAYER_COLLECTION_TYPES.TUTTI, collectionId)].filter(Boolean);
+      const matchedShowIdx = queue.findIndex(
+        (c) => String(c.mixId || c.id) === String(target.id) || String(c.projectId) === String(target.projectId || target.id)
       );
-      if (qItem) {
-        await playMixItem(qItem, qIndex);
+      const qIndex = matchedShowIdx >= 0
+        ? matchedShowIdx
+        : (typeof indexInList === 'number' && indexInList >= 0 && indexInList < queue.length ? indexInList : 0);
+      if (queue.length > 0) {
+        await playCollectionAtIndex({
+          collectionType: PLAYER_COLLECTION_TYPES.TUTTI,
+          collectionId,
+          queue,
+          index: qIndex,
+        });
       }
       return;
     }
@@ -3773,10 +4190,14 @@ function PlayerDashboard({
     const fallbackMix = mix.presetId ? mix : { ...mix, presetId: 'tutti', projectId: mix.projectId || mix.id };
     const qItem = createQueueItemFromMix(fallbackMix, PLAYER_COLLECTION_TYPES.TUTTI, 'tutti');
     if (qItem) {
-      setActiveIndex(0);
-      await playMixItem(qItem, 0);
+      await playCollectionAtIndex({
+        collectionType: PLAYER_COLLECTION_TYPES.TUTTI,
+        collectionId: 'tutti',
+        queue: [qItem],
+        index: 0,
+      });
     }
-  }, [activeTuttiShowId, defaultTuttiShowId, myMixes, playMixItem, playlistItemsByPlaylistId, tuttiMixes]);
+  }, [activeTuttiShow, activeTuttiShowId, defaultTuttiShowId, myMixes, playCollectionAtIndex, playlistItemsByPlaylistId, tuttiMixes, tuttiShows]);
 
   const handleMobileSearchSelect = useCallback(async (item) => {
     if (!item) return;
@@ -3814,7 +4235,7 @@ function PlayerDashboard({
     setSelectedFolderId(null);
     setActiveCollectionType(PLAYER_COLLECTION_TYPES.TUTTI);
     setActiveCollectionId(defaultTuttiCollectionId);
-    setActiveIndex(-1);
+    setHighlightedRow(null);
     if (inRouter) {
       navigate('/player');
     }
@@ -3941,18 +4362,20 @@ function PlayerDashboard({
     ? activePlaylistRows.find((row) => !row.unavailable && row.queueIndex >= 0 && row.mix) || null
     : null;
   const isHeroCollectionActive = isPlaylistCollectionView
-    ? (
-        activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
-        && String(activeCollectionId) === String(selectedPlaylist?.id)
-        && activeIndex >= 0
+    ? Boolean(
+        currentPlaybackItem
+        && playbackCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
+        && String(playbackCollectionId) === String(selectedPlaylist?.id)
       )
-    : (
-        activeCollectionType === PLAYER_COLLECTION_TYPES.TUTTI
-        && String(activeCollectionId) === String(currentShowCollectionId)
-        && activeIndex >= 0
+    : Boolean(
+        currentPlaybackItem
+        && playbackCollectionType === PLAYER_COLLECTION_TYPES.TUTTI
+        && String(playbackCollectionId) === String(currentShowCollectionId)
       );
   const isHeroPlaying = isHeroCollectionActive && isPlaying;
   const heroCanPlay = isPlaylistCollectionView ? Boolean(firstPlayablePlaylistRow) : tuttiQueue.length > 0;
+  const transportHasPlayable = Boolean(currentPlaybackItem || viewedQueueItems.length > 0);
+  const transportHasQueue = Boolean(playbackQueueItems.length > 0);
   const timelinePct = durationSec > 0
     ? Math.max(0, Math.min(100, (Math.min(currentTimeSec, durationSec) / durationSec) * 100))
     : 0;
@@ -4119,11 +4542,15 @@ function PlayerDashboard({
               playlistItemsByPlaylistId={playlistItemsByPlaylistId}
               libraryScopeFolderId={effectiveLibraryScopeFolderId}
               onLibraryScopeChange={handleLibraryScopeChange}
-              activeCollectionType={activeCollectionType}
-              activeCollectionId={activeCollectionId}
-              activeQueueItem={activeQueueItem}
+              activeCollectionType={isPlaylistCollectionView ? PLAYER_COLLECTION_TYPES.PLAYLIST : activeCollectionType}
+              activeCollectionId={isPlaylistCollectionView ? selectedPlaylist?.id : activeCollectionId}
+              playingCollectionType={playbackCollectionType}
+              playingCollectionId={playbackCollectionId}
+              activeQueueItem={currentPlaybackItem}
               onSelectEntry={handleSelectLibraryEntry}
               onPlayMix={handlePlayLibraryMix}
+              onPlayPlaylist={handlePlayLibraryPlaylist}
+              onPlayFolder={handlePlayLibraryFolder}
               onCreateFolder={handleCreateFolder}
               onCreatePlaylist={handleCreatePlaylist}
               contextMenuOpen={Boolean(libraryContextMenu)}
@@ -4185,7 +4612,7 @@ function PlayerDashboard({
                   currentTimeMs={Math.round(currentTimeSec * 1000)}
                   durationMs={Math.round(durationSec * 1000)}
                   isLoading={isRendering}
-                  songTitle={nowPlayingLabel || activeQueueItem?.name || ''}
+                  songTitle={currentPlaybackItem?.name || currentPlaybackItem?.projectName || ''}
                   onSeek={commitTimelineSeek}
                 />
               ) : isInitialPlayerLoading ? (
@@ -4241,11 +4668,12 @@ function PlayerDashboard({
                             return;
                           }
                           if (!isPlaylistCollectionView && tuttiQueue.length) {
-                            setSelectedPlaylistId(null);
-                            setSelectedFolderId(null);
-                            setActiveCollectionType(PLAYER_COLLECTION_TYPES.TUTTI);
-                            setActiveCollectionId(currentShowCollectionId);
-                            void playQueueItem(0);
+                            void playCollectionAtIndex({
+                              collectionType: PLAYER_COLLECTION_TYPES.TUTTI,
+                              collectionId: currentShowCollectionId,
+                              queue: tuttiQueue,
+                              index: 0,
+                            });
                           }
                         }}
                         className="player-play-cta inline-flex h-10 items-center gap-2 rounded-full px-5 text-sm font-bold"
@@ -4314,7 +4742,21 @@ function PlayerDashboard({
                           const rowTitle = row.unavailable
                             ? '[Unavailable]'
                             : `${row.mix?.name || row.mix?.projectName || 'Mix'}`;
-                          const isActive = !row.unavailable && row.queueIndex >= 0 && activeIndex === row.queueIndex;
+                          const isActive = Boolean(
+                            !row.unavailable
+                            && row.queueIndex >= 0
+                            && currentPlaybackItem
+                            && playbackCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
+                            && String(playbackCollectionId) === String(selectedPlaylist.id)
+                            && playbackIndex === row.queueIndex
+                          );
+                          const isSelectedRow = Boolean(
+                            !isActive
+                            && !row.unavailable
+                            && highlightedRow?.collectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
+                            && String(highlightedRow?.collectionId) === String(selectedPlaylist.id)
+                            && highlightedRow?.index === row.queueIndex
+                          );
                           const isDraggedRow = activeDrag?.itemId === row.id;
                           const slotIndexBeforeRow = index;
                           const beforeSlotActive = (
@@ -4346,6 +4788,7 @@ function PlayerDashboard({
                               <div
                                 draggable={!row.unavailable && Boolean(row.mix) && playlistReorderPendingId !== selectedPlaylist.id}
                                 data-active={isActive ? 'true' : 'false'}
+                                data-selected={isSelectedRow ? 'true' : 'false'}
                                 onDragStart={(event) => {
                                   if (row.unavailable || !row.mix || playlistReorderPendingId === selectedPlaylist.id) return;
                                   event.dataTransfer.effectAllowed = 'move';
@@ -4400,7 +4843,7 @@ function PlayerDashboard({
                                 }}
                                 onClick={() => {
                                   if (row.unavailable || row.queueIndex < 0) return;
-                                  handleSelectItem(PLAYER_COLLECTION_TYPES.PLAYLIST, selectedPlaylist.id, row.queueIndex);
+                                  handleHighlightRow(PLAYER_COLLECTION_TYPES.PLAYLIST, selectedPlaylist.id, row.queueIndex);
                                 }}
                                 onDoubleClick={async () => {
                                   await handlePlayPlaylistRow(row);
@@ -4519,10 +4962,17 @@ function PlayerDashboard({
                       <>
                         {(activeTuttiMixes || []).map((mix, index) => {
                           const collectionId = activeTuttiShow ? `show:${activeTuttiShow.id}` : 'tutti';
-                          const isActive = (
-                            activeCollectionType === PLAYER_COLLECTION_TYPES.TUTTI
-                            && activeCollectionId === collectionId
-                            && activeIndex === index
+                          const isActive = Boolean(
+                            currentPlaybackItem
+                            && playbackCollectionType === PLAYER_COLLECTION_TYPES.TUTTI
+                            && String(playbackCollectionId) === String(collectionId)
+                            && playbackIndex === index
+                          );
+                          const isSelectedRow = Boolean(
+                            !isActive
+                            && highlightedRow?.collectionType === PLAYER_COLLECTION_TYPES.TUTTI
+                            && String(highlightedRow?.collectionId) === String(collectionId)
+                            && highlightedRow?.index === index
                           );
                           const displayNum = formatMusicalNumberForDisplay(mix.musicalNumber);
                           const listTitle = `${displayNum ? `${displayNum} - ` : ''}${mix.projectName || mix.name || 'Untitled Project'}`;
@@ -4530,13 +4980,19 @@ function PlayerDashboard({
                             <div
                               key={mix.id}
                               data-active={isActive ? 'true' : 'false'}
-                              onClick={() => handleSelectItem(PLAYER_COLLECTION_TYPES.TUTTI, collectionId, index)}
+                              data-selected={isSelectedRow ? 'true' : 'false'}
+                              onClick={() => handleHighlightRow(PLAYER_COLLECTION_TYPES.TUTTI, collectionId, index)}
                               onDoubleClick={async () => {
-                                await playQueueItem(index);
+                                await playCollectionAtIndex({
+                                  collectionType: PLAYER_COLLECTION_TYPES.TUTTI,
+                                  collectionId,
+                                  queue: tuttiQueue,
+                                  index,
+                                });
                               }}
                               onContextMenu={(event) => {
                                 event.preventDefault();
-                                handleSelectItem(PLAYER_COLLECTION_TYPES.TUTTI, collectionId, index);
+                                handleHighlightRow(PLAYER_COLLECTION_TYPES.TUTTI, collectionId, index);
                                 setProjectContextMenu({ mix, x: event.clientX, y: event.clientY });
                               }}
                               className="player-track-row group relative grid grid-cols-[72px_minmax(0,1fr)_64px_34px] items-center rounded-lg pl-4 pr-0 py-2 min-h-[48px] text-sm cursor-default"
@@ -4559,7 +5015,12 @@ function PlayerDashboard({
                                   type="button"
                                   onClick={async (event) => {
                                     event.stopPropagation();
-                                    await playQueueItem(index);
+                                    await playCollectionAtIndex({
+                                      collectionType: PLAYER_COLLECTION_TYPES.TUTTI,
+                                      collectionId,
+                                      queue: tuttiQueue,
+                                      index,
+                                    });
                                   }}
                                   className="hidden group-hover:flex -translate-x-[1px] items-center justify-center rounded cursor-pointer text-[var(--player-text-primary)] hover:text-[var(--player-accent-text)] focus:text-[var(--player-accent-text)]"
                                   title={`Play ${listTitle}`}
@@ -5097,11 +5558,11 @@ function PlayerDashboard({
         className="bg-[var(--player-bg-canvas)] px-5 pt-2 pb-2.5 shrink-0"
       >
         <div className="grid min-h-[76px] grid-cols-[minmax(0,1fr)_minmax(380px,660px)_minmax(0,1fr)] items-center gap-4">
-          <div className="min-w-0">
-            {nowPlayingLabel || activeQueueItem?.name ? (
+          <div className="min-w-0" data-player-region="now-playing">
+            {currentPlaybackItem ? (
               (() => {
-                const rawTitle = nowPlayingLabel || activeQueueItem?.name || '';
-                const rawNum = activeQueueItem?.musicalNumber ? String(activeQueueItem.musicalNumber).trim() : '';
+                const rawTitle = currentPlaybackItem.name || currentPlaybackItem.projectName || '';
+                const rawNum = currentPlaybackItem.musicalNumber ? String(currentPlaybackItem.musicalNumber).trim() : '';
                 const displayNum = formatMusicalNumberForDisplay(rawNum);
                 let strippedTitle = rawTitle;
                 if (rawNum && strippedTitle.startsWith(`${rawNum} - `)) {
@@ -5117,9 +5578,9 @@ function PlayerDashboard({
                     >
                       {strippedTitle}
                     </div>
-                    {activeQueueItem?.showName ? (
+                    {currentPlaybackItem.showName ? (
                       <div className="truncate text-xs text-[var(--player-text-secondary)]">
-                        {activeQueueItem.showName}
+                        {currentPlaybackItem.showName}
                       </div>
                     ) : null}
                   </>
@@ -5134,7 +5595,7 @@ function PlayerDashboard({
                 type="button"
                 onClick={() => setShuffleEnabled((previous) => !previous)}
                 className={`relative flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--player-hover)] disabled:opacity-40 ${shuffleButtonClass}`}
-                disabled={!activeQueueItems.length || isRendering}
+                disabled={!transportHasPlayable || isRendering}
                 title={shuffleEnabled ? 'Shuffle on' : 'Shuffle off'}
               >
                 <Shuffle size={17} />
@@ -5146,7 +5607,7 @@ function PlayerDashboard({
                 type="button"
                 onClick={handlePrevious}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors disabled:opacity-40"
-                disabled={!activeQueueItems.length}
+                disabled={!transportHasQueue}
                 title="Previous"
               >
                 <SkipBack size={19} className="fill-current" />
@@ -5155,11 +5616,11 @@ function PlayerDashboard({
                 type="button"
                 onClick={handleTogglePlay}
                 className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
-                  activeQueueItems.length
+                  transportHasPlayable
                     ? 'bg-[var(--player-accent)] hover:bg-[var(--player-accent-hover)] text-[var(--player-accent-foreground)] shadow-[var(--player-shadow-accent)]'
                     : 'border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-muted)] cursor-not-allowed'
                 }`}
-                disabled={!activeQueueItems.length}
+                disabled={!transportHasPlayable}
                 title={isRendering ? 'Loading mix (click to cancel)...' : (isPlaying ? 'Pause' : 'Play')}
               >
                 {isRendering ? (
@@ -5174,7 +5635,7 @@ function PlayerDashboard({
                 type="button"
                 onClick={handleNext}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors disabled:opacity-40"
-                disabled={!activeQueueItems.length}
+                disabled={!transportHasQueue}
                 title="Next"
               >
                 <SkipForward size={19} className="fill-current" />
@@ -5184,7 +5645,7 @@ function PlayerDashboard({
                 onClick={handleCycleLoopMode}
                 className={`relative flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--player-hover)] disabled:opacity-40 ${loopButtonClass}`}
                 title={`${loopLabel} (click to cycle off -> all -> one)`}
-                disabled={!activeQueueItems.length}
+                disabled={!transportHasPlayable}
               >
                 <LoopIcon size={17} />
                 {loopMode !== PLAYER_LOOP_MODES.OFF ? (

@@ -200,6 +200,10 @@
   background-color: var(--player-hover);
 }
 
+.player-theme .player-track-row[data-selected='true'] {
+  background-color: var(--player-hover);
+}
+
 .player-theme .player-track-row[data-active='true'] {
   background-color: var(--player-row-active);
 }

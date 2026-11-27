@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlayerDashboard from '../PlayerDashboard';
 import { fetchPlayerMyDevice, fetchPlayerTuttiMixes } from '../../lib/serverApi';
+import { audioManager } from '../../lib/audioManager';
+import { PLAYER_COLLECTION_TYPES } from '../../types/player';
+import { readLastPlayedState, writeLastPlayedState } from '../../utils/playerLastPlayed';
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -131,6 +134,10 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
   };
 
   beforeEach(() => {
+    audioManager.play.mockClear();
+    audioManager.pause.mockClear();
+    audioManager.stop.mockClear();
+    audioManager.getCurrentTime.mockReturnValue(0);
     const store = new Map();
     globalThis.localStorage = {
       getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -497,5 +504,297 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
       showLinkBtn.click();
     });
     expect(view.container.querySelector('h2')?.textContent).toBe('Show Two');
+  });
+
+  it('pre-queues the last-played song at its saved timestamp on launch without auto-playing, then resumes from that timestamp', async () => {
+    writeLastPlayedState(session, {
+      item: {
+        id: 'mix-1',
+        mixId: 'mix-1',
+        projectId: 'proj-1',
+        presetId: 'full',
+        name: 'Song with Lyrics',
+        showId: 'show-1',
+        showName: 'Show One',
+        durationMs: 30000,
+      },
+      collectionType: PLAYER_COLLECTION_TYPES.TUTTI,
+      collectionId: 'show:show-1',
+      positionSec: 17.5,
+      durationSec: 30,
+    });
+
+    await act(async () => {
+      view = render(
+        <PlayerDashboard
+          session={session}
+          onLogout={vi.fn()}
+          onSwitchToDawDashboard={vi.fn()}
+        />
+      );
+    });
+
+    // Should be pre-queued in paused state, never auto-playing on launch
+    expect(audioManager.play).not.toHaveBeenCalled();
+
+    const nowPlaying = view.container.querySelector('[data-player-region="now-playing"]');
+    expect(nowPlaying).toBeTruthy();
+    expect(nowPlaying.textContent).toContain('Song with Lyrics');
+    expect(nowPlaying.textContent).toContain('Show One');
+
+    const transportBar = view.container.querySelector('[data-player-region="transport-bar"]');
+    expect(transportBar.textContent).toContain('0:17');
+    expect(transportBar.textContent).toContain('0:30');
+
+    // Clicking Play starts Web Audio from the saved timestamp (17500 ms)
+    const playButton = view.container.querySelector('button[title="Play"]');
+    expect(playButton).toBeTruthy();
+    expect(playButton.disabled).toBe(false);
+    await act(async () => {
+      playButton.click();
+    });
+
+    expect(audioManager.play).toHaveBeenCalledTimes(1);
+    expect(audioManager.play.mock.calls[0][1]).toBe(17500);
+    expect(readLastPlayedState(session)?.positionSec).toBeCloseTo(17.5, 1);
+  });
+
+  it('keeps bottom-left Now Playing locked to the active song when hovering, single-clicking rows, or browsing other playlists', async () => {
+    fetchPlayerTuttiMixes.mockResolvedValueOnce([
+      {
+        id: 'mix-tutti-1',
+        projectId: 'proj-1',
+        presetId: 'tutti',
+        name: 'Opening Number',
+        projectName: 'Opening Number',
+        musicalNumber: '1.0',
+        showId: 'show-1',
+        showName: 'Show One',
+        durationMs: 30000,
+      },
+      {
+        id: 'mix-tutti-2',
+        projectId: 'proj-2',
+        presetId: 'tutti',
+        name: 'Second Number',
+        projectName: 'Second Number',
+        musicalNumber: '1.2',
+        showId: 'show-1',
+        showName: 'Show One',
+        durationMs: 40000,
+      },
+      {
+        id: 'mix-tutti-3',
+        projectId: 'proj-3',
+        presetId: 'tutti',
+        name: 'Finale',
+        projectName: 'Finale',
+        musicalNumber: '2.0',
+        showId: 'show-2',
+        showName: 'Show Two',
+        durationMs: 45000,
+      },
+    ]);
+    fetchPlayerMyDevice.mockResolvedValueOnce({
+      folders: [],
+      playlists: [
+        { id: 'pl-1', name: 'Rehearsal A', folderId: null },
+      ],
+      playlistItemsByPlaylistId: {
+        'pl-1': [
+          {
+            id: 'pi-1',
+            mixId: 'mix-saved-1',
+            mix: {
+              id: 'mix-saved-1',
+              projectId: 'proj-3',
+              presetId: 'practice',
+              name: 'Tenor Line',
+              projectName: 'Finale',
+              musicalNumber: '2.0',
+              showId: 'show-2',
+              showName: 'Show Two',
+              durationMs: 45000,
+            },
+          },
+        ],
+      },
+      mixes: [],
+    });
+
+    await act(async () => {
+      view = render(
+        <PlayerDashboard
+          session={session}
+          onLogout={vi.fn()}
+          onSwitchToDawDashboard={vi.fn()}
+        />
+      );
+    });
+
+    // Double-click Opening Number to start playing it
+    const openingRow = Array.from(view.container.querySelectorAll('.player-track-row')).find(
+      (el) => el.textContent.includes('Opening Number')
+    );
+    const secondRow = Array.from(view.container.querySelectorAll('.player-track-row')).find(
+      (el) => el.textContent.includes('Second Number')
+    );
+    expect(openingRow).toBeTruthy();
+    expect(secondRow).toBeTruthy();
+
+    await act(async () => {
+      openingRow.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+
+    const nowPlaying = view.container.querySelector('[data-player-region="now-playing"]');
+    expect(nowPlaying.textContent).toContain('Opening Number');
+    expect(nowPlaying.textContent).toContain('Show One');
+
+    // Hover and single-click Second Number -> selection moves, but Now Playing stays locked
+    await act(async () => {
+      secondRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      secondRow.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(secondRow.getAttribute('data-selected')).toBe('true');
+    expect(secondRow.getAttribute('data-active')).toBe('false');
+    expect(openingRow.getAttribute('data-active')).toBe('true');
+    expect(nowPlaying.textContent).toContain('Opening Number');
+    expect(nowPlaying.textContent).not.toContain('Second Number');
+
+    // Browse to Rehearsal A playlist and single-click Tenor Line -> Now Playing must STILL show Opening Number / Show One
+    const playlistBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (el) => el.textContent.includes('Rehearsal A')
+    );
+    await act(async () => {
+      playlistBtn.click();
+    });
+
+    const tenorRow = Array.from(view.container.querySelectorAll('.player-track-row')).find(
+      (el) => el.textContent.includes('Tenor Line')
+    );
+    expect(tenorRow).toBeTruthy();
+    await act(async () => {
+      tenorRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      tenorRow.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(tenorRow.getAttribute('data-selected')).toBe('true');
+    expect(tenorRow.getAttribute('data-active')).toBe('false');
+    expect(nowPlaying.textContent).toContain('Opening Number');
+    expect(nowPlaying.textContent).toContain('Show One');
+    expect(nowPlaying.textContent).not.toContain('Tenor Line');
+    expect(nowPlaying.textContent).not.toContain('Show Two');
+  });
+
+  it('plays root mixes on single-click, playlists on double-click, and folder first playlists on double-click', async () => {
+    fetchPlayerTuttiMixes.mockResolvedValueOnce([]);
+    fetchPlayerMyDevice.mockResolvedValueOnce({
+      folders: [
+        { id: 'folder-1', name: 'Practice Folder', parentFolderId: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+      ],
+      playlists: [
+        { id: 'pl-root', name: 'Root Playlist', folderId: null, createdAt: '2026-01-02', updatedAt: '2026-02-01' },
+        { id: 'pl-folder', name: 'Folder Playlist', folderId: 'folder-1', createdAt: '2026-01-03', updatedAt: '2026-03-01' },
+      ],
+      playlistItemsByPlaylistId: {
+        'pl-root': [
+          {
+            id: 'pi-root-1',
+            mixId: 'mix-pl-1',
+            mix: {
+              id: 'mix-pl-1',
+              projectId: 'proj-pl-1',
+              presetId: 'practice',
+              name: 'Playlist First Track',
+              showId: 'show-1',
+              showName: 'Show One',
+              durationMs: 30000,
+            },
+          },
+        ],
+        'pl-folder': [
+          {
+            id: 'pi-folder-1',
+            mixId: 'mix-folder-1',
+            mix: {
+              id: 'mix-folder-1',
+              projectId: 'proj-folder-1',
+              presetId: 'practice',
+              name: 'Folder Playlist Opener',
+              showId: 'show-2',
+              showName: 'Show Two',
+              durationMs: 30000,
+            },
+          },
+        ],
+      },
+      mixes: [
+        {
+          id: 'mix-root-1',
+          projectId: 'proj-root-1',
+          presetId: 'practice',
+          name: 'Root Saved Mix',
+          showId: 'show-1',
+          showName: 'Show One',
+          folderId: null,
+          durationMs: 30000,
+          createdAt: '2026-01-04',
+          updatedAt: '2026-04-01',
+        },
+      ],
+    });
+
+    await act(async () => {
+      view = render(
+        <PlayerDashboard
+          session={session}
+          onLogout={vi.fn()}
+          onSwitchToDawDashboard={vi.fn()}
+        />
+      );
+    });
+
+    const nowPlaying = view.container.querySelector('[data-player-region="now-playing"]');
+
+    // 1. Single-click a root mix -> plays immediately
+    const rootMixBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (el) => el.textContent.includes('Root Saved Mix')
+    );
+    expect(rootMixBtn).toBeTruthy();
+    await act(async () => {
+      rootMixBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 60, clientY: 120 }));
+    });
+    expect(audioManager.play).toHaveBeenCalledTimes(1);
+    expect(nowPlaying.textContent).toContain('Root Saved Mix');
+
+    // 2. Double-click a playlist -> plays its first playable song
+    const rootPlaylistBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (el) => el.textContent.includes('Root Playlist')
+    );
+    expect(rootPlaylistBtn).toBeTruthy();
+    await act(async () => {
+      rootPlaylistBtn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(audioManager.play).toHaveBeenCalledTimes(2);
+    expect(nowPlaying.textContent).toContain('Playlist First Track');
+
+    // 3. Double-click a folder -> opens folder on click 1 and plays first song in first playlist on click 2
+    const folderBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (el) => el.textContent.includes('Practice Folder')
+    );
+    expect(folderBtn).toBeTruthy();
+    await act(async () => {
+      folderBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 70, clientY: 220 }));
+    });
+    const innerPlaylistBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (el) => el.textContent.includes('Folder Playlist')
+    );
+    expect(innerPlaylistBtn).toBeTruthy();
+    await act(async () => {
+      innerPlaylistBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2, clientX: 70, clientY: 220 }));
+    });
+    expect(audioManager.play).toHaveBeenCalledTimes(3);
+    expect(nowPlaying.textContent).toContain('Folder Playlist Opener');
+    expect(nowPlaying.textContent).toContain('Show Two');
   });
 });

@@ -414,3 +414,108 @@ export function libraryEntrySubtitle(entry) {
   }
   return 'Folder';
 }
+
+function getPlayablePlaylistQueue(playlist, playlistItemsByPlaylistId = {}) {
+  if (!playlist?.id) return [];
+  const rawItems = playlistItemsByPlaylistId[playlist.id]
+    || playlistItemsByPlaylistId[String(playlist.id)]
+    || [];
+  return rawItems
+    .filter((item) => !item?.unavailable && item?.mix)
+    .map((item) => {
+      const queueItem = createQueueItemFromMix(
+        item.mix,
+        PLAYER_COLLECTION_TYPES.PLAYLIST,
+        String(playlist.id)
+      );
+      return queueItem ? { ...queueItem, playlistItemId: String(item.id) } : null;
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Resolves what should start playing when a library folder is double-clicked:
+ * 1. First playable song in the first direct playlist inside the folder (in display sort order).
+ * 2. First playable song in the first playlist inside nested subfolders (in display sort order).
+ * 3. Fallback: first standalone mix inside the folder (if no playable playlist exists).
+ */
+export function resolveFirstPlayableEntryInFolder({
+  folderId,
+  folders = [],
+  playlists = [],
+  myMixes = [],
+  playlistItemsByPlaylistId = {},
+  sort = LIBRARY_SORTS.LATEST,
+  sortReversed = false,
+} = {}) {
+  const rootId = folderId != null ? String(folderId) : '';
+  if (!rootId) return null;
+
+  const visited = new Set();
+
+  const findPlaylistInFolder = (currentFolderId) => {
+    const key = String(currentFolderId);
+    if (visited.has(key)) return null;
+    visited.add(key);
+
+    const visible = sortLibraryItems(
+      buildLibraryVisibleItems({
+        folders,
+        playlists,
+        myMixes,
+        playlistItemsByPlaylistId,
+        libraryScopeFolderId: currentFolderId,
+      }),
+      sort,
+      sortReversed
+    );
+
+    for (const entry of visible) {
+      if (entry.kind === 'playlist' && entry.playlist) {
+        const queue = getPlayablePlaylistQueue(entry.playlist, playlistItemsByPlaylistId);
+        if (queue.length > 0) {
+          return {
+            kind: 'playlist',
+            playlist: entry.playlist,
+            queue,
+            index: 0,
+            item: queue[0],
+          };
+        }
+      }
+    }
+
+    for (const entry of visible) {
+      if (entry.kind === 'folder' && entry.folder?.id) {
+        const nested = findPlaylistInFolder(entry.folder.id);
+        if (nested) return nested;
+      }
+    }
+
+    return null;
+  };
+
+  const playlistMatch = findPlaylistInFolder(rootId);
+  if (playlistMatch) return playlistMatch;
+
+  // Fallback: standalone mix directly inside the folder
+  const rootVisible = sortLibraryItems(
+    buildLibraryVisibleItems({
+      folders,
+      playlists,
+      myMixes,
+      playlistItemsByPlaylistId,
+      libraryScopeFolderId: rootId,
+    }),
+    sort,
+    sortReversed
+  );
+  const firstMixEntry = rootVisible.find((entry) => entry.kind === 'mix' && entry.mix);
+  if (firstMixEntry?.mix) {
+    return {
+      kind: 'mix',
+      mix: firstMixEntry.mix,
+    };
+  }
+  return null;
+}

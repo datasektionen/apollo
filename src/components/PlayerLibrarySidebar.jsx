@@ -163,6 +163,7 @@ function isSameDropTarget(left, right) {
 function LibraryEntryRow({
   entry,
   isActive,
+  isPlaying = false,
   layout,
   draggableEnabled = true,
   isDragging = false,
@@ -170,6 +171,8 @@ function LibraryEntryRow({
   suppressHoverTooltip = false,
   onSelect,
   onPlayMix,
+  onPlayPlaylist,
+  onPlayFolder,
   onContextMenu,
   onHoverChange,
   onDragStart,
@@ -181,6 +184,7 @@ function LibraryEntryRow({
   const EntryIcon = ENTRY_ICONS[entry.kind] || Folder;
   const subtitle = libraryEntrySubtitle(entry);
   const fullyMinimized = layout.progress <= 0;
+  const isRootMix = entry.kind === 'mix' && Boolean(entry.mix) && !entry.mix.folderId;
   const handleHover = (event, hovering) => {
     if (!fullyMinimized || suppressHoverTooltip) {
       onHoverChange(null);
@@ -203,9 +207,22 @@ function LibraryEntryRow({
     <button
       type="button"
       draggable={draggableEnabled}
-      onClick={() => onSelect(entry)}
+      onClick={(event) => {
+        // Root mixes start playing immediately on the first click; ignore the
+        // follow-up click of a double-click so playback does not restart twice.
+        if (isRootMix && event.detail > 1) return;
+        onSelect(entry, event);
+      }}
       onDoubleClick={async () => {
-        if (entry.kind === 'mix' && entry.mix) {
+        if (entry.kind === 'playlist' && entry.playlist) {
+          await onPlayPlaylist?.(entry.playlist);
+          return;
+        }
+        if (entry.kind === 'folder' && entry.folder) {
+          await onPlayFolder?.(entry.folder);
+          return;
+        }
+        if (entry.kind === 'mix' && entry.mix && !isRootMix) {
           await onPlayMix?.(entry.mix);
         }
       }}
@@ -223,6 +240,7 @@ function LibraryEntryRow({
       onDragLeave={(event) => onDragLeave?.(entry, event)}
       onDrop={(event) => onDrop?.(entry, event)}
       data-active={isActive ? 'true' : 'false'}
+      data-playing={isPlaying ? 'true' : 'false'}
       data-drop-target={isDropTarget ? 'true' : 'false'}
       className={`player-library-row relative flex w-full min-w-0 items-center overflow-hidden rounded-lg text-left transition-colors ${
         isDragging ? 'opacity-45' : ''
@@ -240,7 +258,7 @@ function LibraryEntryRow({
       <EntryIcon
         size={ENTRY_ICON_SIZE}
         className={`shrink-0 transition-colors ${
-          isActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-secondary)]'
+          isPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-secondary)]'
         }`}
         style={{ width: ENTRY_ICON_SIZE, height: ENTRY_ICON_SIZE, minWidth: ENTRY_ICON_SIZE }}
       />
@@ -258,7 +276,7 @@ function LibraryEntryRow({
       >
         <div
           className={`truncate text-sm font-medium ${
-            isActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
+            isPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
           }`}
         >
           {entry.name}
@@ -279,9 +297,13 @@ export function PlayerLibrarySidebar({
   onLibraryScopeChange,
   activeCollectionType,
   activeCollectionId,
+  playingCollectionType = null,
+  playingCollectionId = null,
   activeQueueItem,
   onSelectEntry,
   onPlayMix,
+  onPlayPlaylist = null,
+  onPlayFolder = null,
   onCreateFolder,
   onCreatePlaylist,
   onContextMenu,
@@ -315,6 +337,8 @@ export function PlayerLibrarySidebar({
   const sidebarWidthRef = useRef(null);
   const sidebarRootRef = useRef(null);
   const resizingRef = useRef(false);
+  const recentFolderClickRef = useRef(null);
+  const suppressNextFolderDblClickRef = useRef(0);
   const createMenu = useAnchoredMenu(createOpen);
   const sortMenu = useAnchoredMenu(sortOpen);
 
@@ -540,12 +564,70 @@ export function PlayerLibrarySidebar({
     if (entry.kind === 'folder') return false;
     if (entry.kind === 'playlist') {
       return activeCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
-        && activeCollectionId === entry.playlist?.id;
+        && String(activeCollectionId || '') === String(entry.playlist?.id || '');
     }
-    return activeCollectionType === PLAYER_COLLECTION_TYPES.MY_DEVICE_MIXES
-      && activeCollectionId === 'root'
-      && String(activeQueueItem?.mixId || '') === String(entry.mix?.id || '');
+    const mixId = entry.mix?.id;
+    if (!mixId || !activeQueueItem) return false;
+    return String(activeQueueItem.mixId || activeQueueItem.id || '') === String(mixId);
   };
+
+  const isEntryPlaying = (entry) => {
+    if (entry.kind === 'folder') return false;
+    if (entry.kind === 'playlist') {
+      const playlistId = entry.playlist?.id;
+      if (!playlistId) return false;
+      return playingCollectionType === PLAYER_COLLECTION_TYPES.PLAYLIST
+        && String(playingCollectionId || '') === String(playlistId);
+    }
+    const mixId = entry.mix?.id;
+    if (!mixId || !activeQueueItem) return false;
+    return String(activeQueueItem.mixId || activeQueueItem.id || '') === String(mixId);
+  };
+
+  const handleRowSelect = useCallback((entry, event) => {
+    if (entry?.kind === 'folder' && entry.folder) {
+      recentFolderClickRef.current = {
+        folder: entry.folder,
+        at: Date.now(),
+        x: event?.clientX ?? 0,
+        y: event?.clientY ?? 0,
+      };
+    } else {
+      recentFolderClickRef.current = null;
+    }
+    onSelectEntry?.(entry);
+  }, [onSelectEntry]);
+
+  const handleRowDoubleClickFolder = useCallback(async (folder) => {
+    if (!folder) return;
+    recentFolderClickRef.current = null;
+    if (Date.now() - suppressNextFolderDblClickRef.current < 500) {
+      suppressNextFolderDblClickRef.current = 0;
+      return;
+    }
+    await onPlayFolder?.(folder, { sort, sortReversed });
+  }, [onPlayFolder, sort, sortReversed]);
+
+  const handleSidebarClickCapture = useCallback((event) => {
+    const recent = recentFolderClickRef.current;
+    if (!recent) return;
+    const elapsed = Date.now() - recent.at;
+    if (elapsed > 400) {
+      recentFolderClickRef.current = null;
+      return;
+    }
+    const clientX = event.clientX ?? 0;
+    const clientY = event.clientY ?? 0;
+    const hasRealCoords = (recent.x !== 0 || recent.y !== 0) && (clientX !== 0 || clientY !== 0);
+    const isNearSameSpot = hasRealCoords && Math.hypot(clientX - recent.x, clientY - recent.y) <= 12;
+    const isRapidSecondClick = event.detail >= 2 || isNearSameSpot;
+    recentFolderClickRef.current = null;
+    if (!isRapidSecondClick) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressNextFolderDblClickRef.current = Date.now();
+    void onPlayFolder?.(recent.folder, { sort, sortReversed });
+  }, [onPlayFolder, sort, sortReversed]);
 
   const updateDropTarget = useCallback((nextTarget) => {
     setDropTarget((previous) => (isSameDropTarget(previous, nextTarget) ? previous : nextTarget));
@@ -774,7 +856,10 @@ export function PlayerLibrarySidebar({
       className="relative shrink-0 min-h-0"
       style={{ width: sidebarWidth }}
     >
-      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[10px] border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]">
+      <div
+        className="flex h-full min-h-0 flex-col overflow-hidden rounded-[10px] border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]"
+        onClickCapture={handleSidebarClickCapture}
+      >
         <div
           onDragOver={handleRootDragOver}
           onDragLeave={handleRootDragLeave}
@@ -1009,13 +1094,16 @@ export function PlayerLibrarySidebar({
                 key={entry.id}
                 entry={entry}
                 isActive={isEntryActive(entry)}
+                isPlaying={isEntryPlaying(entry)}
                 layout={layout}
                 draggableEnabled={!isResizing}
                 isDragging={activeDraggedEntry?.id === entry.id}
                 isDropTarget={Boolean(rowTarget && isSameDropTarget(dropTarget, rowTarget))}
                 suppressHoverTooltip={suppressHoverTooltip}
-                onSelect={onSelectEntry}
+                onSelect={handleRowSelect}
                 onPlayMix={onPlayMix}
+                onPlayPlaylist={onPlayPlaylist}
+                onPlayFolder={handleRowDoubleClickFolder}
                 onContextMenu={(nextEntry, event) => onContextMenu?.(nextEntry, event)}
                 onHoverChange={setHoverTooltip}
                 onDragStart={handleRowDragStart}

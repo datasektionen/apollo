@@ -1,7 +1,8 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlayerLibrarySidebar } from '../PlayerLibrarySidebar';
+import { PLAYER_COLLECTION_TYPES } from '../../types/player';
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -410,6 +411,115 @@ describe('PlayerLibrarySidebar', () => {
     expect(moved).toHaveLength(1);
     expect(moved[0].entry.playlist.id).toBe('pl-nested');
     expect(moved[0].target).toEqual({ kind: 'root' });
+    view.unmount();
+  });
+
+  it('plays playlists on double-click, plays folders across click-1 unmount via capture, and avoids duplicate root mix clicks', () => {
+    const onSelectEntry = vi.fn();
+    const onPlayMix = vi.fn();
+    const onPlayPlaylist = vi.fn();
+    const onPlayFolder = vi.fn();
+
+    const nestedPlaylists = [
+      { id: 'pl-1', name: 'Warmup', folderId: null, createdAt: '2026-01-02', updatedAt: '2026-03-01' },
+      { id: 'pl-in-folder', name: 'Inside Folder', folderId: 'folder-1', createdAt: '2026-01-04', updatedAt: '2026-03-05' },
+    ];
+    const mixedList = [
+      { id: 'mix-root', name: 'Root Mix', folderId: null, createdAt: '2026-01-03', updatedAt: '2026-04-01' },
+      { id: 'mix-folder', name: 'Folder Mix', folderId: 'folder-1', createdAt: '2026-01-03', updatedAt: '2026-04-02' },
+    ];
+
+    function StatefulSidebar() {
+      const [scopeFolderId, setScopeFolderId] = useState(null);
+      return (
+        <PlayerLibrarySidebar
+          folders={folders}
+          playlists={nestedPlaylists}
+          myMixes={mixedList}
+          playlistItemsByPlaylistId={{}}
+          libraryScopeFolderId={scopeFolderId}
+          onLibraryScopeChange={setScopeFolderId}
+          activeCollectionType={PLAYER_COLLECTION_TYPES.PLAYLIST}
+          activeCollectionId="pl-1"
+          playingCollectionType={PLAYER_COLLECTION_TYPES.PLAYLIST}
+          playingCollectionId="pl-in-folder"
+          onSelectEntry={(entry) => {
+            onSelectEntry(entry);
+            if (entry.kind === 'folder') {
+              setScopeFolderId(entry.folder.id);
+            }
+          }}
+          onPlayMix={onPlayMix}
+          onPlayPlaylist={onPlayPlaylist}
+          onPlayFolder={onPlayFolder}
+        />
+      );
+    }
+
+    const view = render(<StatefulSidebar />);
+
+    // 1. Playlist double-click invokes onPlayPlaylist
+    const playlistBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (btn) => btn.textContent.includes('Warmup')
+    );
+    expect(playlistBtn.getAttribute('data-active')).toBe('true');
+    expect(playlistBtn.getAttribute('data-playing')).toBe('false');
+    act(() => {
+      playlistBtn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(onPlayPlaylist).toHaveBeenCalledTimes(1);
+    expect(onPlayPlaylist).toHaveBeenCalledWith(nestedPlaylists[0]);
+
+    // 2. Root mix single-click selects once; second click (detail=2) & dblclick do NOT duplicate playback
+    const rootMixBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (btn) => btn.textContent.includes('Root Mix')
+    );
+    act(() => {
+      rootMixBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 60, clientY: 120 }));
+      rootMixBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2, clientX: 60, clientY: 120 }));
+      rootMixBtn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: 60, clientY: 120 }));
+    });
+    expect(onSelectEntry).toHaveBeenCalledTimes(1);
+    expect(onSelectEntry.mock.calls[0][0].mix.id).toBe('mix-root');
+    expect(onPlayMix).not.toHaveBeenCalled();
+
+    // 3. Double-clicking a folder: click 1 opens the folder (unmounting the folder row),
+    // and click 2 at the same coordinates is intercepted before reaching the child playlist.
+    const folderBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (btn) => btn.textContent.includes('Private charts')
+    );
+    expect(folderBtn).toBeTruthy();
+    act(() => {
+      folderBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 80, clientY: 200 }));
+    });
+    expect(onSelectEntry).toHaveBeenCalledTimes(2);
+    const childPlaylistBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (btn) => btn.textContent.includes('Inside Folder')
+    );
+    expect(childPlaylistBtn).toBeTruthy();
+    expect(childPlaylistBtn.getAttribute('data-playing')).toBe('true');
+    expect(childPlaylistBtn.getAttribute('data-active')).toBe('false');
+
+    // Click 2 lands where the folder used to be (now occupied by childPlaylistBtn)
+    act(() => {
+      childPlaylistBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2, clientX: 80, clientY: 200 }));
+    });
+    expect(onPlayFolder).toHaveBeenCalledTimes(1);
+    expect(onPlayFolder).toHaveBeenCalledWith(folders[0], expect.objectContaining({ sort: 'latest', sortReversed: false }));
+    // Child playlist must NOT have been selected by click 2
+    expect(onSelectEntry).toHaveBeenCalledTimes(2);
+
+    // 4. Folder-scoped mix still triggers onPlayMix on double-click
+    const folderMixBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (btn) => btn.textContent.includes('Folder Mix')
+    );
+    expect(folderMixBtn).toBeTruthy();
+    act(() => {
+      folderMixBtn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(onPlayMix).toHaveBeenCalledTimes(1);
+    expect(onPlayMix).toHaveBeenCalledWith(mixedList[1]);
+
     view.unmount();
   });
 });
