@@ -1,9 +1,9 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-import LoadProgressDialog from '../LoadProgressDialog';
+import LoadProgressDialog, { CornerNotificationDock } from '../LoadProgressDialog';
 import {
   beginPlayStemProgress,
   dismissLoadProgress,
@@ -13,36 +13,56 @@ import {
   startLoadProgress,
   updateWaveformProgress,
 } from '../../lib/loadProgress';
+import {
+  clearNotifications,
+  notifyError,
+  notifyWarning,
+} from '../../lib/notifications';
+import { reportUserError } from '../../utils/errorReporter';
+
+const mountedViews = [];
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
+  clearNotifications();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  while (mountedViews.length > 0) {
+    const view = mountedViews.pop();
+    await view.unmount();
+  }
   finishLoadProgress();
   dismissLoadProgress();
+  clearNotifications();
+  vi.useRealTimers();
 });
 
-async function renderDialog() {
+async function renderDialog(element = <LoadProgressDialog />) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
+  let unmounted = false;
   await act(async () => {
-    root.render(<LoadProgressDialog />);
+    root.render(element);
   });
-  return {
+  const view = {
     container,
     async unmount() {
+      if (unmounted) return;
+      unmounted = true;
       await act(async () => {
         root.unmount();
       });
       container.remove();
     },
   };
+  mountedViews.push(view);
+  return view;
 }
 
-describe('LoadProgressDialog play bars', () => {
-  it('renders only the bars that have work, with export-style counts', async () => {
+describe('LoadProgressDialog sleek corner loading & notifications', () => {
+  it('renders a non-blocking corner card with multi-stem transparency for play loads', async () => {
     const view = await renderDialog();
     let sessionId;
     await act(async () => {
@@ -56,25 +76,27 @@ describe('LoadProgressDialog play bars', () => {
       }, sessionId);
     });
 
+    // Non-blocking corner card: no modal dialog scrim
+    expect(view.container.querySelector('[aria-modal="true"]')).toBeNull();
+    const card = view.container.querySelector('[data-corner-card="load-progress"]');
+    expect(card).not.toBeNull();
+    expect(card.getAttribute('role')).toBe('status');
+
+    expect(view.container.textContent).toContain('Loading mix');
     expect(view.container.textContent).toContain('Tutti');
-    expect(view.container.textContent).toContain('Audio sources');
-    expect(view.container.textContent).toContain('5/20');
-    expect(view.container.textContent).toContain('Already loaded');
-    expect(view.container.textContent).toContain('5/5');
-    expect(view.container.textContent).toContain('Loaded from local database');
-    expect(view.container.textContent).toContain('0/8');
-    expect(view.container.textContent).toContain('Loaded from server');
-    expect(view.container.textContent).toContain('Downloaded');
-    expect(view.container.textContent).toContain('Converted');
+    expect(view.container.textContent).toContain('5/20 stems');
+    expect(view.container.textContent).toContain('5 cached');
+    expect(view.container.textContent).toContain('Local cache 0/8');
+    expect(view.container.textContent).toContain('Downloading');
+    expect(view.container.textContent).toContain('Decoding');
     expect(view.container.textContent).toContain('0/7');
-    expect(view.container.textContent).toContain('Convert idle');
+    expect(view.container.textContent).not.toContain('Convert idle');
     expect(view.container.textContent).not.toContain('Copy log');
 
     const bars = view.container.querySelectorAll('[role="progressbar"]');
-    expect(bars).toHaveLength(6);
+    expect(bars).toHaveLength(3);
+    expect(bars[0].getAttribute('aria-label')).toBe('Audio sources');
     expect(bars[0].querySelector('div').style.width).toBe('25%');
-    expect(bars[1].querySelector('div').style.width).toBe('100%');
-    expect(bars[2].querySelector('div').style.width).toBe('0%');
 
     await act(async () => {
       reportPlayStemEvent('idb-loaded', sessionId);
@@ -85,14 +107,54 @@ describe('LoadProgressDialog play bars', () => {
       reportPlayStemEvent('server-cached', sessionId);
     });
     const updated = view.container.querySelectorAll('[role="progressbar"]');
-    expect(view.container.textContent).toContain('7/20');
-    expect(view.container.textContent).toContain('1/8');
+    expect(view.container.textContent).toContain('7/20 stems');
+    expect(view.container.textContent).toContain('Local cache 1/8');
     expect(view.container.textContent).toContain('1/7');
     expect(updated[0].querySelector('div').style.width).toBe('35%');
-    expect(updated[3].querySelector('div').style.width).toBe(`${(1 / 7) * 100}%`);
-    expect(updated[4].querySelector('div').style.width).toBe(`${(1 / 7) * 100}%`);
-    expect(updated[5].querySelector('div').style.width).toBe(`${(1 / 7) * 100}%`);
+    expect(updated[1].querySelector('div').style.width).toBe(`${(1 / 7) * 100}%`);
+    expect(updated[2].querySelector('div').style.width).toBe(`${(1 / 7) * 100}%`);
 
+    await view.unmount();
+  });
+
+  it('smoothly auto-dismisses the corner loading card shortly after play finishes', async () => {
+    vi.useFakeTimers();
+    const view = await renderDialog();
+    let sessionId;
+    await act(async () => {
+      sessionId = startLoadProgress({ kind: 'play', title: 'Prince Ali' });
+      beginPlayStemProgress({
+        total: 4,
+        cached: 2,
+        classified: true,
+        idbTotal: 2,
+        fetchTotal: 0,
+      }, sessionId);
+    });
+
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')).not.toBeNull();
+
+    await act(async () => {
+      reportPlayStemEvent('idb-loaded', sessionId);
+      reportPlayStemEvent('idb-loaded', sessionId);
+      finishLoadProgress(null, sessionId);
+    });
+
+    expect(view.container.textContent).toContain('Audio ready');
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')).not.toBeNull();
+
+    // Advance past auto-dismiss delay -> enters smooth leaving state
+    await act(async () => {
+      vi.advanceTimersByTime(1150);
+    });
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')?.getAttribute('data-leaving')).toBe('true');
+
+    // Advance past exit transition -> unmounts completely
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')).toBeNull();
     await view.unmount();
   });
 
@@ -108,11 +170,12 @@ describe('LoadProgressDialog play bars', () => {
         fetchTotal: 0,
       });
     });
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')).toBeNull();
     expect(view.container.querySelector('[role="dialog"]')).toBeNull();
     await view.unmount();
   });
 
-  it('omits empty groups', async () => {
+  it('omits empty source groups', async () => {
     const view = await renderDialog();
     await act(async () => {
       const sessionId = startLoadProgress({ kind: 'play', title: 'Tutti' });
@@ -124,14 +187,12 @@ describe('LoadProgressDialog play bars', () => {
         fetchTotal: 3,
       }, sessionId);
     });
-    expect(view.container.textContent).toContain('Audio sources');
-    expect(view.container.textContent).toContain('0/3');
-    expect(view.container.textContent).not.toContain('Already loaded');
-    expect(view.container.textContent).not.toContain('Loaded from local database');
-    expect(view.container.textContent).toContain('Loaded from server');
-    expect(view.container.textContent).toContain('Downloaded');
-    expect(view.container.textContent).toContain('Converted');
-    expect(view.container.querySelectorAll('[role="progressbar"]')).toHaveLength(4);
+    expect(view.container.textContent).toContain('0/3 stems');
+    expect(view.container.textContent).not.toContain('cached');
+    expect(view.container.textContent).not.toContain('Local cache');
+    expect(view.container.textContent).toContain('Downloading');
+    expect(view.container.textContent).toContain('Decoding');
+    expect(view.container.querySelectorAll('[role="progressbar"]')).toHaveLength(3);
     await view.unmount();
   });
 
@@ -144,7 +205,6 @@ describe('LoadProgressDialog play bars', () => {
     expect(view.container.textContent).toContain('Open request');
     expect(view.container.textContent).toContain('IndexedDB miss (stem-1)');
     expect(view.container.textContent).toContain('Copy log');
-    expect(view.container.textContent).not.toContain('Already loaded');
     await view.unmount();
   });
 
@@ -181,6 +241,52 @@ describe('LoadProgressDialog play bars', () => {
       finishLoadProgress(null, sessionId);
     });
     expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+    await view.unmount();
+  });
+
+  it('renders unified corner error & warning toasts and routes reportUserError without calling window.alert', async () => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = await renderDialog(
+      <>
+        <LoadProgressDialog />
+        <CornerNotificationDock fallback />
+      </>
+    );
+
+    await act(async () => {
+      reportUserError('Seek failed.', new Error('Network timeout'));
+      notifyWarning('Track locked', 'Track is locked by Astrid.');
+    });
+
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    // Primary host owns rendering so fallback host does not duplicate notifications
+    const cards = view.container.querySelectorAll('[data-corner-card="notification"]');
+    expect(cards).toHaveLength(2);
+    expect(view.container.textContent).toContain('Seek failed.');
+    expect(view.container.textContent).toContain('Network timeout');
+    expect(view.container.textContent).toContain('Track locked');
+    expect(view.container.textContent).toContain('Track is locked by Astrid.');
+
+    // Dismissing a toast removes it cleanly
+    const dismissButtons = view.container.querySelectorAll('button[aria-label="Dismiss notification"]');
+    await act(async () => {
+      dismissButtons[0].click();
+    });
+    expect(view.container.querySelectorAll('[data-corner-card="notification"]')).toHaveLength(1);
+
+    // Explicitly verify notifyError updates an existing keyed toast instead of stacking duplicates
+    await act(async () => {
+      notifyError('First error', '', { id: 'player-dashboard-error' });
+      notifyError('Updated error', '', { id: 'player-dashboard-error' });
+    });
+    expect(view.container.querySelectorAll('[data-corner-card="notification"]')).toHaveLength(2);
+    expect(view.container.textContent).not.toContain('First error');
+    expect(view.container.textContent).toContain('Updated error');
+
+    consoleSpy.mockRestore();
+    alertSpy.mockRestore();
     await view.unmount();
   });
 });

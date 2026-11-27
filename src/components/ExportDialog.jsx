@@ -18,6 +18,7 @@ import { normalizeExportSettings } from '../types/project';
 import { PAN_LAW_OPTIONS_DB } from '../utils/audio';
 import { hasInvalidExportNameChars, normalizeExportName } from '../utils/naming';
 import { reportUserError } from '../utils/errorReporter';
+import { notifyError, notifyWarning } from '../lib/notifications';
 import { getEffectiveTrackMix } from '../utils/trackTree';
 import {
   TRACK_ROLE_CHOIR,
@@ -805,16 +806,16 @@ function ExportDialog({
 
   const handleExportAudio = async (format) => {
     if (!selectedPresetIds.length) {
-      alert('Select at least one audio export option.');
+      notifyWarning('Select at least one audio export option');
       return;
     }
     const normalizedExportName = normalizeExportName(exportBaseName);
     if (!normalizedExportName) {
-      alert('Export name cannot be empty.');
+      notifyWarning('Export name cannot be empty');
       return;
     }
     if (hasInvalidExportNameChars(normalizedExportName)) {
-      alert('Export name cannot contain: \\ / : * ? " < > |');
+      notifyWarning('Invalid export name', 'Export name cannot contain: \\ / : * ? " < > |');
       return;
     }
 
@@ -848,7 +849,7 @@ function ExportDialog({
         directoryHandle = null;
       } else {
         console.error('Export folder selection failed:', error);
-        alert('Export failed: ' + error.message);
+        notifyError('Export failed', error.message || String(error));
         setIsExporting(false);
         abortControllerRef.current = null;
         return;
@@ -919,7 +920,7 @@ function ExportDialog({
       }
       console.error('Export failed:', error);
       markExportError(error?.message || 'Export failed');
-      alert('Export failed: ' + error.message);
+      notifyError('Export failed', error.message || String(error));
       setIsExporting(false);
       abortControllerRef.current = null;
     }
@@ -928,11 +929,11 @@ function ExportDialog({
   const handleExportExternalDaw = async () => {
     const normalizedExportName = normalizeExportName(exportBaseName);
     if (!normalizedExportName) {
-      alert('Export name cannot be empty.');
+      notifyWarning('Export name cannot be empty');
       return;
     }
     if (hasInvalidExportNameChars(normalizedExportName)) {
-      alert('Export name cannot contain: \\ / : * ? " < > |');
+      notifyWarning('Invalid export name', 'Export name cannot contain: \\ / : * ? " < > |');
       return;
     }
 
@@ -959,7 +960,7 @@ function ExportDialog({
         directoryHandle = null;
       } else {
         console.error('External DAW export folder selection failed:', error);
-        alert('Export failed: ' + error.message);
+        notifyError('Export failed', error.message || String(error));
         setIsExporting(false);
         abortControllerRef.current = null;
         return;
@@ -1032,7 +1033,7 @@ function ExportDialog({
       }
       console.error('External DAW export failed:', error);
       markExportError(error?.message || 'Export failed');
-      alert('Export failed: ' + error.message);
+      notifyError('Export failed', error.message || String(error));
       setIsExporting(false);
       abortControllerRef.current = null;
     }
@@ -1076,7 +1077,7 @@ function ExportDialog({
       }
       console.error('Export project ZIP failed:', error);
       markExportError(error?.message || 'Export failed');
-      alert('Export failed: ' + error.message);
+      notifyError('Export failed', error.message || String(error));
       setIsExporting(false);
       abortControllerRef.current = null;
     }

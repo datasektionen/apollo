@@ -538,6 +538,62 @@
   }
 }
 
+/* Unified Corner Activity & Notification Dock Transitions */
+@keyframes player-corner-card-in-desktop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes player-corner-card-in-mobile {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.player-theme .player-corner-card {
+  animation: player-corner-card-in-mobile 220ms var(--player-ease) both;
+  transition: opacity 200ms var(--player-ease), transform 200ms var(--player-ease), border-color 180ms var(--player-ease);
+}
+
+.player-theme .player-corner-card[data-leaving='true'] {
+  animation: none;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.975);
+  pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .player-theme .player-corner-card {
+    animation-name: player-corner-card-in-desktop;
+  }
+
+  .player-theme .player-corner-card[data-leaving='true'] {
+    transform: translateY(8px) scale(0.975);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-theme .player-corner-card {
+    animation: none;
+    transition: opacity 120ms linear;
+  }
+
+  .player-theme .player-corner-card[data-leaving='true'] {
+    transform: none;
+  }
+}
+
 /* Precision Obsidian Checkboxes & Radios inside scoped routes */
 .player-theme input[type='checkbox'] {
   -webkit-appearance: none;

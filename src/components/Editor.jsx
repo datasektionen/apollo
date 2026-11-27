@@ -61,6 +61,7 @@ import useKeyboardShortcuts from '../utils/useKeyboardShortcuts';
 import { processRecordingOverwrites } from '../utils/clipCollision';
 import { isPrimaryModifierPressed } from '../utils/keyboard';
 import { reportUserError } from '../utils/errorReporter';
+import { dismissNotification, notifyError, notifyInfo, notifyWarning } from '../lib/notifications';
 import { buildBlobReferenceErrorMessage } from '../utils/mediaErrors';
 import { measureTuttiPeak, resolveAdvancedMixRealtimeTrackMix } from '../lib/exportEngine';
 import useRealtimeProjectSync from '../hooks/useRealtimeProjectSync';
@@ -912,6 +913,15 @@ function Editor({
   useEffect(() => {
     lockErrorByTrackIdRef.current = lockErrorByTrackId || {};
   }, [lockErrorByTrackId]);
+
+  useEffect(() => {
+    if (isHostedSession && syncError) {
+      notifyError('Sync error', syncError, { id: 'daw-sync-error', durationMs: 0 });
+    } else {
+      dismissNotification('daw-sync-error');
+    }
+    return () => dismissNotification('daw-sync-error');
+  }, [isHostedSession, syncError]);
   const viewProject = localProject || project;
 
   useEffect(() => {
@@ -2587,7 +2597,7 @@ function Editor({
       console.log(`Recording finalized: ${finalSegments.length} segment(s)`);
     } catch (error) {
       console.error('Recording failed:', error);
-      alert('Recording failed: ' + error.message);
+      notifyError('Recording failed', error.message || String(error));
       recordingManager.cancelRecording();
       stopRecording();
       setRecordingSegments([]);
@@ -2611,12 +2621,12 @@ function Editor({
     }
 
     if (selectedRowKind === 'group') {
-      alert('Cannot record to a group. Select a track first.');
+      notifyWarning('Cannot record to a group', 'Select a track first.');
       return;
     }
 
     if (!selectedTrackId) {
-      alert('Please select a track to record to.');
+      notifyWarning('No track selected', 'Select a track to record to.');
       return;
     }
 
@@ -2649,32 +2659,32 @@ function Editor({
 
         if (isHostedSession) {
           if (!caps.canRecordTo(selectedTrackId)) {
-            alert('You do not have permission to record to this track.');
+            notifyError('Recording unavailable', 'You do not have permission to record to this track.');
             return;
           }
           if (!syncConnected) {
-            alert('Cannot record while disconnected from server.');
+            notifyWarning('Disconnected from server', 'Cannot record while disconnected from server.');
             return;
           }
           if (selectedTrackLockedByOther) {
-            alert(`Track is locked by ${selectedTrackLockOwnerName}.`);
+            notifyWarning('Track locked', `Track is locked by ${selectedTrackLockOwnerName}.`);
             return;
           }
 
           const lockSent = lockHelpers.acquire(selectedTrackId);
           if (!lockSent) {
-            alert('Could not request recording lock. Try again.');
+            notifyError('Could not request recording lock', 'Please try again.');
             return;
           }
 
           const lockResult = await waitForOwnTrackLock(selectedTrackId);
           if (lockResult !== true) {
             if (lockResult?.code === 'NO_WRITE_PERMISSION' || lockResult?.code === 'NO_TRACK_WRITE_PERMISSION') {
-              alert(lockResult.message || 'You do not have permission to record to this track.');
+              notifyError('Recording unavailable', lockResult.message || 'You do not have permission to record to this track.');
             } else if (lockResult?.code === 'TRACK_LOCKED' || selectedTrackLockedByOther || lockByTrackIdRef.current?.[selectedTrackId]?.ownerUserId) {
-              alert(`Track is locked by ${lockByTrackIdRef.current?.[selectedTrackId]?.ownerName || 'another user'}.`);
+              notifyWarning('Track locked', `Track is locked by ${lockByTrackIdRef.current?.[selectedTrackId]?.ownerName || 'another user'}.`);
             } else {
-              alert(lockResult?.message || 'Could not acquire the recording lock. Try again.');
+              notifyError('Could not acquire recording lock', lockResult?.message || 'Please try again.');
             }
             return;
           }
@@ -2723,7 +2733,7 @@ function Editor({
         setRecordingSegments([{ startTimeMs: timelineStartMs, offsetMs: effectiveOffsetMs }]);
       } catch (error) {
         console.error('Failed to start recording:', error);
-        alert('Failed to start recording: ' + error.message);
+        notifyError('Failed to start recording', error.message || String(error));
         recordingManager.cancelRecording();
         stopRecording();
         setRecordingSegments([]);
@@ -3075,7 +3085,7 @@ function Editor({
       const safeUpdates = resolveUpdates();
       if (!safeUpdates || !Object.keys(safeUpdates).length) return;
       if (!canSoloTracksInProject && Object.prototype.hasOwnProperty.call(safeUpdates, 'soloed')) {
-        window.alert('Solo requires permission to edit every track in the project.');
+        notifyWarning('Solo unavailable', 'Solo requires permission to edit every track in the project.');
         return;
       }
     }
@@ -3286,7 +3296,7 @@ function Editor({
       : updates;
     if (!safeUpdates || !Object.keys(safeUpdates).length) return;
     if (!canSoloTracksInProject && Object.prototype.hasOwnProperty.call(safeUpdates, 'soloed')) {
-      window.alert('Solo requires permission to edit every track in the project.');
+      notifyWarning('Solo unavailable', 'Solo requires permission to edit every track in the project.');
       return;
     }
 
@@ -3834,7 +3844,7 @@ function Editor({
       await loadProjectAudio();
       const { peak } = await measureTuttiPeak(projectRef.current, audioManager.mediaCache);
       if (!Number.isFinite(peak) || peak <= 0) {
-        alert('Nothing to normalize (no audible audio found).');
+        notifyInfo('Nothing to normalize', 'No audible audio found.');
         return;
       }
 
@@ -3852,11 +3862,11 @@ function Editor({
       });
 
       if (gainFactor > 1 && nextVolume >= 100) {
-        alert('Master volume is already at maximum; could not reach 0 dBFS peak without exceeding limits.');
+        notifyWarning('Master volume at maximum', 'Could not reach 0 dBFS peak without exceeding limits.');
       }
     } catch (error) {
       console.error('Master normalize failed:', error);
-      alert(`Normalize failed: ${error.message || error}`);
+      notifyError('Normalize failed', error.message || String(error));
     } finally {
       isNormalizingMasterRef.current = false;
     }
@@ -4156,7 +4166,7 @@ function Editor({
     const sourceTrack = project.tracks.find((t) => t.id === trackId);
     if (!sourceTrack) return;
     if ((sourceTrack.clips?.length || 0) > 0) {
-      alert('Create new subtrack only works from an empty track.');
+      notifyWarning('Cannot create subtrack', 'Create new subtrack only works from an empty track.');
       return;
     }
 
@@ -4254,7 +4264,7 @@ function Editor({
       ? timelineRows.find((row) => row.nodeId === selectedNodeId)
       : null;
     if (!selectedRow) {
-      alert('Select a track or group first.');
+      notifyInfo('Select a track or group first');
       return;
     }
     if (selectedRow.kind === 'group') {
@@ -4400,7 +4410,7 @@ function Editor({
             }
           }
         } catch (error) {
-          alert(`Import failed: ${error.message}`);
+          notifyError('Import failed', error.message || String(error));
         }
       }}
     >
@@ -4610,12 +4620,6 @@ function Editor({
                 {isHostedSession && showDisconnectedIndicator && !syncConnected && (
                   <div className="p-1.5 text-[var(--player-danger)]" title="Disconnected from server">
                     <WifiOff size={17} />
-                  </div>
-                )}
-
-                {isHostedSession && syncError && (
-                  <div className="text-xs text-[var(--player-danger-text)] max-w-56 truncate px-1.5" title={syncError}>
-                    Sync error: {syncError}
                   </div>
                 )}
               </div>

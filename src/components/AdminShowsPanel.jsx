@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GripVertical, Loader2 } from 'lucide-react';
+import { dismissNotification, notifyError } from '../lib/notifications';
 import {
   getAdminShowsConfig,
   reorderAdminShows,
@@ -95,7 +96,14 @@ export default function AdminShowsPanel({
   const [settings, setSettings] = useState(normalizeSettings());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const setError = useCallback((nextError) => {
+    const text = String(nextError || '').trim();
+    if (text) {
+      notifyError(text, '', { id: 'admin-shows-error' });
+    } else {
+      dismissNotification('admin-shows-error');
+    }
+  }, []);
   const [dragIndex, setDragIndex] = useState(null);
   const savedSettingsRef = useRef(null);
   const settingsRef = useRef(settings);
@@ -219,12 +227,6 @@ export default function AdminShowsPanel({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      {error ? (
-        <div className="rounded-xl border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-4 py-3 text-sm text-[var(--player-danger-text)]">
-          {error}
-        </div>
-      ) : null}
-
       <Panel title="General show index">
         {shows.length ? (
           <div className="overflow-hidden rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)]">

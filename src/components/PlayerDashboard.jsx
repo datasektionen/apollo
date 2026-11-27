@@ -131,6 +131,8 @@ import {
   withLoadStep,
 } from '../lib/loadProgress';
 import { reportUserError } from '../utils/errorReporter';
+import { dismissNotification, notifyError } from '../lib/notifications';
+import { CornerNotificationDock } from './LoadProgressDialog';
 import { isTextEntryTarget } from '../utils/keyboard';
 import { isStandaloneApp } from '../utils/platform';
 import {
@@ -645,7 +647,16 @@ function PlayerDashboard({
 
   const [loading, setLoading] = useState(() => Boolean(session));
   const [hasLoadedPlayerData, setHasLoadedPlayerData] = useState(() => !session);
-  const [error, setError] = useState('');
+  const [error, setErrorState] = useState('');
+  const setError = useCallback((nextError) => {
+    const text = String(nextError || '').trim();
+    setErrorState(text);
+    if (text) {
+      notifyError(text, '', { id: 'player-dashboard-error' });
+    } else {
+      dismissNotification('player-dashboard-error');
+    }
+  }, []);
   const [folders, setFolders] = useState([]);
   const [myMixes, setMyMixes] = useState([]);
   const [playlists, setPlaylists] = useState([]);
@@ -3866,6 +3877,7 @@ function PlayerDashboard({
           state={creditsDialog}
           onClose={() => setCreditsDialog(null)}
         />
+        <CornerNotificationDock fallback />
       </div>
     );
   }
@@ -5229,10 +5241,8 @@ function PlayerDashboard({
             </div>
           </div>
         </div>
-        {error ? (
-          <div className="mt-1 text-xs text-[var(--player-danger)] text-center">{error}</div>
-        ) : null}
       </div>
+      <CornerNotificationDock fallback />
     </div>
   );
 }

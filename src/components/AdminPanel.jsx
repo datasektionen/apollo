@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, CircleUserRound, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import '../styles/player-theme.css';
+import { dismissNotification, notifyError } from '../lib/notifications';
+import { CornerNotificationDock } from './LoadProgressDialog';
 import { BrandMark, BrandWordmark } from './BrandLogo';
 import AdminShowsPanel from './AdminShowsPanel';
 import AdminStoragePanel from './AdminStoragePanel';
@@ -258,7 +260,14 @@ export default function AdminPanel({
   });
   const [loading, setLoading] = useState(() => Boolean(session));
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const setError = useCallback((nextError) => {
+    const text = String(nextError || '').trim();
+    if (text) {
+      notifyError(text, '', { id: 'admin-panel-error' });
+    } else {
+      dismissNotification('admin-panel-error');
+    }
+  }, []);
 
   const [roles, setRoles] = useState([]);
   const [users, setUsers] = useState([]);
@@ -1098,12 +1107,6 @@ export default function AdminPanel({
           </div>
           </div>
         </div>
-
-        {error ? (
-          <div className="border-b border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-5 py-3 text-sm text-[var(--player-danger-text)]">
-            {error}
-          </div>
-        ) : null}
 
         <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3 pt-2.5">
           <div className="flex h-full flex-col gap-3 overflow-hidden md:flex-row">
@@ -1965,6 +1968,7 @@ export default function AdminPanel({
           if (roleAccessDirty) handleSaveRoleAccess();
         }}
       />
+      <CornerNotificationDock fallback />
     </div>
   );
 }

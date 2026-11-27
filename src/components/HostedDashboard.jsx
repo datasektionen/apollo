@@ -21,6 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import '../styles/player-theme.css';
+import { dismissNotification, notifyError, notifyWarning } from '../lib/notifications';
+import { CornerNotificationDock } from './LoadProgressDialog';
 import {
   formatMusicalNumberForDisplay,
   isValidMusicalNumber,
@@ -250,7 +252,7 @@ function HostedDashboard({
         producerRefs: payload?.show?.producerRefs || payload?.show?.producers || [],
       });
     } catch (loadError) {
-      window.alert(loadError.message || 'Failed to load show credits');
+      notifyError('Failed to load show credits', loadError.message || '');
     }
   };
 
@@ -267,9 +269,19 @@ function HostedDashboard({
         creditRoleOptions: payload?.creditRoleOptions || null,
       });
     } catch (loadError) {
-      window.alert(loadError.message || 'Failed to load project credits');
+      notifyError('Failed to load project credits', loadError.message || '');
     }
   };
+
+  useEffect(() => {
+    const text = String(error || '').trim();
+    if (text) {
+      notifyError(text, '', { id: 'hosted-dashboard-error' });
+    } else {
+      dismissNotification('hosted-dashboard-error');
+    }
+    return () => dismissNotification('hosted-dashboard-error');
+  }, [error]);
 
   useEffect(() => {
     const closeMenu = () => setContextMenu(null);
@@ -731,12 +743,6 @@ function HostedDashboard({
             </section>
           )}
 
-          {error ? (
-            <div className="rounded-xl border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-4 py-3 text-sm text-[var(--player-danger-text)]">
-              {error}
-            </div>
-          ) : null}
-
           {/* Projects Surface */}
           {!selectedShow ? (
             <div className="rounded-2xl border border-dashed border-[var(--player-border-default)] bg-[var(--player-bg-surface)] px-6 py-14 text-center">
@@ -953,7 +959,7 @@ function HostedDashboard({
               if (nextRaw === null) return;
               const normalized = normalizeMusicalNumber(nextRaw);
               if (!isValidMusicalNumber(normalized)) {
-                window.alert('Musical number must be 1 to 9 characters and include at least one non-underscore character.');
+                notifyWarning('Invalid musical number', 'Musical number must be 1 to 9 characters and include at least one non-underscore character.');
                 return;
               }
               const targetKey = musicalNumberUniquenessKey(normalized);
@@ -961,7 +967,7 @@ function HostedDashboard({
                 candidate.id !== project.id && musicalNumberUniquenessKey(candidate.musicalNumber) === targetKey
               ));
               if (conflicting) {
-                window.alert(`Musical number "${formatMusicalNumberForDisplay(normalized)}" is already used in this show.`);
+                notifyWarning('Duplicate musical number', `Musical number "${formatMusicalNumberForDisplay(normalized)}" is already used in this show.`);
                 return;
               }
               await onUpdateMusicalNumber?.(project, normalized);
@@ -1062,6 +1068,7 @@ function HostedDashboard({
           </div>
         </div>
       ) : null}
+      <CornerNotificationDock fallback />
     </div>
   );
 }

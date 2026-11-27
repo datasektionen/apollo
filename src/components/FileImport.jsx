@@ -4,6 +4,7 @@ import { TRACK_ROLES } from '../types/project';
 import { SUPPORTED_IMPORT_ACCEPT } from '../lib/mediaEncoding';
 import { createId } from '../utils/id';
 import { isPrimaryModifierPressed } from '../utils/keyboard';
+import { notifyError } from '../lib/notifications';
 import ImportTrackMap from './ImportTrackMap';
 import {
   IMPORT_DESTINATION_MODES,
@@ -196,7 +197,7 @@ function FileImport({
       onClose();
     } catch (error) {
       console.error('Import failed:', error);
-      alert('Import failed: ' + error.message);
+      notifyError('Import failed', error.message || String(error));
     } finally {
       setIsProcessing(false);
     }
