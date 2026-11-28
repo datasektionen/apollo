@@ -816,7 +816,7 @@ public class ApolloMediaService extends Service {
                 .setContentIntent(contentPendingIntent)
                 .setDeleteIntent(dismissPendingIntent)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setColor(0xFFA98C4D) // Apollo Gold
+                .setColor(0xFFC69B39) // Apollo Gold
                 .setColorized(true)
                 .setOngoing(isPlaying)
                 .addAction(R.drawable.ic_skip_previous, "Previous", prevPendingIntent)

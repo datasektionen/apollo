@@ -83,6 +83,9 @@ fi
 echo "==> Building web assets..."
 npm run build
 
+# Avoid bundling any pre-existing public/apollo.apk recursively inside the new APK
+rm -f "$ROOT_DIR/dist/apollo.apk" "$ROOT_DIR/android/app/src/main/assets/public/apollo.apk"
+
 echo "==> Syncing Capacitor Android..."
 npx cap sync android
 
