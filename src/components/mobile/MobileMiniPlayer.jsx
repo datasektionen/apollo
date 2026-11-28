@@ -51,32 +51,32 @@ export function MobileMiniPlayer({
         </div>
 
         {/* Right side controls */}
-        <div className="flex items-center shrink-0 pr-1.5">
+        <div className="flex items-center shrink-0 pr-0.5">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               onTogglePlay();
             }}
-            className="player-play-cta flex h-9 w-9 items-center justify-center rounded-full"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--player-text-primary)] active:scale-90 transition-transform"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isRendering ? (
-              <Loader2 size={17} className="animate-spin" />
+              <Loader2 size={20} className="animate-spin" />
             ) : isPlaying ? (
-              <Pause size={17} className="fill-current" />
+              <Pause size={21} className="fill-current" />
             ) : (
-              <Play size={17} className="fill-current translate-x-[1px]" />
+              <Play size={21} className="fill-current translate-x-[1px]" />
             )}
           </button>
         </div>
       </div>
 
-      {/* Inset Pill Gold Progress Line */}
+      {/* Inset Pill Resting White Progress Line */}
       <div className="px-3.5 pb-1.5 pt-0">
         <div className="h-[2px] w-full overflow-hidden rounded-full bg-[var(--player-slider-track)]">
           <div
-            className="h-full rounded-full bg-[var(--player-accent)] transition-[width] duration-150 ease-linear"
+            className="h-full rounded-full bg-[var(--player-slider-fill-rest)] transition-[width] duration-150 ease-linear"
             style={{ width: `${progressPercent}%` }}
           />
         </div>

@@ -70,7 +70,7 @@ function Panel({ title, actions = null, children }) {
     <section className="overflow-hidden rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]">
       {(title || actions) ? (
         <div className="flex items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] px-4 py-3">
-          {title ? <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">{title}</h3> : <span />}
+          {title ? <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">{title}</h3> : <span />}
           {actions}
         </div>
       ) : null}
@@ -151,7 +151,7 @@ function CompactAccessSection({
     <section className="overflow-hidden rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]">
       <div className="flex items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] px-4 py-3">
         <div className="flex items-center gap-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--player-accent-text)]">{title}</h3>
+          <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--player-eyebrow)]">{title}</h3>
           {count !== null ? (
             <span className="rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-xs font-semibold tabular-nums text-[var(--player-text-secondary)]">
               {count}
@@ -1051,7 +1051,7 @@ export default function AdminPanel({
               <button
                 type="button"
                 disabled
-                className="rounded-full bg-[var(--player-bg-active-segment)] px-3.5 py-1 text-xs font-semibold text-[var(--player-accent-text)] cursor-default"
+                className="rounded-full bg-[var(--player-bg-active-segment)] px-3.5 py-1 text-xs font-semibold text-[var(--player-text-primary)] cursor-default"
                 title="Current page"
               >
                 Admin
@@ -1121,17 +1121,11 @@ export default function AdminPanel({
                       onClick={() => selectAdminTab(item.id)}
                       className={`relative flex min-w-0 items-center justify-center rounded-lg border px-1 py-1.5 text-center text-[11px] sm:text-xs transition-colors md:w-full md:justify-between md:gap-1.5 md:border-transparent md:px-2.5 md:py-2 md:text-left md:text-sm ${
                         active
-                          ? 'border-transparent bg-[var(--player-bg-active-segment)] text-[var(--player-accent-text)] font-semibold md:bg-[var(--player-bg-elevated)] md:text-[var(--player-text-primary)]'
+                          ? 'border-transparent bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold md:bg-[var(--player-bg-elevated)]'
                           : 'border-transparent text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                       }`}
                     >
-                      {active ? (
-                        <span
-                          aria-hidden="true"
-                          className="hidden md:block absolute inset-y-2 left-0 w-[2.5px] rounded-r-full bg-[var(--player-accent)]"
-                        />
-                      ) : null}
-                      <span className={`font-medium md:pl-1.5 ${active ? 'text-[var(--player-accent-text)] font-semibold' : ''}`}>
+                      <span className={active ? 'font-semibold text-[var(--player-text-primary)]' : 'font-medium'}>
                         {item.label}
                       </span>
                       {item.count !== null ? (
@@ -1257,7 +1251,7 @@ export default function AdminPanel({
                             }}
                             className={`relative w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                               role.id === selectedRoleId
-                                ? 'bg-[var(--player-bg-elevated)] text-[var(--player-accent-text)] font-semibold'
+                                ? 'bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] font-semibold'
                                 : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                             }`}
                           >
@@ -1322,7 +1316,7 @@ export default function AdminPanel({
                             }}
                             className={`border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
                               roleDetailTab === value
-                                ? 'border-[var(--player-accent)] text-[var(--player-accent-text)]'
+                                ? 'border-[var(--player-text-primary)] text-[var(--player-text-primary)]'
                                 : disabled
                                   ? 'border-transparent text-[var(--player-text-disabled)] cursor-not-allowed'
                                   : 'border-transparent text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'

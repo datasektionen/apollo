@@ -381,7 +381,7 @@ function HostedDashboard({
             <button
               type="button"
               disabled
-              className="rounded-full bg-[var(--player-bg-active-segment)] px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-accent-text)] cursor-default"
+              className="rounded-full bg-[var(--player-bg-active-segment)] px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-primary)] cursor-default"
               title="Current mode"
             >
               DAW
@@ -467,7 +467,7 @@ function HostedDashboard({
           {/* Editorial Show Hero & Primary Studio Actions */}
           <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
                 DAW Studio
               </div>
               {selectedShow ? (

@@ -23,14 +23,10 @@ import {
   WebIcon,
 } from './icons/PlatformIcons';
 
-function PlatformIconWell({ Icon, active = false, size = 24, boxClass = 'h-10 w-10 rounded-xl' }) {
+function PlatformIconWell({ Icon, size = 24, boxClass = 'h-10 w-10 rounded-xl' }) {
   return (
     <div
-      className={`flex shrink-0 items-center justify-center border transition-colors ${boxClass} ${
-        active
-          ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
-          : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)]'
-      }`}
+      className={`flex shrink-0 items-center justify-center border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] transition-colors ${boxClass}`}
     >
       <Icon size={size} />
     </div>
@@ -42,7 +38,7 @@ function GuideStepList({ steps }) {
     <ol className="space-y-3.5 text-sm leading-relaxed text-[var(--player-text-body)]">
       {steps.map((step, index) => (
         <li key={index} className="flex items-start gap-3.5">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-xs font-bold tabular-nums text-[var(--player-accent-text)]">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-xs font-bold tabular-nums text-[var(--player-text-primary)]">
             {index + 1}
           </span>
           <span className="pt-0.5">{step}</span>
@@ -56,10 +52,10 @@ function GuideHeader({ icon, title, subtitle, rightSlot = null }) {
   return (
     <div className="flex flex-col gap-3 border-b border-[var(--player-border-subtle)] pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="flex items-center gap-3.5">
-        <PlatformIconWell Icon={icon} active size={26} boxClass="h-12 w-12 rounded-xl" />
+        <PlatformIconWell Icon={icon} size={26} boxClass="h-12 w-12 rounded-xl" />
         <div>
           <div className="text-xl font-bold tracking-tight text-[var(--player-text-primary)]">{title}</div>
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--player-accent-text)]">{subtitle}</span>
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--player-eyebrow)]">{subtitle}</span>
         </div>
       </div>
       {rightSlot}
@@ -81,25 +77,19 @@ function PlatformCard({
   const ResolvedTrailingIcon = active && !isDownloadIcon ? Check : TrailingIcon;
   const cardClass = `group flex w-full items-center justify-between rounded-2xl border p-4 text-left transition-all cursor-pointer ${
     active
-      ? 'border-[var(--player-accent-border)] bg-[var(--player-bg-elevated)] shadow-[var(--player-shadow-accent)]'
+      ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-elevated)] shadow-[var(--player-shadow-accent)]'
       : 'border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] hover:border-[var(--player-border-default)] hover:bg-[var(--player-bg-elevated)]'
   }`;
 
   const content = (
     <>
       <div className="flex min-w-0 items-center gap-3.5">
-        <PlatformIconWell Icon={icon} active={active} size={22} boxClass="h-10 w-10 rounded-xl" />
+        <PlatformIconWell Icon={icon} size={22} boxClass="h-10 w-10 rounded-xl" />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-base font-semibold tracking-tight text-[var(--player-text-primary)]">
             {title}
           </span>
-          <span
-            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] ${
-              active
-                ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
-                : 'border-[var(--player-border-default)] bg-[var(--player-bg-surface-subtle)] text-[var(--player-text-secondary)]'
-            }`}
-          >
+          <span className="rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--player-text-secondary)]">
             {badge}
           </span>
         </div>
@@ -111,7 +101,7 @@ function PlatformCard({
             ? 'group-hover:scale-110'
             : (active ? '' : 'group-hover:translate-x-0.5')
         } ${
-          active ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-muted)] group-hover:text-[var(--player-text-primary)]'
+          active ? 'text-[var(--player-text-primary)]' : 'text-[var(--player-text-muted)] group-hover:text-[var(--player-text-primary)]'
         }`}
       />
     </>
@@ -134,7 +124,7 @@ function PlatformCard({
 
 const KBD_PILL_CLASS = 'inline-flex items-center gap-1 rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-xs font-semibold text-[var(--player-text-primary)]';
 const PRIMARY_CTA_CLASS = 'group flex w-full items-center justify-center gap-2.5 rounded-xl bg-[var(--player-accent)] hover:bg-[var(--player-accent-hover)] py-3.5 text-sm font-bold text-[var(--player-accent-foreground)] shadow-[var(--player-shadow-accent)] transition-colors disabled:opacity-50';
-const GUIDE_CARD_CLASS = 'player-hero-surface rounded-2xl border border-[var(--player-accent-border)] bg-[var(--player-bg-surface)] p-5 sm:px-7 sm:py-6 shadow-[var(--player-shadow-elevated)] space-y-4';
+const GUIDE_CARD_CLASS = 'player-hero-surface rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] p-5 sm:px-7 sm:py-6 shadow-[var(--player-shadow-elevated)] space-y-4';
 
 export default function DistributionLanding() {
   const navigate = useNavigate();
@@ -280,7 +270,7 @@ export default function DistributionLanding() {
                   onClick={() => setMacBrowserTab('safari')}
                   className={`rounded-full px-3.5 py-1.5 sm:py-1 text-center text-xs font-semibold transition-colors ${
                     macBrowserTab === 'safari'
-                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-accent-text)]'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
                       : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
@@ -291,7 +281,7 @@ export default function DistributionLanding() {
                   onClick={() => setMacBrowserTab('chrome')}
                   className={`rounded-full px-3.5 py-1.5 sm:py-1 text-center text-xs font-semibold transition-colors ${
                     macBrowserTab === 'chrome'
-                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-accent-text)]'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
                       : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
@@ -401,7 +391,7 @@ export default function DistributionLanding() {
         {/* Category 1: Mobile */}
         <section className="space-y-3.5">
           <h2 className="text-lg font-bold text-[var(--player-text-primary)] tracking-tight flex items-center gap-2.5">
-            <Smartphone size={20} className="text-[var(--player-accent-text)]" />
+            <Smartphone size={20} className="text-[var(--player-text-secondary)]" />
             <span>Mobile</span>
           </h2>
 
@@ -430,7 +420,7 @@ export default function DistributionLanding() {
         {/* Category 2: Desktop */}
         <section className="space-y-3.5">
           <h2 className="text-lg font-bold text-[var(--player-text-primary)] tracking-tight flex items-center gap-2.5">
-            <Laptop size={20} className="text-[var(--player-accent-text)]" />
+            <Laptop size={20} className="text-[var(--player-text-secondary)]" />
             <span>Desktop</span>
           </h2>
 
@@ -464,7 +454,7 @@ export default function DistributionLanding() {
         {/* Category 3: Alternative - Web mentioned ONLY ONCE at the very bottom */}
         <section className="space-y-3.5 border-t border-[var(--player-border-subtle)] pt-6 pb-4">
           <h2 className="text-base font-bold text-[var(--player-text-primary)] tracking-tight flex items-start gap-2.5">
-            <Globe size={19} className="mt-0.5 shrink-0 text-[var(--player-accent-text)]" />
+            <Globe size={19} className="mt-0.5 shrink-0 text-[var(--player-text-secondary)]" />
             <span>If you have 0 space or trust and are fine with a slightly to significantly worse experience</span>
           </h2>
 

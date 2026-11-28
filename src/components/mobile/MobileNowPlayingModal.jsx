@@ -73,9 +73,7 @@ function MobileSliderControl({
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors active:scale-95 ${
               danger
                 ? 'text-[var(--player-danger)]'
-                : active
-                  ? 'text-[var(--player-accent-text)]'
-                  : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+                : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
             }`}
           >
             <Icon size={16} />
@@ -86,9 +84,7 @@ function MobileSliderControl({
           className={`shrink-0 tabular-nums font-bold ${
             danger
               ? 'text-[var(--player-danger)]'
-              : active
-                ? 'text-[var(--player-accent-text)]'
-                : 'text-[var(--player-text-primary)]'
+              : 'text-[var(--player-text-primary)]'
           }`}
         >
           {readout}
@@ -160,7 +156,7 @@ function MobileLyricsPreviewCard({ lyrics, currentTimeMs, onOpenFullscreen }) {
     <section className="space-y-3 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5">
       <div className="flex items-center justify-between gap-2 border-b border-[var(--player-border-subtle)] pb-3">
         <div className="flex items-center gap-2 min-w-0">
-          <MicVocal size={17} className="shrink-0 text-[var(--player-accent-text)]" />
+          <MicVocal size={17} className="shrink-0 text-[var(--player-text-secondary)]" />
           <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
             Lyrics
           </h2>
@@ -494,7 +490,7 @@ export function MobileNowPlayingModal({
           </button>
 
           <div className="min-w-0 flex-1 px-2 text-center">
-            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
               Playing from
             </div>
             <div className="truncate text-xs font-semibold text-[var(--player-text-primary)]">
@@ -515,7 +511,7 @@ export function MobileNowPlayingModal({
           {/* Track Info */}
           <div>
             {musicalNumber ? (
-              <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)] tabular-nums">
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)] tabular-nums">
                 No. {musicalNumber}
               </div>
             ) : null}
@@ -582,11 +578,11 @@ export function MobileNowPlayingModal({
               <SkipBack size={30} className="fill-current" />
             </button>
 
-            {/* Primary Apollo Gold Play/Pause CTA */}
+            {/* Persistent White Transport Play/Pause Disc */}
             <button
               type="button"
               onClick={onTogglePlay}
-              className="player-play-cta flex h-16 w-16 items-center justify-center rounded-full"
+              className="player-transport-play flex h-16 w-16 items-center justify-center rounded-full"
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isRendering ? (
@@ -635,7 +631,7 @@ export function MobileNowPlayingModal({
         {/* ============================================================ */}
         <section className="space-y-2.5 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-4">
           <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-2.5">
-            <Sliders size={17} className="shrink-0 text-[var(--player-accent-text)]" />
+            <Sliders size={17} className="shrink-0 text-[var(--player-text-secondary)]" />
             <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)] whitespace-nowrap">
               Controls
             </h2>
@@ -769,7 +765,7 @@ export function MobileNowPlayingModal({
         {/* ============================================================ */}
         <section className="space-y-4 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5">
           <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-3">
-            <Info size={17} className="shrink-0 text-[var(--player-accent-text)]" />
+            <Info size={17} className="shrink-0 text-[var(--player-text-secondary)]" />
             <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
               Credits
             </h2>
@@ -833,7 +829,7 @@ export function MobileNowPlayingModal({
                         <span className="font-medium text-[var(--player-text-primary)]">
                           {item.artist?.name || item.name}
                         </span>
-                        <span className="text-xs text-[var(--player-accent-text)] font-mono">
+                        <span className="text-xs text-[var(--player-text-secondary)] font-mono">
                           {item.role || 'Performer'}
                         </span>
                       </div>

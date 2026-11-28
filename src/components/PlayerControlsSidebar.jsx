@@ -483,7 +483,7 @@ export function PlayerControlsSidebar({
                   <span className="truncate text-[var(--player-text-secondary)]">Metronome</span>
                   <span
                     className={`shrink-0 tabular-nums font-semibold ${
-                      isMetronomeMuted ? 'text-[var(--player-text-muted)]' : 'text-[var(--player-accent-text)]'
+                      isMetronomeMuted ? 'text-[var(--player-text-muted)]' : 'text-[var(--player-text-primary)]'
                     }`}
                   >
                     {isMetronomeMuted ? 'Muted' : `${Math.round(metronomeVolume)}%`}
@@ -590,11 +590,7 @@ export function PlayerControlsSidebar({
                   }}
                 >
                   <span className="truncate text-[var(--player-text-secondary)]">Practice Focus</span>
-                  <span
-                    className={`shrink-0 tabular-nums font-semibold ${
-                      isFocusActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
-                    }`}
-                  >
+                  <span className="shrink-0 tabular-nums font-semibold text-[var(--player-text-primary)]">
                     {focusReadout}
                   </span>
                 </div>
@@ -689,11 +685,7 @@ export function PlayerControlsSidebar({
                   }}
                 >
                   <span className="truncate text-[var(--player-text-secondary)]">Practice Pan</span>
-                  <span
-                    className={`shrink-0 tabular-nums font-semibold ${
-                      isPanActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
-                    }`}
-                  >
+                  <span className="shrink-0 tabular-nums font-semibold text-[var(--player-text-primary)]">
                     {panControlDisabled ? 'Fixed' : `${Math.round(practicePanRange)}%`}
                   </span>
                 </div>
@@ -802,11 +794,7 @@ export function PlayerControlsSidebar({
                   }}
                 >
                   <span className="truncate text-[var(--player-text-secondary)]">Playback Speed</span>
-                  <span
-                    className={`shrink-0 tabular-nums font-semibold ${
-                      isSpeedActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
-                    }`}
-                  >
+                  <span className="shrink-0 tabular-nums font-semibold text-[var(--player-text-primary)]">
                     {speedFormatted}x
                   </span>
                 </div>
@@ -936,11 +924,7 @@ export function PlayerControlsSidebar({
                   }}
                 >
                   <span className="truncate text-[var(--player-text-secondary)]">Pitch Transpose</span>
-                  <span
-                    className={`shrink-0 tabular-nums font-semibold ${
-                      isTransposeActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
-                    }`}
-                  >
+                  <span className="shrink-0 tabular-nums font-semibold text-[var(--player-text-primary)]">
                     {transposeFormatted}
                   </span>
                 </div>

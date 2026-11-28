@@ -268,9 +268,9 @@ function PlayerLyricsView({
   return (
     <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Lyrics">
       {showHeader ? (
-        <header className="player-hero-surface flex min-h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--player-border-subtle)] px-6 py-3">
+        <header className="flex min-h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--player-border-subtle)] px-6 py-3">
           <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
               Lyrics
             </div>
             {songTitle ? (
@@ -280,7 +280,7 @@ function PlayerLyricsView({
             ) : null}
           </div>
           {isSynced && placedLines.length > 0 ? (
-            <span className="shrink-0 rounded-full border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--player-accent-text)]">
+            <span className="shrink-0 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--player-text-secondary)]">
               Synced
             </span>
           ) : null}

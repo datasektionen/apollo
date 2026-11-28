@@ -53,15 +53,10 @@ function ScopeValue({ cell, columnId = '' }) {
       </span>
     );
   }
-  const isShowColumn = columnId === 'show';
   return (
     <span
       title={cell.text}
-      className={`inline-flex max-w-full items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-        isShowColumn
-          ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
-          : 'border-[var(--player-border-strong)] bg-white/[0.08] text-[var(--player-text-primary)]'
-      }`}
+      className="inline-flex max-w-full items-center rounded-full border border-[var(--player-border-strong)] bg-[var(--player-bg-elevated)] px-2.5 py-0.5 text-xs font-semibold text-[var(--player-text-primary)]"
     >
       <span className="truncate">{cell.text}</span>
     </span>
@@ -432,7 +427,7 @@ export function AccessTypeInfoButton() {
                   {ACCESS_TYPE_ROWS.map((row) => (
                     row.kind === 'group' ? (
                       <tr key={row.label}>
-                        <td colSpan={ACCESS_TYPE_COLUMNS.length + 1} className="bg-[var(--player-bg-surface-subtle)] px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+                        <td colSpan={ACCESS_TYPE_COLUMNS.length + 1} className="bg-[var(--player-bg-surface-subtle)] px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
                           {row.label}
                         </td>
                       </tr>

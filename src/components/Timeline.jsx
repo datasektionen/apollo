@@ -3330,7 +3330,7 @@ function Timeline({
         aria-pressed={followEnabled}
         className={`flex h-5 w-5 md:h-6 md:w-6 items-center justify-center rounded-md border transition-colors ${
           followEnabled
-            ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
+            ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
             : 'border-transparent text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
         }`}
         onClick={() => setFollowEnabled((enabled) => {

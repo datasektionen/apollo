@@ -572,7 +572,7 @@ export function MobilePlayerView({
             aria-label="Home"
             aria-selected={activeTab === 'home'}
           >
-            <Home size={21} className={activeTab === 'home' ? 'stroke-[2.4] text-[var(--player-accent-text)]' : 'stroke-[1.75]'} />
+            <Home size={21} className={activeTab === 'home' ? 'stroke-[2.4] text-[var(--player-text-primary)]' : 'stroke-[1.75]'} />
             <span className="text-[11px] leading-none">Home</span>
           </button>
 
@@ -589,7 +589,7 @@ export function MobilePlayerView({
             aria-label="Search"
             aria-selected={activeTab === 'search'}
           >
-            <Search size={21} className={activeTab === 'search' ? 'stroke-[2.4] text-[var(--player-accent-text)]' : 'stroke-[1.75]'} />
+            <Search size={21} className={activeTab === 'search' ? 'stroke-[2.4] text-[var(--player-text-primary)]' : 'stroke-[1.75]'} />
             <span className="text-[11px] leading-none">Search</span>
           </button>
 
@@ -606,7 +606,7 @@ export function MobilePlayerView({
             aria-label="Your Library"
             aria-selected={activeTab === 'library'}
           >
-            <Library size={21} className={activeTab === 'library' ? 'stroke-[2.4] text-[var(--player-accent-text)]' : 'stroke-[1.75]'} />
+            <Library size={21} className={activeTab === 'library' ? 'stroke-[2.4] text-[var(--player-text-primary)]' : 'stroke-[1.75]'} />
             <span className="text-[11px] leading-none">Your Library</span>
           </button>
         </div>

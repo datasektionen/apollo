@@ -63,7 +63,7 @@ export function MobileHomeTab({
         <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
           {showName ? (
             <>
-              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
                 Show
               </div>
               <h2 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)]">

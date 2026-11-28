@@ -177,7 +177,7 @@ export function MobileLibraryTab({
         tabIndex={0}
       >
         <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-accent-text)]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)]">
             <ListMusic size={20} />
           </div>
           <div className="min-w-0 flex-1">
@@ -293,7 +293,7 @@ export function MobileLibraryTab({
 
         {/* Editorial Typographic Playlist Hero (Zero Fake Artwork) */}
         <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
-          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
             Playlist
           </div>
           <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)] break-words">
@@ -455,7 +455,7 @@ export function MobileLibraryTab({
 
         {/* Editorial Typographic Folder Hero */}
         <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
-          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
             Folder
           </div>
           <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)] break-words">

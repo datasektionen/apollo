@@ -4520,7 +4520,7 @@ function Editor({
                       setShowExportDialog(true);
                     }}
                     disabled={hasNoTracks}
-                    className="rounded-lg border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)] hover:bg-[var(--player-accent)] hover:text-[var(--player-accent-foreground)] disabled:opacity-40 disabled:pointer-events-none p-1.5 transition-colors"
+                    className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] disabled:opacity-40 disabled:pointer-events-none p-1.5 transition-colors"
                     title="Export project"
                     aria-label="Export project"
                   >
@@ -4877,7 +4877,7 @@ function Editor({
                           setShowExportDialog(true);
                         }}
                         disabled={hasNoTracks}
-                        className="hidden md:flex items-center gap-1.5 rounded-lg border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)] hover:bg-[var(--player-accent)] hover:text-[var(--player-accent-foreground)] disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-sm font-semibold transition-colors"
+                        className="hidden md:flex items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-sm font-medium transition-colors"
                       >
                         <Upload size={15} />
                         <span>Export</span>

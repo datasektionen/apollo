@@ -681,7 +681,7 @@ function StorageBar({
     <div className="rounded-2xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] px-5 py-3.5">
       <div className="mb-2 flex items-end justify-between gap-3">
         <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--player-text-primary)]">
-          <Icon size={16} className="text-[var(--player-accent-text)]" />
+          <Icon size={16} className="text-[var(--player-text-secondary)]" />
           {title}
         </div>
         <div className="text-sm tabular-nums text-[var(--player-text-secondary)]">{usedLabel}</div>
@@ -1043,7 +1043,7 @@ function HeaderCell({
         } ${
           dragging ? 'cursor-grabbing' : 'cursor-pointer'
         } ${
-          active ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+          active ? 'text-[var(--player-text-primary)]' : 'text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
         }`}
       >
         {column.label}
@@ -1625,7 +1625,7 @@ export default function AdminStoragePanel({
             disabled={busy}
             title="Quarantine unused"
             aria-label="Quarantine unused"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--player-accent-text)] hover:bg-[var(--player-bg-elevated)] disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] disabled:opacity-50 transition-colors"
           >
             <ScanSearch size={13} className={busyAction === 'validate' ? 'animate-pulse' : ''} />
             <span>Validate</span>

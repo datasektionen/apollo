@@ -61,17 +61,20 @@
   );
   --player-hero-glow: linear-gradient(
     180deg,
-    rgba(198, 155, 57, 0.11) 0%,
-    rgba(198, 155, 57, 0.035) 56%,
+    rgba(198, 155, 57, 0.085) 0%,
+    rgba(198, 155, 57, 0.025) 56%,
     rgba(12, 12, 14, 0) 100%
   );
   --player-showcase-gradient: none;
   --player-focus-ring: rgba(217, 183, 109, 0.65);
+  --player-transport-play-bg: var(--player-text-primary);
+  --player-transport-play-fg: var(--player-accent-foreground);
+  --player-eyebrow: var(--player-text-muted);
 
   /* Interactive States & Chips */
   --player-hover: rgba(255, 255, 255, 0.075);
   --player-pressed: rgba(255, 255, 255, 0.12);
-  --player-row-active: var(--player-accent-softer);
+  --player-row-active: rgba(255, 255, 255, 0.055);
   --player-pill-bg: var(--player-bg-elevated);
   --player-pill-fg: var(--player-text-secondary);
   --player-pill-active-bg: var(--player-text-primary);
@@ -172,6 +175,32 @@
 
 .player-theme .player-play-cta:disabled,
 .player-theme.player-play-cta:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Persistent Transport Play/Pause Button (Clean White Hardware Disc) */
+.player-theme .player-transport-play,
+.player-theme.player-transport-play {
+  background-color: var(--player-transport-play-bg);
+  color: var(--player-transport-play-fg);
+  box-shadow: var(--player-shadow-accent);
+  transition: transform 150ms var(--player-ease), filter 150ms var(--player-ease), background-color 150ms var(--player-ease);
+}
+
+.player-theme .player-transport-play:hover:not(:disabled),
+.player-theme.player-transport-play:hover:not(:disabled) {
+  background-color: #ffffff;
+  transform: scale(1.04);
+}
+
+.player-theme .player-transport-play:active:not(:disabled),
+.player-theme.player-transport-play:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.player-theme .player-transport-play:disabled,
+.player-theme.player-transport-play:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

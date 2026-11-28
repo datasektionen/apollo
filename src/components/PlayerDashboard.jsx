@@ -401,7 +401,7 @@ function CreditsDialog({ state, onClose }) {
   );
   const renderCategory = (title, rows = []) => (
     <section className="space-y-2">
-      <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">{title}</h3>
+      <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">{title}</h3>
       {!rows.length ? (
         <div className="text-sm text-[var(--player-text-muted)]">No credits.</div>
       ) : (
@@ -443,7 +443,7 @@ function CreditsDialog({ state, onClose }) {
   };
   const renderPerformers = (rows = []) => (
     <section className="space-y-2">
-      <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">Performers</h3>
+      <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">Performers</h3>
       {!rows.length ? (
         <div className="text-sm text-[var(--player-text-muted)]">No credits.</div>
       ) : (
@@ -458,7 +458,7 @@ function CreditsDialog({ state, onClose }) {
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm px-4">
       <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close credits" />
       <div className="relative max-h-[86dvh] w-full max-w-3xl overflow-hidden rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]">
-        <div className="player-hero-surface flex items-start justify-between gap-3 border-b border-[var(--player-border-subtle)] px-6 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--player-border-subtle)] px-6 py-4">
           <div>
             <div className="text-lg font-bold tracking-tight">Credits</div>
             <div className="text-sm text-[var(--player-text-secondary)]">{state.title || data?.project?.name || 'Musical number'}</div>
@@ -4478,7 +4478,7 @@ function PlayerDashboard({
             aria-current={isHomeActive ? 'page' : undefined}
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)] ${
               isHomeActive
-                ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
+                ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
                 : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
             }`}
             title="Home"
@@ -4521,7 +4521,7 @@ function PlayerDashboard({
             <button
               type="button"
               disabled
-              className="rounded-full px-3.5 py-1.5 text-xs font-semibold bg-[var(--player-bg-active-segment)] text-[var(--player-accent-text)] cursor-default"
+              className="rounded-full px-3.5 py-1.5 text-xs font-semibold bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] cursor-default"
               title="Current mode"
             >Player</button>
             <button
@@ -4650,9 +4650,9 @@ function PlayerDashboard({
             >
               {effectiveMainPanelView === 'settings' ? (
                 <>
-                  <div className="player-hero-surface flex items-center justify-between px-6 py-4 border-b border-[var(--player-border-subtle)]">
+                  <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--player-border-subtle)]">
                     <div>
-                      <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+                      <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
                         Audio &amp; Devices
                       </div>
                       <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[var(--player-text-primary)]">Settings</h2>
@@ -4716,7 +4716,7 @@ function PlayerDashboard({
                 <>
                   <header className="player-hero-surface shrink-0 border-b border-[var(--player-border-subtle)] px-6 pt-6 pb-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
                         {isPlaylistCollectionView ? 'Playlist' : 'Show'}
                       </span>
                     </div>
@@ -5681,9 +5681,9 @@ function PlayerDashboard({
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+                className={`flex h-10 w-10 items-center justify-center rounded-full ${
                   transportHasPlayable
-                    ? 'bg-[var(--player-accent)] hover:bg-[var(--player-accent-hover)] text-[var(--player-accent-foreground)] shadow-[var(--player-shadow-accent)]'
+                    ? 'player-transport-play'
                     : 'border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-muted)] cursor-not-allowed'
                 }`}
                 disabled={!transportHasPlayable}
