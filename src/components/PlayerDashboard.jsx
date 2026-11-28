@@ -4656,7 +4656,7 @@ function PlayerDashboard({
                     <div className="mt-2 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
                       {heroMetaText}
                     </div>
-                    <div className="mt-5 flex items-center gap-3">
+                    <div className="mt-4 flex items-center gap-3.5">
                       <button
                         type="button"
                         disabled={!heroCanPlay}
@@ -4678,31 +4678,36 @@ function PlayerDashboard({
                             });
                           }
                         }}
-                        className="player-play-cta inline-flex h-10 items-center gap-2 rounded-full px-5 text-sm font-bold"
+                        className="player-play-cta inline-flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full transition-[transform,filter,box-shadow] duration-150 hover:scale-[1.04] active:scale-[0.97] disabled:hover:scale-100 disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--player-bg-surface)]"
+                        aria-label={isHeroPlaying
+                          ? `Pause ${isPlaylistCollectionView ? selectedPlaylist.name : activeTuttiShow.name}`
+                          : `Play ${isPlaylistCollectionView ? selectedPlaylist.name : activeTuttiShow.name}`}
                         title={isHeroPlaying ? 'Pause' : 'Play'}
                       >
                         {isHeroPlaying ? (
-                          <Pause size={16} className="fill-current" />
+                          <Pause size={21} className="fill-current" />
                         ) : (
-                          <Play size={16} className="fill-current translate-x-[1px]" />
+                          <Play size={21} className="fill-current translate-x-[1.5px]" />
                         )}
-                        <span>{isHeroPlaying ? 'Pause' : 'Play'}</span>
                       </button>
                       <button
                         type="button"
                         disabled={!heroCanPlay}
                         data-active={shuffleEnabled ? 'true' : 'false'}
+                        aria-label="Shuffle"
                         aria-pressed={shuffleEnabled}
                         onClick={() => setShuffleEnabled((previous) => !previous)}
-                        className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-xs font-semibold transition-colors disabled:opacity-40 ${
+                        className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--player-hover)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--player-bg-surface)] ${
                           shuffleEnabled
-                            ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
-                            : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] hover:bg-[var(--player-hover)]'
+                            ? 'text-[var(--player-accent-text)]'
+                            : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
                         }`}
                         title={shuffleEnabled ? 'Shuffle on' : 'Shuffle off'}
                       >
-                        <Shuffle size={14} />
-                        <span>Shuffle</span>
+                        <Shuffle size={19} />
+                        {shuffleEnabled ? (
+                          <span className="absolute bottom-1 h-1 w-1 rounded-full bg-[var(--player-accent)]" />
+                        ) : null}
                       </button>
                     </div>
                   </header>

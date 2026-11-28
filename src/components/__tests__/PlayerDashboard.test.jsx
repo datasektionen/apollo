@@ -799,4 +799,50 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
     expect(nowPlaying.textContent).toContain('Folder Playlist Opener');
     expect(nowPlaying.textContent).toContain('Show Two');
   });
+
+  it('renders fixed-size icon-only circular Play/Pause and Shuffle controls in the hero without shifting layout on toggle', async () => {
+    await act(async () => {
+      view = render(
+        <PlayerDashboard
+          session={session}
+          onLogout={vi.fn()}
+          onSwitchToDawDashboard={vi.fn()}
+        />
+      );
+    });
+
+    const heroHeader = view.container.querySelector('header.player-hero-surface');
+    expect(heroHeader).toBeTruthy();
+
+    const heroPlayBtn = heroHeader.querySelector('button.player-play-cta');
+    const heroShuffleBtn = heroHeader.querySelector('button[aria-label="Shuffle"]');
+    expect(heroPlayBtn).toBeTruthy();
+    expect(heroShuffleBtn).toBeTruthy();
+
+    // Fixed circular dimensions & icon-only (no text that could resize the button)
+    expect(heroPlayBtn.className).toContain('h-[50px]');
+    expect(heroPlayBtn.className).toContain('w-[50px]');
+    expect(heroPlayBtn.textContent.trim()).toBe('');
+    expect(heroPlayBtn.getAttribute('aria-label')).toBe('Play Show One');
+
+    expect(heroShuffleBtn.className).toContain('h-10');
+    expect(heroShuffleBtn.className).toContain('w-10');
+    expect(heroShuffleBtn.textContent.trim()).toBe('');
+    expect(heroShuffleBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Toggling Play keeps exact same icon-only dimensions and updates aria-label/title
+    await act(async () => {
+      heroPlayBtn.click();
+    });
+    expect(heroPlayBtn.textContent.trim()).toBe('');
+    expect(heroPlayBtn.getAttribute('aria-label')).toBe('Pause Show One');
+    expect(heroPlayBtn.getAttribute('title')).toBe('Pause');
+
+    // Toggling Shuffle sets aria-pressed and shows the active dot indicator
+    await act(async () => {
+      heroShuffleBtn.click();
+    });
+    expect(heroShuffleBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(heroShuffleBtn.querySelector('span.rounded-full')).toBeTruthy();
+  });
 });

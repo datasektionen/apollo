@@ -301,47 +301,52 @@ export function MobileLibraryTab({
           <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)] break-words">
             {drilledPlaylist.name}
           </h1>
-          <p className="mt-1.5 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
-            {metaText}
-          </p>
-
-          <div className={onToggleShuffle ? 'mt-4 grid grid-cols-2 gap-3' : 'mt-4 flex items-center gap-3'}>
-            <button
-              type="button"
-              disabled={!firstPlayable}
-              onClick={() => {
-                if (isPlaylistActive && onTogglePlay) {
-                  onTogglePlay();
-                } else if (firstPlayable) {
-                  onPlayPlaylistRow(firstPlayable, drilledPlaylist, firstPlayableIndex);
-                }
-              }}
-              className="player-play-cta inline-flex h-10 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-bold disabled:opacity-40"
-              aria-label={isPlaylistPlaying ? `Pause ${drilledPlaylist.name}` : `Play ${drilledPlaylist.name}`}
-            >
-              {isPlaylistPlaying ? (
-                <Pause size={16} className="fill-current" />
-              ) : (
-                <Play size={16} className="fill-current translate-x-[1px]" />
-              )}
-              <span>{isPlaylistPlaying ? 'Pause' : 'Play'}</span>
-            </button>
-            {onToggleShuffle ? (
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p className="min-w-0 truncate text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
+              {metaText}
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              {onToggleShuffle ? (
+                <button
+                  type="button"
+                  disabled={!firstPlayable}
+                  onClick={onToggleShuffle}
+                  aria-label="Shuffle"
+                  aria-pressed={shuffleEnabled}
+                  title={shuffleEnabled ? 'Shuffle on' : 'Shuffle off'}
+                  className={`relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95 disabled:opacity-40 ${
+                    shuffleEnabled
+                      ? 'text-[var(--player-accent-text)]'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                  }`}
+                >
+                  <Shuffle size={20} />
+                  {shuffleEnabled ? (
+                    <span className="absolute bottom-1.5 h-1 w-1 rounded-full bg-[var(--player-accent)]" />
+                  ) : null}
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled={!firstPlayable}
-                onClick={onToggleShuffle}
-                aria-pressed={shuffleEnabled}
-                className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border px-4 text-xs font-semibold transition-colors disabled:opacity-40 ${
-                  shuffleEnabled
-                    ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
-                    : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)]'
-                }`}
+                onClick={() => {
+                  if (isPlaylistActive && onTogglePlay) {
+                    onTogglePlay();
+                  } else if (firstPlayable) {
+                    onPlayPlaylistRow(firstPlayable, drilledPlaylist, firstPlayableIndex);
+                  }
+                }}
+                className="player-play-cta inline-flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full transition-transform active:scale-95 disabled:opacity-40"
+                aria-label={isPlaylistPlaying ? `Pause ${drilledPlaylist.name}` : `Play ${drilledPlaylist.name}`}
+                title={isPlaylistPlaying ? 'Pause' : 'Play'}
               >
-                <Shuffle size={14} />
-                <span>Shuffle</span>
+                {isPlaylistPlaying ? (
+                  <Pause size={22} className="fill-current" />
+                ) : (
+                  <Play size={22} className="fill-current translate-x-[1.5px]" />
+                )}
               </button>
-            ) : null}
+            </div>
           </div>
         </section>
 

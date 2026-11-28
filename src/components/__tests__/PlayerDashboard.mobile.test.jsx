@@ -191,6 +191,16 @@ describe('PlayerDashboard mobile layout detection', () => {
       );
     });
 
+    // Verify mobile hero renders icon-only circular Play & Shuffle buttons on the metadata row
+    const heroPlayBtn = container.querySelector('section.player-hero-surface button.player-play-cta');
+    const heroShuffleBtn = container.querySelector('section.player-hero-surface button[aria-label="Shuffle"]');
+    expect(heroPlayBtn).not.toBeNull();
+    expect(heroPlayBtn.textContent.trim()).toBe('');
+    expect(heroPlayBtn.className).toContain('h-[52px]');
+    expect(heroPlayBtn.className).toContain('w-[52px]');
+    expect(heroShuffleBtn).not.toBeNull();
+    expect(heroShuffleBtn.textContent.trim()).toBe('');
+
     // Verify track rendered on Home without repeating the show name inside the row
     expect(container.textContent).toContain('Choir Opening Song');
 

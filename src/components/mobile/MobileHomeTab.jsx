@@ -73,45 +73,50 @@ export function MobileHomeTab({
               </h2>
             </>
           ) : null}
-          <p className="mt-1.5 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
-            {heroMeta}
-          </p>
-          <div className={onToggleShuffle ? 'mt-4 grid grid-cols-2 gap-3' : 'mt-4 flex items-center gap-3'}>
-            <button
-              type="button"
-              onClick={() => {
-                if (isShowTrackActive && onTogglePlay) {
-                  onTogglePlay();
-                } else {
-                  onPlayMix?.(tuttiMixes[0], null, 0);
-                }
-              }}
-              className="player-play-cta inline-flex h-10 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-bold"
-              aria-label={isShowPlaying ? (showName ? `Pause ${showName}` : 'Pause') : (showName ? `Play ${showName}` : 'Play')}
-            >
-              {isShowPlaying ? (
-                <Pause size={16} className="fill-current" />
-              ) : (
-                <Play size={16} className="fill-current translate-x-[1px]" />
-              )}
-              <span>{isShowPlaying ? 'Pause' : 'Play'}</span>
-            </button>
-            {onToggleShuffle ? (
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p className="min-w-0 truncate text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
+              {heroMeta}
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              {onToggleShuffle ? (
+                <button
+                  type="button"
+                  onClick={onToggleShuffle}
+                  aria-label="Shuffle"
+                  aria-pressed={shuffleEnabled}
+                  title={shuffleEnabled ? 'Shuffle on' : 'Shuffle off'}
+                  className={`relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95 ${
+                    shuffleEnabled
+                      ? 'text-[var(--player-accent-text)]'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                  }`}
+                >
+                  <Shuffle size={20} />
+                  {shuffleEnabled ? (
+                    <span className="absolute bottom-1.5 h-1 w-1 rounded-full bg-[var(--player-accent)]" />
+                  ) : null}
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={onToggleShuffle}
-                aria-pressed={shuffleEnabled}
-                className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border px-4 text-xs font-semibold transition-colors active:scale-95 ${
-                  shuffleEnabled
-                    ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
-                    : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)]'
-                }`}
-                aria-label={shuffleEnabled ? 'Shuffle on' : 'Shuffle off'}
+                onClick={() => {
+                  if (isShowTrackActive && onTogglePlay) {
+                    onTogglePlay();
+                  } else {
+                    onPlayMix?.(tuttiMixes[0], null, 0);
+                  }
+                }}
+                className="player-play-cta inline-flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full transition-transform active:scale-95"
+                aria-label={isShowPlaying ? (showName ? `Pause ${showName}` : 'Pause') : (showName ? `Play ${showName}` : 'Play')}
+                title={isShowPlaying ? 'Pause' : 'Play'}
               >
-                <Shuffle size={14} />
-                <span>Shuffle</span>
+                {isShowPlaying ? (
+                  <Pause size={22} className="fill-current" />
+                ) : (
+                  <Play size={22} className="fill-current translate-x-[1.5px]" />
+                )}
               </button>
-            ) : null}
+            </div>
           </div>
         </section>
       ) : null}
