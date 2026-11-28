@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apollo-shell-v17';
+const CACHE_NAME = 'apollo-shell-v18';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
