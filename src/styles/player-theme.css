@@ -12,7 +12,7 @@
 .player-theme[data-player-theme='dark-gold'] {
   color-scheme: dark;
 
-  /* Brand & UI Gold Scale (calibrated for UI contrast alongside Polished Horizon brand mark & wordmark) */
+  /* Brand & UI Gold Scale (calibrated for UI contrast alongside sculpted satin gold brand mark & wordmark) */
   --player-gold-900: #675328;
   --player-gold-800: #7a622e;
   --player-gold-700: #887037;
@@ -52,15 +52,13 @@
   --player-accent-softer: rgba(198, 155, 57, 0.08);
   --player-accent-border: rgba(198, 155, 57, 0.44);
   --player-accent-metallic: linear-gradient(
-    172deg,
-    #f6df99 0%,
-    #fff8df 12%,
-    #eac668 26%,
-    #d9b76d 40%,
-    #c69b39 50%,
-    #a26f1c 61%,
-    #f4d887 82%,
-    #ab7a24 100%
+    180deg,
+    #edd28e 0%,
+    #dbba68 24%,
+    #ac822f 50%,
+    #e2c06e 76%,
+    #d0a84f 86%,
+    #946d25 100%
   );
   --player-hero-glow: linear-gradient(
     180deg,

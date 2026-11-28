@@ -1,24 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="8.0577417 111.34602 254.8178483 48.24129">
   <defs>
-    <linearGradient
+    <radialGradient
        id="linearGradient19"
-       gradientUnits="userSpaceOnUse"
-       x1="135.47"
-       y1="111.35"
-       x2="135.47"
-       y2="159.59">
-      <stop offset="0%" stop-color="#f5dc93" />
-      <stop offset="14%" stop-color="#fff8df" />
-      <stop offset="32%" stop-color="#e8c364" />
-      <stop offset="43%" stop-color="#d9b76d" />
-      <stop offset="51%" stop-color="#c69b39" />
-      <stop offset="60%" stop-color="#a26f1c" />
-      <stop offset="70%" stop-color="#c5912e" />
-      <stop offset="82%" stop-color="#f4d887" />
-      <stop offset="92%" stop-color="#d8ac4c" />
-      <stop offset="100%" stop-color="#ab7a24" />
-    </linearGradient>
+       cx="337.09372"
+       cy="347.2532"
+       fx="337.09372"
+       fy="347.2532"
+       r="126.90892"
+       gradientTransform="matrix(-5.967396,1.4183824e-5,0,-1.6016017,2274.707,514.98092)"
+       gradientUnits="userSpaceOnUse">
+      <stop offset="0.78" stop-color="#ad8332" />
+      <stop offset="0.825" stop-color="#c9a24c" />
+      <stop offset="0.87" stop-color="#e5c575" />
+      <stop offset="0.91" stop-color="#dab763" />
+      <stop offset="0.955" stop-color="#b78d37" />
+      <stop offset="1" stop-color="#977026" />
+    </radialGradient>
   </defs>
   <path
      id="path7"

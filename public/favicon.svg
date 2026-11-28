@@ -3,36 +3,30 @@
   <defs>
     <style>
       @media (prefers-color-scheme: light) {
-        .s0 { stop-color: #e7bc48; }
-        .s1 { stop-color: #f3d46d; }
-        .s2 { stop-color: #d9ae3c; }
-        .s3 { stop-color: #c59528; }
-        .s4 { stop-color: #b88720; }
-        .s5 { stop-color: #a57418; }
-        .s6 { stop-color: #bb8a22; }
-        .s7 { stop-color: #e4ba4c; }
-        .s8 { stop-color: #ca9a2e; }
-        .s9 { stop-color: #b1801f; }
+        .s0 { stop-color: #e2bd5f; }
+        .s1 { stop-color: #d3aa47; }
+        .s2 { stop-color: #a67c26; }
+        .s3 { stop-color: #d9b14e; }
+        .s4 { stop-color: #c69b39; }
+        .s5 { stop-color: #966f22; }
       }
     </style>
-    <linearGradient
+    <radialGradient
        id="linearGradient19"
-       gradientUnits="userSpaceOnUse"
-       x1="118"
-       y1="0"
-       x2="153"
-       y2="247">
-      <stop class="s0" offset="0%" stop-color="#f6df99" />
-      <stop class="s1" offset="12%" stop-color="#fff8df" />
-      <stop class="s2" offset="26%" stop-color="#eac668" />
-      <stop class="s3" offset="40%" stop-color="#d9b76d" />
-      <stop class="s4" offset="50%" stop-color="#c69b39" />
-      <stop class="s5" offset="61%" stop-color="#a26f1c" />
-      <stop class="s6" offset="71%" stop-color="#c5912e" />
-      <stop class="s7" offset="82%" stop-color="#f4d887" />
-      <stop class="s8" offset="92%" stop-color="#d8ac4c" />
-      <stop class="s9" offset="100%" stop-color="#ab7a24" />
-    </linearGradient>
+       cx="265.85645"
+       cy="65.866364"
+       fx="265.85645"
+       fy="65.866364"
+       r="107.0592"
+       gradientTransform="matrix(-2.1638323,0,0,-4.227996,710.83676,103.94913)"
+       gradientUnits="userSpaceOnUse">
+      <stop class="s0" offset="0.41" stop-color="#edd28e" />
+      <stop class="s1" offset="0.53" stop-color="#dbba68" />
+      <stop class="s2" offset="0.66" stop-color="#ac822f" />
+      <stop class="s3" offset="0.81" stop-color="#e2c06e" />
+      <stop class="s4" offset="0.86" stop-color="#d0a84f" />
+      <stop class="s5" offset="0.94" stop-color="#946d25" />
+    </radialGradient>
   </defs>
   <path
      id="path92"
