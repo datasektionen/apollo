@@ -5,7 +5,6 @@ import '../styles/player-theme.css';
 import { dismissNotification, notifyError } from '../lib/notifications';
 import { isPageUnloading } from '../utils/pageLifecycle';
 import { CornerNotificationDock } from './LoadProgressDialog';
-import { BrandMark, BrandWordmark } from './BrandLogo';
 import AdminShowsPanel from './AdminShowsPanel';
 import AdminStoragePanel from './AdminStoragePanel';
 import { AccessTypeInfoButton, GrantRulesTable } from './GrantRulesTable';
@@ -1036,17 +1035,10 @@ export default function AdminPanel({
           className="relative z-[100] shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe"
         >
           <div className="flex h-16 items-center justify-between gap-3 px-4">
-          <button
-            type="button"
-            onClick={() => leaveAdmin(() => onClose?.())}
-            className="m-0 leading-none rounded-md hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
-            title="Go to Apollo"
-            aria-label="Go to Apollo"
-          >
-            <BrandMark className="h-7 w-7 sm:hidden" />
-            <BrandWordmark className="hidden h-8 sm:block" />
-          </button>
-          <div className="flex items-center gap-3">
+          <h1 className="m-0 hidden sm:block text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
+            Admin
+          </h1>
+          <div className="flex flex-1 sm:flex-initial items-center justify-between sm:justify-end gap-3">
             <div className="flex items-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-0.5">
               <button
                 type="button"

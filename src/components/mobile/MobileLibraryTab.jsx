@@ -9,7 +9,6 @@ import {
   Shuffle,
   CircleUserRound,
 } from 'lucide-react';
-import { BrandMark } from '../BrandLogo';
 import { formatDurationMs } from '../../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../../utils/naming';
 
@@ -289,7 +288,6 @@ export function MobileLibraryTab({
               <ChevronLeft size={20} className="shrink-0" />
               <span className="truncate">{backLabel}</span>
             </button>
-            <BrandMark className="h-5 w-5 shrink-0 opacity-80" alt="" />
           </div>
         </div>
 
@@ -452,7 +450,6 @@ export function MobileLibraryTab({
               <ChevronLeft size={20} className="shrink-0" />
               <span className="truncate">{backLabel}</span>
             </button>
-            <BrandMark className="h-5 w-5 shrink-0 opacity-80" alt="" />
           </div>
         </div>
 
@@ -520,7 +517,6 @@ export function MobileLibraryTab({
             <CircleUserRound size={20} />
           </button>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">Your Library</h1>
-          <BrandMark className="ml-auto h-6 w-6 opacity-90" alt="" />
         </div>
 
         {/* Category Pills */}

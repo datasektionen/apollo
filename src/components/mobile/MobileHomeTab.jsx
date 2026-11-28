@@ -1,6 +1,5 @@
 import React from 'react';
 import { Play, Pause, Shuffle, CircleUserRound } from 'lucide-react';
-import { BrandMark } from '../BrandLogo';
 import { formatDurationMs } from '../../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../../utils/naming';
 
@@ -56,7 +55,6 @@ export function MobileHomeTab({
             <CircleUserRound size={20} />
           </button>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">Home</h1>
-          <BrandMark className="ml-auto h-6 w-6 opacity-90" alt="" />
         </div>
       </div>
 

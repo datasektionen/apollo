@@ -191,6 +191,10 @@ describe('PlayerDashboard mobile layout detection', () => {
       );
     });
 
+    // Verify mobile Home header omits decorative BrandMark
+    const mobileHeader = container.querySelector('h1')?.parentElement;
+    expect(mobileHeader?.querySelector('img')).toBeNull();
+
     // Verify mobile hero renders icon-only circular Play & Shuffle buttons on the metadata row
     const heroPlayBtn = container.querySelector('section.player-hero-surface button.player-play-cta');
     const heroShuffleBtn = container.querySelector('section.player-hero-surface button[aria-label="Shuffle"]');

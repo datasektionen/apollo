@@ -11,7 +11,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import '../styles/player-theme.css';
-import { BrandMark, BrandWordmark } from './BrandLogo';
+import { BrandWordmark } from './BrandLogo';
 import { detectPlatform } from '../utils/platform';
 import { promptPwaInstall, subscribePwaInstall } from '../lib/pwa';
 import { getVersionState, subscribeVersionStatus } from '../lib/versionManager';
@@ -389,8 +389,7 @@ export default function DistributionLanding() {
       {/* Full-bleed Header matching /player, /daw, and /admin */}
       <header className="relative z-20 shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe">
         <div className="flex h-16 items-center px-4">
-          <BrandMark className="h-7 w-7 sm:hidden" />
-          <BrandWordmark className="hidden h-8 sm:block" />
+          <BrandWordmark className="h-6 sm:h-8" />
         </div>
       </header>
 

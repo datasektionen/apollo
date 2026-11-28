@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useInRouterContext, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useInRouterContext, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import {
+  ChevronLeft,
   ChevronRight,
   ChevronsLeftRightEllipsis,
   CircleUserRound,
@@ -12,6 +13,7 @@ import {
   FolderPlus,
   HeadphoneOff,
   Headphones,
+  Home,
   Info,
   Library,
   ListMusic,
@@ -39,7 +41,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { BrandWordmark } from './BrandLogo';
+import { BrandMark } from './BrandLogo';
 import '../styles/player-theme.css';
 import { PlayerSearchBar, PlayerSearchResults, usePlayerSearchResults } from './PlayerSearch';
 import { PlayerLibrarySidebar } from './PlayerLibrarySidebar';
@@ -48,6 +50,8 @@ import PlayerRangeSlider from './PlayerRangeSlider';
 import { compareMusicalNumbers, formatMusicalNumberForDisplay } from '../utils/naming';
 import { isPageUnloading } from '../utils/pageLifecycle';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { useIsStandalone } from '../hooks/useIsStandalone';
+import { usePlayerNavHistory } from '../hooks/usePlayerNavHistory';
 import MobilePlayerView from './mobile/MobilePlayerView';
 import {
   formatPlaybackSpeed,
@@ -145,7 +149,6 @@ import { reportUserError } from '../utils/errorReporter';
 import { dismissNotification, notifyError } from '../lib/notifications';
 import { CornerNotificationDock } from './LoadProgressDialog';
 import { isTextEntryTarget } from '../utils/keyboard';
-import { isStandaloneApp } from '../utils/platform';
 import {
   getConfiguredShowId,
   getNoAccessMessage,
@@ -615,8 +618,9 @@ function PlayerDashboard({
   onOpenProfile = null,
 }) {
   const inRouter = useInRouterContext();
-  const location = inRouter ? useLocation() : { pathname: '/player', search: '' };
+  const location = inRouter ? useLocation() : { key: 'default', pathname: '/player', search: '' };
   const navigate = inRouter ? useNavigate() : null;
+  const navigationType = inRouter ? useNavigationType() : 'POP';
   const [routerSearchParams, setRouterSearchParams] = inRouter ? useSearchParams() : [null, null];
   const routeParams = inRouter ? useParams() : {};
 
@@ -631,6 +635,12 @@ function PlayerDashboard({
   const isSearchRoute = inRouter && pathname.startsWith('/player/search');
   const isExactPlayerRoot = inRouter && (pathname === '/player' || pathname === '/player/');
   const isMobile = useIsMobile();
+  const isStandalone = useIsStandalone();
+  const { canGoBack, canGoForward } = usePlayerNavHistory({
+    inRouter,
+    locationKey: location.key,
+    navType: navigationType,
+  });
 
   const [libraryWidthChanging, setLibraryWidthChanging] = useState(false);
   const [controlsWidthChanging, setControlsWidthChanging] = useState(false);
@@ -4230,6 +4240,7 @@ function PlayerDashboard({
     lastSyncedSearchQueryRef.current = '';
     lastSyncedSearchTypeRef.current = PLAYER_SEARCH_TYPES.ALL;
     setMainPanelView('library');
+    setLyricsViewOpen(false);
     setSearchDraft('');
     setSearchType(PLAYER_SEARCH_TYPES.ALL);
     setLibraryScopeFolderId(null);
@@ -4238,10 +4249,24 @@ function PlayerDashboard({
     setActiveCollectionType(PLAYER_COLLECTION_TYPES.TUTTI);
     setActiveCollectionId(defaultTuttiCollectionId);
     setHighlightedRow(null);
-    if (inRouter) {
+    if (inRouter && (location.pathname !== '/player' || Boolean(location.search))) {
       navigate('/player');
     }
-  }, [defaultTuttiCollectionId, inRouter, navigate]);
+  }, [defaultTuttiCollectionId, inRouter, location.pathname, location.search, navigate]);
+
+  const handleNavBack = useCallback(() => {
+    if (!inRouter || !navigate || !canGoBack) return;
+    setMainPanelView('library');
+    setLyricsViewOpen(false);
+    navigate(-1);
+  }, [canGoBack, inRouter, navigate]);
+
+  const handleNavForward = useCallback(() => {
+    if (!inRouter || !navigate || !canGoForward) return;
+    setMainPanelView('library');
+    setLyricsViewOpen(false);
+    navigate(1);
+  }, [canGoForward, inRouter, navigate]);
 
   if (isMobile) {
     return (
@@ -4398,23 +4423,70 @@ function PlayerDashboard({
     inRouter && routeFolderId && !folders.some((folder) => String(folder.id) === String(routeFolderId))
   );
 
+  const isHomeActive = (
+    effectiveMainPanelView === 'library'
+    && !lyricsViewOpen
+    && !isPlaylistCollectionView
+    && (!activeTuttiShow || !defaultTuttiShowId || String(activeTuttiShow.id) === String(defaultTuttiShowId))
+  );
+
   return (
     <div
       className="player-theme h-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
       data-player-theme="dark-gold"
     >
-      <div className="relative z-[100] bg-[var(--player-bg-canvas)] px-4 h-[63px] shrink-0 grid grid-cols-[1fr_minmax(0,512px)_1fr] items-center gap-4">
-        <button
-          type="button"
-          onClick={handleGoHome}
-          className="m-0 justify-self-start leading-none rounded-md hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
-          title="Home"
-          aria-label="Home"
-        >
-          <BrandWordmark className="h-8" />
-        </button>
-        <div className="flex w-full min-w-0 justify-center">
-          <div className="w-full min-w-0 max-w-lg">
+      <div className="relative z-[100] bg-[var(--player-bg-canvas)] px-4 h-[63px] shrink-0 grid grid-cols-[1fr_minmax(0,560px)_1fr] items-center gap-4">
+        {isStandalone ? (
+          <div className="flex items-center justify-self-start gap-1.5" role="group" aria-label="Navigation history">
+            <button
+              type="button"
+              onClick={handleNavBack}
+              disabled={!canGoBack}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:hover:bg-[var(--player-bg-surface)] disabled:hover:text-[var(--player-text-secondary)] disabled:cursor-default transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+              title="Back"
+              aria-label="Go back"
+            >
+              <ChevronLeft size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={handleNavForward}
+              disabled={!canGoForward}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:hover:bg-[var(--player-bg-surface)] disabled:hover:text-[var(--player-text-secondary)] disabled:cursor-default transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+              title="Forward"
+              aria-label="Go forward"
+            >
+              <ChevronRight size={17} />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleGoHome}
+            className="m-0 justify-self-start inline-flex items-center justify-center rounded-md p-1 opacity-85 hover:opacity-100 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+            title="Apollo"
+            aria-label="Apollo"
+          >
+            <BrandMark className="h-[26px] w-[26px]" alt="Apollo" />
+          </button>
+        )}
+        <div className="flex w-full min-w-0 items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={handleGoHome}
+            data-active={isHomeActive ? 'true' : 'false'}
+            aria-current={isHomeActive ? 'page' : undefined}
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)] ${
+              isHomeActive
+                ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
+                : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+            }`}
+            title="Home"
+            aria-label="Home"
+          >
+            <Home size={18} />
+          </button>
+          <div className="flex-1 min-w-0 max-w-lg">
             <PlayerSearchBar
               value={searchDraft}
               onChange={handleSearchInputChange}
@@ -4428,7 +4500,7 @@ function PlayerDashboard({
           </div>
         </div>
         <div className="flex items-center justify-self-end gap-2.5 shrink-0">
-          {!isStandaloneApp() ? (
+          {!isStandalone ? (
             <a
               href="/download"
               onClick={(e) => {

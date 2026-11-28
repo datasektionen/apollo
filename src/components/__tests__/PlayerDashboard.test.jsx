@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlayerDashboard from '../PlayerDashboard';
 import { fetchPlayerMyDevice, fetchPlayerTuttiMixes } from '../../lib/serverApi';
@@ -844,5 +845,148 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
     });
     expect(heroShuffleBtn.getAttribute('aria-pressed')).toBe('true');
     expect(heroShuffleBtn.querySelector('span.rounded-full')).toBeTruthy();
+  });
+
+  it('shows quiet 26px lyre + explicit Home button in browser mode and tracked Back/Forward in standalone desktop mode', async () => {
+    fetchPlayerMyDevice.mockResolvedValue({
+      folders: [],
+      playlists: [
+        { id: 'pl-1', name: 'Rehearsal A', folderId: null },
+      ],
+      playlistItemsByPlaylistId: {
+        'pl-1': [
+          {
+            id: 'pi-1',
+            mixId: 'mix-saved-1',
+            mix: {
+              id: 'mix-saved-1',
+              projectId: 'proj-1',
+              presetId: 'practice',
+              name: 'Tenor Line',
+              showId: 'show-1',
+              showName: 'Show One',
+              durationMs: 30000,
+            },
+          },
+        ],
+      },
+      mixes: [],
+    });
+
+    // 1. Browser mode: quiet 26px lyre mark (not wide wordmark) + active Home icon beside Search, no Back/Forward
+    await act(async () => {
+      view = render(
+        <MemoryRouter initialEntries={['/player']}>
+          <Routes>
+            <Route
+              path="/player/*"
+              element={(
+                <PlayerDashboard
+                  session={session}
+                  onLogout={vi.fn()}
+                  onSwitchToDawDashboard={vi.fn()}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const lyreBtn = view.container.querySelector('button[aria-label="Apollo"]');
+    expect(lyreBtn).toBeTruthy();
+    const lyreImg = lyreBtn.querySelector('img');
+    expect(lyreImg).toBeTruthy();
+    expect(lyreImg.className).toContain('h-[26px]');
+    expect(lyreImg.className).toContain('w-[26px]');
+    expect(lyreImg.getAttribute('src')).toContain('mark.svg');
+    expect(view.container.querySelector('button[aria-label="Go back"]')).toBeNull();
+    expect(view.container.querySelector('button[aria-label="Go forward"]')).toBeNull();
+
+    const homeBtn = view.container.querySelector('button[aria-label="Home"]');
+    expect(homeBtn).toBeTruthy();
+    expect(homeBtn.getAttribute('data-active')).toBe('true');
+
+    // Navigating to a playlist clears Home active state; clicking Home returns cleanly
+    const playlistBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+      (el) => el.textContent.includes('Rehearsal A')
+    );
+    await act(async () => {
+      playlistBtn.click();
+    });
+    expect(homeBtn.getAttribute('data-active')).toBe('false');
+    await act(async () => {
+      homeBtn.click();
+    });
+    expect(homeBtn.getAttribute('data-active')).toBe('true');
+
+    view.unmount();
+    view = null;
+
+    // 2. Standalone desktop mode: no lyre mark; Back/Forward buttons track in-app navigation accurately
+    window.Capacitor = { isNativePlatform: () => true };
+    try {
+      await act(async () => {
+        view = render(
+          <MemoryRouter initialEntries={['/player']}>
+            <Routes>
+              <Route
+                path="/player/*"
+                element={(
+                  <PlayerDashboard
+                    session={session}
+                    onLogout={vi.fn()}
+                    onSwitchToDawDashboard={vi.fn()}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        );
+      });
+
+      expect(view.container.querySelector('button[aria-label="Apollo"]')).toBeNull();
+      const backBtn = view.container.querySelector('button[aria-label="Go back"]');
+      const forwardBtn = view.container.querySelector('button[aria-label="Go forward"]');
+      expect(backBtn).toBeTruthy();
+      expect(forwardBtn).toBeTruthy();
+      expect(backBtn.disabled).toBe(true);
+      expect(forwardBtn.disabled).toBe(true);
+
+      // Navigate into playlist -> Back becomes enabled, Forward still disabled
+      const standalonePlaylistBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+        (el) => el.textContent.includes('Rehearsal A')
+      );
+      await act(async () => {
+        standalonePlaylistBtn.click();
+      });
+      expect(view.container.querySelector('h2')?.textContent).toBe('Rehearsal A');
+      expect(backBtn.disabled).toBe(false);
+      expect(forwardBtn.disabled).toBe(true);
+
+      // Click Back -> returns to Show One; Back disabled at root, Forward enabled
+      await act(async () => {
+        backBtn.click();
+      });
+      expect(view.container.querySelector('h2')?.textContent).toBe('Show One');
+      expect(backBtn.disabled).toBe(true);
+      expect(forwardBtn.disabled).toBe(false);
+
+      // Click Forward -> returns to Rehearsal A; Back enabled, Forward disabled
+      await act(async () => {
+        forwardBtn.click();
+      });
+      expect(view.container.querySelector('h2')?.textContent).toBe('Rehearsal A');
+      expect(backBtn.disabled).toBe(false);
+      expect(forwardBtn.disabled).toBe(true);
+    } finally {
+      delete window.Capacitor;
+      fetchPlayerMyDevice.mockResolvedValue({
+        folders: [],
+        playlists: [],
+        playlistItemsByPlaylistId: {},
+        myMixes: [],
+      });
+    }
   });
 });

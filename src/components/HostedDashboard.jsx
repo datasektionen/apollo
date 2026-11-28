@@ -33,11 +33,10 @@ import {
 } from '../utils/naming';
 import { PlaybackDevicesSettingsPanel } from './SettingsPanels';
 import { usePlaybackDeviceSettings } from '../hooks/usePlaybackDeviceSettings';
-import { BrandMark, BrandWordmark } from './BrandLogo';
+import { useIsStandalone } from '../hooks/useIsStandalone';
 import CreditsEditorDialog from './CreditsEditorDialog';
 import { getProjectCredits, getShowMetadata, saveProjectCredits, saveShowMetadata } from '../lib/serverApi';
 import { formatDurationMs } from '../utils/playerTime';
-import { isStandaloneApp } from '../utils/platform';
 import {
   getConfiguredShowId,
   getNoAccessMessage,
@@ -73,6 +72,7 @@ function HostedDashboard({
 }) {
   const inRouter = useInRouterContext();
   const navigate = inRouter ? useNavigate() : null;
+  const isStandalone = useIsStandalone();
   const [routerSearchParams, setRouterSearchParams] = inRouter ? useSearchParams() : [null, null];
   const urlShowId = routerSearchParams ? routerSearchParams.get('show') : null;
   const [newProjectName, setNewProjectName] = useState('');
@@ -345,16 +345,8 @@ function HostedDashboard({
     >
       {/* Unified Top Bar matching /player and /admin (extends dark surface under Android status bar) */}
       <header className="relative z-30 shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe">
-        <div className="flex h-16 items-center justify-between gap-3 px-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <h1 className="m-0 leading-none">
-            <BrandWordmark className="hidden h-8 sm:block" />
-            <BrandMark className="block h-7 w-7 sm:hidden" />
-          </h1>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-          {!isStandaloneApp() ? (
+        <div className="flex h-16 items-center justify-between sm:justify-end gap-2 sm:gap-2.5 px-4">
+          {!isStandalone ? (
             <a
               href="/download"
               onClick={(e) => {
@@ -465,7 +457,6 @@ function HostedDashboard({
               </div>
             ) : null}
           </div>
-        </div>
         </div>
       </header>
 

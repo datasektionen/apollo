@@ -1,6 +1,5 @@
 import React, { useRef } from 'react';
 import { Search, X, CircleUserRound } from 'lucide-react';
-import { BrandMark } from '../BrandLogo';
 import { PlayerSearchResults } from '../PlayerSearch';
 
 export function MobileSearchTab({
@@ -42,7 +41,6 @@ export function MobileSearchTab({
             <CircleUserRound size={20} />
           </button>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">Search</h1>
-          <BrandMark className="ml-auto h-6 w-6 opacity-90" alt="" />
         </div>
 
         {/* Obsidian Search Pill Input */}
