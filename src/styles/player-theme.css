@@ -12,7 +12,7 @@
 .player-theme[data-player-theme='dark-gold'] {
   color-scheme: dark;
 
-  /* Brand Gold Scale (extracted from src/assets/brand/mark.svg & wordmark.svg) */
+  /* Brand & UI Gold Scale (calibrated for UI contrast alongside b1d063c brand mark & wordmark) */
   --player-gold-900: #675328;
   --player-gold-800: #7a622e;
   --player-gold-700: #887037;
@@ -53,11 +53,10 @@
   --player-accent-border: rgba(198, 155, 57, 0.44);
   --player-accent-metallic: linear-gradient(
     135deg,
-    #887037 6%,
-    #c69b39 38%,
-    #d9b76d 52%,
-    #887037 89%,
-    #aa893c 100%
+    #705929 6%,
+    #d5b05d 38.5%,
+    #705929 89%,
+    #c2983d 100%
   );
   --player-hero-glow: linear-gradient(
     180deg,
