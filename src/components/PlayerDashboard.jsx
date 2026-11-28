@@ -604,6 +604,8 @@ function resolveGroupMixSelection(groupMixOptions, selectedGroupIds) {
   return null;
 }
 
+const PLAYER_TRACK_TABLE_GRID = 'grid-cols-[56px_minmax(0,1fr)_64px_34px]';
+
 function PlayerDashboard({
   session,
   onLogout,
@@ -4704,29 +4706,16 @@ function PlayerDashboard({
                       </button>
                     </div>
                   </header>
-                  {isPlaylistCollectionView ? (
-                    <div className="grid h-10 min-h-10 max-h-10 shrink-0 grid-cols-[44px_minmax(0,1fr)_64px_34px] items-center border-b border-[var(--player-border-subtle)] pl-6 pr-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
-                      <div className="translate-x-px">#</div>
-                      <div>Title</div>
-                      <div className="flex items-center justify-end">
-                        <span title="Length" aria-label="Length" className="inline-flex items-center">
-                          <Clock size={14} />
-                        </span>
-                      </div>
-                      <div />
+                  <div className={`grid h-[38px] min-h-[38px] max-h-[38px] shrink-0 ${PLAYER_TRACK_TABLE_GRID} items-center border-b border-[var(--player-border-subtle)] pl-6 pr-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]`}>
+                    <div className="pr-4 text-right">#</div>
+                    <div>Title</div>
+                    <div className="flex items-center justify-end">
+                      <span title="Length" aria-label="Length" className="inline-flex items-center">
+                        <Clock size={14} />
+                      </span>
                     </div>
-                  ) : (
-                    <div className="grid h-9 min-h-9 max-h-9 shrink-0 grid-cols-[72px_minmax(0,1fr)_64px_34px] items-center border-b border-[var(--player-border-subtle)] pl-6 pr-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
-                      <div className="pr-5 text-right">#</div>
-                      <div>Title</div>
-                      <div className="flex items-center justify-end">
-                        <span title="Length" aria-label="Length" className="inline-flex items-center">
-                          <Clock size={14} />
-                        </span>
-                      </div>
-                      <div />
-                    </div>
-                  )}
+                    <div />
+                  </div>
                   <div className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
                     {isPlaylistCollectionView ? (
                       <>
@@ -4848,13 +4837,13 @@ function PlayerDashboard({
                                 onDoubleClick={async () => {
                                   await handlePlayPlaylistRow(row);
                                 }}
-                                className={`player-track-row group relative grid grid-cols-[44px_minmax(0,1fr)_64px_34px] items-center rounded-lg pl-4 pr-0 py-2.5 min-h-[52px] text-sm cursor-default ${
+                                className={`player-track-row group relative grid ${PLAYER_TRACK_TABLE_GRID} items-center rounded-lg pl-4 pr-0 py-2 min-h-[54px] text-sm cursor-default ${
                                   row.unavailable ? 'text-[var(--player-text-disabled)]' : ''
                                 } ${
                                   isDraggedRow ? 'opacity-40 cursor-grabbing' : ''
                                 }`}
                               >
-                                <div className="flex items-center pl-0.5">
+                                <div className="flex items-center justify-end pr-4 min-w-0">
                                   {isActive && isPlaying ? (
                                     <span className="group-hover:hidden flex items-end gap-[2px] h-3.5" aria-hidden="true">
                                       <span className="player-eq-bar" />
@@ -4862,7 +4851,7 @@ function PlayerDashboard({
                                       <span className="player-eq-bar" />
                                     </span>
                                   ) : (
-                                    <span className={`group-hover:hidden tabular-nums text-xs ${
+                                    <span className={`group-hover:hidden truncate tabular-nums text-xs ${
                                       isActive ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
                                     }`}>
                                       {index + 1}
@@ -4884,7 +4873,7 @@ function PlayerDashboard({
                                   ) : null}
                                 </div>
                                 <div className="min-w-0">
-                                  <div className={`truncate font-medium ${
+                                  <div className={`truncate leading-5 font-medium ${
                                     row.unavailable
                                       ? 'text-[var(--player-text-disabled)]'
                                       : isActive
@@ -4895,7 +4884,7 @@ function PlayerDashboard({
                                   </div>
                                   {!row.unavailable && row.mix?.showName ? (
                                     canNavigateToShow ? (
-                                      <div className="min-w-0 truncate">
+                                      <div className="mt-0.5 min-w-0 truncate text-xs leading-4">
                                         <button
                                           type="button"
                                           draggable={false}
@@ -4904,14 +4893,14 @@ function PlayerDashboard({
                                             handleNavigateToShow(showId);
                                           }}
                                           onDoubleClick={(event) => event.stopPropagation()}
-                                          className="max-w-full truncate text-left text-xs text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] hover:underline cursor-pointer transition-colors"
+                                          className="max-w-full truncate text-left text-xs leading-4 text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] hover:underline cursor-pointer transition-colors"
                                           title={`Open ${row.mix.showName}`}
                                         >
                                           {row.mix.showName}
                                         </button>
                                       </div>
                                     ) : (
-                                      <div className="truncate text-xs text-[var(--player-text-secondary)]">
+                                      <div className="mt-0.5 truncate text-xs leading-4 text-[var(--player-text-secondary)]">
                                         {row.mix.showName}
                                       </div>
                                     )
@@ -4995,9 +4984,9 @@ function PlayerDashboard({
                                 handleHighlightRow(PLAYER_COLLECTION_TYPES.TUTTI, collectionId, index);
                                 setProjectContextMenu({ mix, x: event.clientX, y: event.clientY });
                               }}
-                              className="player-track-row group relative grid grid-cols-[72px_minmax(0,1fr)_64px_34px] items-center rounded-lg pl-4 pr-0 py-2 min-h-[48px] text-sm cursor-default"
+                              className={`player-track-row group relative grid ${PLAYER_TRACK_TABLE_GRID} items-center rounded-lg pl-4 pr-0 py-2 min-h-[54px] text-sm cursor-default`}
                             >
-                              <div className="flex items-center justify-end pr-5 min-w-0">
+                              <div className="flex items-center justify-end pr-4 min-w-0">
                                 {isActive && isPlaying ? (
                                   <span className="group-hover:hidden flex items-end gap-[2px] h-3.5" aria-hidden="true">
                                     <span className="player-eq-bar" />

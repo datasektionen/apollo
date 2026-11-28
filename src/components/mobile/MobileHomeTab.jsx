@@ -62,7 +62,7 @@ export function MobileHomeTab({
 
       {/* Editorial Show Hero (Typography-First, Stacked Parity with Playlist & Desktop) */}
       {!loading && tuttiMixes.length > 0 ? (
-        <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-3.5">
+        <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
           {showName ? (
             <>
               <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
@@ -73,10 +73,10 @@ export function MobileHomeTab({
               </h2>
             </>
           ) : null}
-          <p className="mt-1 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
+          <p className="mt-1.5 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
             {heroMeta}
           </p>
-          <div className={onToggleShuffle ? 'mt-3.5 grid grid-cols-2 gap-3' : 'mt-3.5 flex items-center gap-3'}>
+          <div className={onToggleShuffle ? 'mt-4 grid grid-cols-2 gap-3' : 'mt-4 flex items-center gap-3'}>
             <button
               type="button"
               onClick={() => {
@@ -129,7 +129,9 @@ export function MobileHomeTab({
             );
             const activeAndPlaying = isThisPlaying && isPlaying;
             const displayNumber = formatMusicalNumberForDisplay(mix.musicalNumber);
-            const subtitle = mix.showName || 'Choir number';
+            const subtitle = mix.showName && showName && mix.showName !== showName
+              ? mix.showName
+              : '';
             return (
               <div
                 key={mix.id}
@@ -164,14 +166,16 @@ export function MobileHomeTab({
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className={`truncate text-[15px] font-semibold ${
+                    <div className={`truncate text-[15px] leading-5 font-semibold ${
                       isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
                     }`}>
                       {mix.name || mix.projectName}
                     </div>
-                    <div className="mt-0.5 truncate text-xs text-[var(--player-text-secondary)]">
-                      {subtitle}
-                    </div>
+                    {subtitle ? (
+                      <div className="mt-0.5 truncate text-xs leading-4 text-[var(--player-text-secondary)]">
+                        {subtitle}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 

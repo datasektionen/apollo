@@ -294,7 +294,7 @@ export function MobileLibraryTab({
         </div>
 
         {/* Editorial Typographic Playlist Hero (Zero Fake Artwork) */}
-        <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-5 pb-5">
+        <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
           <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
             Playlist
           </div>
@@ -378,8 +378,8 @@ export function MobileLibraryTab({
                   role="button"
                   tabIndex={0}
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="flex w-6 shrink-0 items-center justify-center">
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <div className="flex w-9 shrink-0 items-center justify-end">
                       {activeAndPlaying ? (
                         <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
                           <span className="player-eq-bar" />
@@ -387,20 +387,20 @@ export function MobileLibraryTab({
                           <span className="player-eq-bar" />
                         </span>
                       ) : (
-                        <span className={`text-xs font-medium tabular-nums ${
-                          isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-muted)]'
+                        <span className={`truncate text-xs font-medium tabular-nums ${
+                          isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
                         }`}>
                           {idx + 1}
                         </span>
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className={`truncate text-[15px] font-semibold ${
+                      <div className={`truncate text-[15px] leading-5 font-semibold ${
                         isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
                       }`}>
                         {row.mix?.name || row.mix?.projectName || row.name || 'Mix Track'}
                       </div>
-                      <div className="mt-0.5 truncate text-xs text-[var(--player-text-secondary)]">
+                      <div className="mt-0.5 truncate text-xs leading-4 text-[var(--player-text-secondary)]">
                         {row.mix?.showName || 'Playlist item'}
                       </div>
                     </div>
@@ -452,7 +452,7 @@ export function MobileLibraryTab({
         </div>
 
         {/* Editorial Typographic Folder Hero */}
-        <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-5 pb-5">
+        <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
           <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
             Folder
           </div>

@@ -191,13 +191,14 @@ describe('PlayerDashboard mobile layout detection', () => {
       );
     });
 
-    // Verify track rendered on Home
+    // Verify track rendered on Home without repeating the show name inside the row
     expect(container.textContent).toContain('Choir Opening Song');
 
     // Click on the song row to trigger mobile playback
     const songRow = Array.from(container.querySelectorAll('div[role="button"]'))
       .find((el) => el.textContent.includes('Choir Opening Song'));
     expect(songRow).not.toBeNull();
+    expect(songRow.textContent).not.toContain('Show One');
 
     await act(async () => {
       songRow.dispatchEvent(new MouseEvent('click', { bubbles: true }));
