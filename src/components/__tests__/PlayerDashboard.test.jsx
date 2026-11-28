@@ -847,7 +847,7 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
     expect(heroShuffleBtn.querySelector('span.rounded-full')).toBeTruthy();
   });
 
-  it('shows quiet 26px lyre + explicit Home button in browser mode and tracked Back/Forward in standalone desktop mode', async () => {
+  it('shows 40px lyre matching header controls in browser mode and tracked Back/Forward in standalone desktop mode', async () => {
     fetchPlayerMyDevice.mockResolvedValue({
       folders: [],
       playlists: [
@@ -897,8 +897,8 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
     expect(lyreBtn).toBeTruthy();
     const lyreImg = lyreBtn.querySelector('img');
     expect(lyreImg).toBeTruthy();
-    expect(lyreImg.className).toContain('h-[26px]');
-    expect(lyreImg.className).toContain('w-[26px]');
+    expect(lyreImg.className).toContain('h-10');
+    expect(lyreImg.className).toContain('w-10');
     expect(lyreImg.getAttribute('src')).toContain('mark.svg');
     expect(view.container.querySelector('button[aria-label="Go back"]')).toBeNull();
     expect(view.container.querySelector('button[aria-label="Go forward"]')).toBeNull();
