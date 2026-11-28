@@ -5832,7 +5832,7 @@ function PlayerDashboard({
                 />
                 {sliderDragTooltip?.kind === 'master' && (
                   <div
-                    className="player-menu player-menu-active pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 min-w-[3.25rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded text-center z-50"
+                    className="player-menu player-menu-active pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 block h-[22px] min-w-[3.5rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded text-center z-50"
                     style={{ marginBottom: '4px' }}
                   >
                     {formatSliderValue('master', Number(sliderDragTooltip.value))}
@@ -5856,7 +5856,7 @@ function PlayerDashboard({
                         setSliderEditTooltip(null);
                       }
                     }}
-                    className="player-menu player-menu-editing absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded text-center focus:outline-none z-50"
+                    className="player-menu player-menu-editing absolute bottom-full left-1/2 -translate-x-1/2 block h-[22px] w-14 px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded text-center focus:outline-none z-50"
                     style={{ marginBottom: '4px' }}
                     autoFocus
                   />

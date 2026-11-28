@@ -1541,7 +1541,7 @@ function TrackList({
                       />
                       {dragTooltip?.entityId === row.nodeId && dragTooltip.type === 'volume' && (
                         <div
-                          className="player-menu player-menu-active pointer-events-none fixed min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
+                          className="player-menu player-menu-active pointer-events-none fixed block h-[22px] min-w-[4.5rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                           style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                         >
                           {formatDawVolumeDb(dragTooltip.value)}
@@ -1567,7 +1567,7 @@ function TrackList({
                               setEditTooltip(null);
                             }
                           }}
-                          className="player-menu player-menu-editing fixed w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
+                          className="player-menu player-menu-editing fixed block h-[22px] w-[4.5rem] px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                           style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                           autoFocus
                         />
@@ -1606,7 +1606,7 @@ function TrackList({
                       />
                       {dragTooltip?.entityId === row.nodeId && dragTooltip.type === 'pan' && (
                         <div
-                          className="player-menu player-menu-active pointer-events-none fixed min-w-[3.25rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
+                          className="player-menu player-menu-active pointer-events-none fixed block h-[22px] min-w-[3.25rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                           style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                         >
                           {formatDawPan(dragTooltip.value)}
@@ -1632,7 +1632,7 @@ function TrackList({
                               setEditTooltip(null);
                             }
                           }}
-                          className="player-menu player-menu-editing fixed w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
+                          className="player-menu player-menu-editing fixed block h-[22px] w-14 px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                           style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                           autoFocus
                         />
@@ -1900,7 +1900,7 @@ function TrackList({
                     />
                     {dragTooltip?.entityId === track.id && dragTooltip.type === 'volume' && (
                       <div
-                        className="player-menu player-menu-active pointer-events-none fixed min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
+                        className="player-menu player-menu-active pointer-events-none fixed block h-[22px] min-w-[4.5rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                         style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                       >
                         {formatDawVolumeDb(dragTooltip.value)}
@@ -1926,7 +1926,7 @@ function TrackList({
                             setEditTooltip(null);
                           }
                         }}
-                        className="player-menu player-menu-editing fixed w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
+                        className="player-menu player-menu-editing fixed block h-[22px] w-[4.5rem] px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                         style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                         autoFocus
                       />
@@ -1965,7 +1965,7 @@ function TrackList({
                     />
                     {dragTooltip?.entityId === track.id && dragTooltip.type === 'pan' && (
                       <div
-                        className="player-menu player-menu-active pointer-events-none fixed min-w-[3.25rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
+                        className="player-menu player-menu-active pointer-events-none fixed block h-[22px] min-w-[3.25rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                         style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                       >
                         {formatDawPan(dragTooltip.value)}
@@ -1991,7 +1991,7 @@ function TrackList({
                             setEditTooltip(null);
                           }
                         }}
-                        className="player-menu player-menu-editing fixed w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
+                        className="player-menu player-menu-editing fixed block h-[22px] w-14 px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                         style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                         autoFocus
                       />

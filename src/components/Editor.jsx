@@ -4661,7 +4661,7 @@ function Editor({
                               data-player-theme="dark-gold"
                               style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
                             >
-                              <div className="player-menu player-menu-active min-w-[4rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
+                              <div className="player-menu player-menu-active block h-[22px] min-w-[4rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
                                 {formatAdvancedMixSliderValue('focus', Number(advancedSliderDragTooltip.value))}
                               </div>
                             </div>,
@@ -4694,7 +4694,7 @@ function Editor({
                                     setAdvancedSliderEditTooltip(null);
                                   }
                                 }}
-                                className="player-menu player-menu-editing w-16 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                                className="player-menu player-menu-editing block h-[22px] w-16 px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none"
                                 autoFocus
                               />
                             </div>,
@@ -4747,7 +4747,7 @@ function Editor({
                               data-player-theme="dark-gold"
                               style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
                             >
-                              <div className="player-menu player-menu-active min-w-[3.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
+                              <div className="player-menu player-menu-active block h-[22px] min-w-[3.5rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
                                 {formatAdvancedMixSliderValue('pan', Number(advancedSliderDragTooltip.value))}
                               </div>
                             </div>,
@@ -4780,7 +4780,7 @@ function Editor({
                                     setAdvancedSliderEditTooltip(null);
                                   }
                                 }}
-                                className="player-menu player-menu-editing w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                                className="player-menu player-menu-editing block h-[22px] w-14 px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none"
                                 autoFocus
                               />
                             </div>,
@@ -4822,7 +4822,7 @@ function Editor({
                         >
                           <div
                             data-testid="daw-master-volume-tooltip"
-                            className="player-menu player-menu-active min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap"
+                            className="player-menu player-menu-active block h-[22px] min-w-[4.5rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap"
                           >
                             {formatDawVolumeDb(masterDragTooltip)}
                           </div>
@@ -4854,7 +4854,8 @@ function Editor({
                                 setMasterEditTooltip(null);
                               }
                             }}
-                            className="player-menu player-menu-editing w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                            data-testid="daw-master-volume-edit"
+                            className="player-menu player-menu-editing block h-[22px] w-[4.5rem] px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none"
                             autoFocus
                           />
                         </div>,

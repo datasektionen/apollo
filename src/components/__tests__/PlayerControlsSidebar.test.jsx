@@ -343,18 +343,19 @@ describe('PlayerControlsSidebar', () => {
     });
     expect(document.body.querySelector('[data-testid="collapsed-control-flyout"]')).toBeNull();
 
-    // In minimized mode, inactive Speed (1x) and Transpose (0 st) are dimmed with no active dot
-    const viewDim = render(
+    // In minimized mode, inactive Speed (1x) and Transpose (0 st) keep uniform icon color with no active dot
+    const viewUniform = render(
       <PlayerControlsSidebar
         playbackSpeed={1}
         transposeControlsEnabled={true}
         playbackTranspose={0}
       />
     );
-    expect(viewDim.container.querySelector('button[aria-label="Playback speed"]').className).toContain('opacity-45');
-    expect(viewDim.container.querySelector('button[aria-label="Pitch transpose"]').className).toContain('opacity-45');
-    expect(viewDim.container.querySelector('button[aria-label="Playback speed"] span.rounded-full')).toBeNull();
-    viewDim.unmount();
+    expect(viewUniform.container.querySelector('button[aria-label="Playback speed"]').className).not.toContain('opacity-45');
+    expect(viewUniform.container.querySelector('button[aria-label="Pitch transpose"]').className).not.toContain('opacity-45');
+    expect(viewUniform.container.querySelector('button[aria-label="Playback speed"] span.rounded-full')).toBeNull();
+    expect(viewUniform.container.querySelector('button[aria-label="Pitch transpose"] svg.lucide-music')).toBeTruthy();
+    viewUniform.unmount();
 
     view.unmount();
     vi.useRealTimers();

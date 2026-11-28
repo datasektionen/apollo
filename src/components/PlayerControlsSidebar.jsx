@@ -6,7 +6,7 @@ import {
   HeadphoneOff,
   Headphones,
   Metronome,
-  Music2,
+  Music,
   PanelRightClose,
   PanelRightOpen,
   Scale,
@@ -1016,7 +1016,7 @@ export function PlayerControlsSidebar({
                     onBlur={() => closeCollapsedHover('speed')}
                     disabled={isRendering}
                     data-active={isSpeedActive ? 'true' : 'false'}
-                    className={`${iconButtonClass} ${fullyMinimized && !isSpeedActive ? 'opacity-45 hover:opacity-100' : ''}`}
+                    className={iconButtonClass}
                     title={fullyMinimized ? undefined : `Playback speed: ${speedFormatted} (click for ${nextSpeedFormatted})`}
                     aria-label="Playback speed"
                   >
@@ -1108,7 +1108,7 @@ export function PlayerControlsSidebar({
                     onBlur={() => closeCollapsedHover('transpose')}
                     disabled={isRendering}
                     data-active={isTransposeActive ? 'true' : 'false'}
-                    className={`${iconButtonClass} ${fullyMinimized && !isTransposeActive ? 'opacity-45 hover:opacity-100' : ''}`}
+                    className={iconButtonClass}
                     title={fullyMinimized
                       ? undefined
                       : (isTransposeActive
@@ -1116,7 +1116,7 @@ export function PlayerControlsSidebar({
                         : `Pitch transpose: ${transposeFormatted} (click to restore ${formatPlaybackTranspose(lastPlaybackTranspose || 1)})`)}
                     aria-label="Pitch transpose"
                   >
-                    <Music2 size={20} />
+                    <Music size={20} />
                   </button>
                 </div>
 
