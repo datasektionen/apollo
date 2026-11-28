@@ -635,4 +635,68 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     await act(async () => { navRef(-1); });
     expect(container.querySelector('h1')?.textContent).toBe('Home');
   });
+
+  it('supports inline tap-to-edit on mobile readouts, gold pulse on icon tap, and Fixed Pan parity when Focus is Solo/Omitted', async () => {
+    vi.useFakeTimers();
+    const onSetPlaybackSpeed = vi.fn();
+    const onToggleSpeed = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MobileNowPlayingModal
+          isOpen={true}
+          onClose={() => {}}
+          activeQueueItem={mockQueueItem}
+          isPlaying={true}
+          currentTimeSec={12}
+          durationSec={180}
+          playbackSpeed={1}
+          onSetPlaybackSpeed={onSetPlaybackSpeed}
+          onToggleSpeed={onToggleSpeed}
+          practiceFocusControl={0}
+          practicePanRange={100}
+        />
+      );
+    });
+
+    // When practiceFocusControl is 0 ('omitted'), Practice Pan shows 'Fixed' and is disabled
+    const panReadout = container.querySelector('[data-mobile-control-readout="pan"]');
+    expect(panReadout?.textContent).toBe('Fixed');
+    expect(container.querySelector('input[aria-label="Practice Pan Range Slider"]')?.disabled).toBe(true);
+
+    // Tapping speed icon pulses the readout gold
+    const speedReadout = container.querySelector('[data-mobile-control-readout="speed"]');
+    expect(speedReadout?.getAttribute('data-active-feedback')).toBe('false');
+    await act(async () => {
+      container.querySelector('button[aria-label="Step playback speed"]').click();
+    });
+    expect(onToggleSpeed).toHaveBeenCalledTimes(1);
+    expect(speedReadout?.getAttribute('data-active-feedback')).toBe('true');
+
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(speedReadout?.getAttribute('data-active-feedback')).toBe('false');
+
+    // Tapping speed readout opens inline numeric input and commits parsed value on blur
+    await act(async () => {
+      speedReadout.click();
+    });
+    const speedInput = container.querySelector('input[data-mobile-control-edit="speed"]');
+    expect(speedInput).not.toBeNull();
+    expect(speedInput.value).toBe('1x');
+
+    await act(async () => {
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+      descriptor.set.call(speedInput, '0.85x');
+      speedInput.dispatchEvent(new Event('input', { bubbles: true }));
+      speedInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => {
+      speedInput.blur();
+    });
+    expect(onSetPlaybackSpeed).toHaveBeenCalledWith(0.85);
+
+    vi.useRealTimers();
+  });
 });

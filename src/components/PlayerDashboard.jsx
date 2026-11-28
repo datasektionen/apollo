@@ -54,11 +54,16 @@ import { useIsStandalone } from '../hooks/useIsStandalone';
 import { usePlayerNavHistory } from '../hooks/usePlayerNavHistory';
 import MobilePlayerView from './mobile/MobilePlayerView';
 import {
+  formatPercentValue,
   formatPlaybackSpeed,
+  formatPlaybackSpeedDisplay,
   formatPlaybackTranspose,
+  formatPracticeFocusValue,
   getNextPlaybackSpeed,
+  parsePercentInput,
   parsePlaybackSpeedInput,
   parsePlaybackTransposeInput,
+  parsePracticeFocusInput,
   readControlsSidebarSettings,
   writeControlsSidebarSettings,
 } from '../utils/playerControlsSidebar';
@@ -854,6 +859,8 @@ function PlayerDashboard({
   const libraryContextMenuRef = useRef(null);
   const projectContextMenuRef = useRef(null);
   const sliderDragRef = useRef(null);
+  const lastSliderTapRef = useRef(null);
+  const pendingDoubleClickRevertRef = useRef(null);
   const timelineScrubRef = useRef({
     active: false,
     gestureId: 0,
@@ -1427,6 +1434,15 @@ function PlayerDashboard({
           writeControlsSidebarSettings({ lastPlaybackTranspose: finalValue });
         }
         void audioManager.setTransposeSemitones(finalValue || 0);
+      }
+      if (drag && !drag.moved) {
+        lastSliderTapRef.current = {
+          kind: drag.kind,
+          initialValue: drag.initialValueBeforeClick,
+          timestamp: Date.now(),
+        };
+      } else {
+        lastSliderTapRef.current = null;
       }
       sliderDragRef.current = null;
       setSliderDragTooltip(null);
@@ -2555,8 +2571,20 @@ function PlayerDashboard({
   }, [isRendering]);
 
   const beginSliderDrag = useCallback((event, config) => {
-    if (event.button !== 0 || event.detail > 1) return;
+    if (event.button !== 0) return;
+    if (event.detail > 1) {
+      const lastTap = lastSliderTapRef.current;
+      if (lastTap && lastTap.kind === config.kind && (Date.now() - lastTap.timestamp) < 600) {
+        pendingDoubleClickRevertRef.current = {
+          kind: config.kind,
+          initialValue: lastTap.initialValue,
+        };
+      }
+      lastSliderTapRef.current = null;
+      return;
+    }
     event.preventDefault();
+    pendingDoubleClickRevertRef.current = null;
     const {
       kind,
       value,
@@ -2596,22 +2624,22 @@ function PlayerDashboard({
   }, [applySliderDragValue, resolvePracticeFocusIndexFromSlider]);
 
   const formatSliderValue = useCallback((kind, value) => {
-    if (kind === 'master' || kind === 'metronome') {
-      return `${Math.round(Math.max(0, Math.min(100, value)))}`;
+    if (kind === 'master') {
+      return formatPercentValue(value, { min: 0, max: 100 });
+    }
+    if (kind === 'metronome') {
+      return formatPercentValue(value, { muted: Number(value) <= 0, min: 0, max: 100 });
     }
     if (kind === 'speed') {
-      return formatPlaybackSpeed(value);
+      return formatPlaybackSpeedDisplay(value);
     }
     if (kind === 'transpose') {
       return formatPlaybackTranspose(value);
     }
     if (kind === 'focus') {
-      const step = getPracticeFocusStep(value);
-      if (step === 'omitted') return 'Omitted';
-      if (step === 'solo') return 'Solo';
-      return `${step > 0 ? '+' : ''}${step}`;
+      return formatPracticeFocusValue(getPracticeFocusStep(value));
     }
-    return `${Math.round(value)}`;
+    return formatPercentValue(value, { min: 0, max: 200 });
   }, [getPracticeFocusStep]);
 
   const parseSliderInput = useCallback((kind, rawText) => {
@@ -2623,39 +2651,46 @@ function PlayerDashboard({
       return parsePlaybackTransposeInput(text);
     }
     if (kind === 'master' || kind === 'metronome') {
-      if (!text) return null;
-      const parsed = Number.parseFloat(text);
-      if (!Number.isFinite(parsed)) return null;
-      return Math.max(0, Math.min(100, Math.round(parsed)));
+      if (text.toLowerCase() === 'muted') return 0;
+      return parsePercentInput(text, { min: 0, max: 100 });
     }
-    if (!text) return null;
     if (kind === 'focus') {
-      const normalized = text.toLowerCase();
-      if (normalized === 'omitted') return PRACTICE_FOCUS_MIN_INDEX;
-      if (normalized === 'solo') return PRACTICE_FOCUS_MAX_INDEX;
-      const parsed = Number.parseFloat(text);
-      if (!Number.isFinite(parsed)) return null;
-      let nearest = PRACTICE_FOCUS_NUMERIC_STEPS[0];
-      let nearestDistance = Math.abs(parsed - nearest);
-      PRACTICE_FOCUS_NUMERIC_STEPS.forEach((candidate) => {
-        const distance = Math.abs(parsed - candidate);
-        if (distance < nearestDistance) {
-          nearest = candidate;
-          nearestDistance = distance;
-        }
+      return parsePracticeFocusInput(text, {
+        steps: PRACTICE_FOCUS_STEPS,
+        numericSteps: PRACTICE_FOCUS_NUMERIC_STEPS,
+        minIndex: PRACTICE_FOCUS_MIN_INDEX,
+        maxIndex: PRACTICE_FOCUS_MAX_INDEX,
       });
-      return PRACTICE_FOCUS_STEPS.findIndex((step) => step === nearest);
     }
-    const parsed = Number.parseFloat(text);
-    if (!Number.isFinite(parsed)) return null;
-    return Math.max(0, Math.min(200, Math.round(parsed)));
+    return parsePercentInput(text, { min: 0, max: 200 });
   }, []);
 
   const openSliderEdit = useCallback((kind, value, disabled) => {
+    const pendingRevert = pendingDoubleClickRevertRef.current;
+    pendingDoubleClickRevertRef.current = null;
     if (disabled) return;
+    let effectiveValue = value;
+    if (pendingRevert && pendingRevert.kind === kind && Number.isFinite(Number(pendingRevert.initialValue))) {
+      effectiveValue = pendingRevert.initialValue;
+      if (kind === 'master') setVolume(effectiveValue);
+      if (kind === 'metronome') setMetronomeVolume(effectiveValue);
+      if (kind === 'pan') setPracticePanRange(effectiveValue);
+      if (kind === 'speed') {
+        setPlaybackSpeed(effectiveValue);
+        const current = realtimePlaybackRef.current;
+        void audioManager.setPlaybackRate(Number(effectiveValue) || 1.0, current?.project, { forceReschedule: true });
+      }
+      if (kind === 'transpose') {
+        setPlaybackTranspose(effectiveValue);
+        void audioManager.setTransposeSemitones(Number(effectiveValue) || 0);
+      }
+    }
+    const editText = kind === 'metronome' && Number(effectiveValue) <= 0
+      ? '0%'
+      : formatSliderValue(kind, effectiveValue);
     setSliderEditTooltip({
       kind,
-      text: formatSliderValue(kind, value),
+      text: editText,
     });
   }, [formatSliderValue]);
 
@@ -5797,8 +5832,8 @@ function PlayerDashboard({
                 />
                 {sliderDragTooltip?.kind === 'master' && (
                   <div
-                    className="player-menu absolute bottom-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs tabular-nums rounded text-center z-50"
-                    style={{ marginBottom: '2px' }}
+                    className="player-menu player-menu-active pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 min-w-[3.25rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded text-center z-50"
+                    style={{ marginBottom: '4px' }}
                   >
                     {formatSliderValue('master', Number(sliderDragTooltip.value))}
                   </div>
@@ -5821,8 +5856,8 @@ function PlayerDashboard({
                         setSliderEditTooltip(null);
                       }
                     }}
-                    className="player-menu absolute bottom-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs tabular-nums rounded text-center focus:outline-none z-50"
-                    style={{ marginBottom: '2px' }}
+                    className="player-menu player-menu-editing absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded text-center focus:outline-none z-50"
+                    style={{ marginBottom: '4px' }}
                     autoFocus
                   />
                 )}

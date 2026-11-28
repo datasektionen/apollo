@@ -97,7 +97,7 @@ export function MobileControlsDrawer({
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-[var(--player-border-subtle)] pb-3">
           <div className="flex items-center gap-2">
-            <Sliders size={18} className="text-[var(--player-accent-text)]" />
+            <Sliders size={18} className="text-[var(--player-text-secondary)]" />
             <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--player-text-primary)]">
               Controls
             </h2>
@@ -117,7 +117,7 @@ export function MobileControlsDrawer({
           <div className="space-y-1.5">
             <div className="flex justify-between items-center text-xs font-semibold">
               <span className="text-[var(--player-text-secondary)]">Metronome</span>
-              <span className={`font-bold tabular-nums ${isMetronomeMuted ? 'text-[var(--player-text-muted)]' : 'text-[var(--player-accent-text)]'}`}>
+              <span className={`font-bold tabular-nums ${isMetronomeMuted ? 'text-[var(--player-text-muted)]' : 'text-[var(--player-text-primary)]'}`}>
                 {isMetronomeMuted ? 'Muted' : `${Math.round(effectiveMetronome)}%`}
               </span>
             </div>
@@ -156,7 +156,7 @@ export function MobileControlsDrawer({
         <div className={`space-y-1.5 ${hasRealtimeMetronome ? 'border-t border-[var(--player-border-subtle)] pt-3.5' : ''}`}>
           <div className="flex justify-between items-center text-xs font-semibold">
             <span className="text-[var(--player-text-secondary)]">Practice Focus</span>
-            <span className={`font-bold tabular-nums ${isFocusActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'}`}>
+            <span className="font-bold tabular-nums text-[var(--player-text-primary)]">
               {formatFocusLabel(focusStep)}
             </span>
           </div>
@@ -193,7 +193,7 @@ export function MobileControlsDrawer({
         <div className="space-y-1.5 border-t border-[var(--player-border-subtle)] pt-3.5">
           <div className="flex justify-between items-center text-xs font-semibold">
             <span className="text-[var(--player-text-secondary)]">Playback Speed</span>
-            <span className={`font-bold tabular-nums ${isSpeedActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'}`}>
+            <span className="font-bold tabular-nums text-[var(--player-text-primary)]">
               {formatPlaybackSpeed(playbackSpeed)}x
             </span>
           </div>
@@ -225,7 +225,7 @@ export function MobileControlsDrawer({
         <div className="space-y-1.5 border-t border-[var(--player-border-subtle)] pt-3.5">
           <div className="flex justify-between items-center text-xs font-semibold">
             <span className="text-[var(--player-text-secondary)]">Pitch Transpose</span>
-            <span className={`font-bold tabular-nums ${isTransposeActive ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'}`}>
+            <span className="font-bold tabular-nums text-[var(--player-text-primary)]">
               {formatPlaybackTranspose(playbackTranspose)}
             </span>
           </div>

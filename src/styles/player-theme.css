@@ -245,6 +245,17 @@
   box-shadow: var(--player-shadow-popover);
 }
 
+.player-theme .player-menu.player-menu-active,
+.player-theme.player-menu.player-menu-active {
+  border-color: var(--player-accent-border);
+  color: var(--player-accent-text);
+}
+
+.player-theme .player-menu.player-menu-editing,
+.player-theme.player-menu.player-menu-editing {
+  border-color: var(--player-accent-border);
+}
+
 .player-theme .player-menu-item {
   border-radius: 0.45rem;
   color: var(--player-text-primary);

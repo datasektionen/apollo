@@ -130,6 +130,7 @@ export function PracticeFocusSlider({
   touch = false,
   onChangeIndex,
   onDragIndexChange,
+  onDragStateChange,
   onDoubleClick,
   ariaLabel = 'Practice focus slider',
   inputAriaLabel,
@@ -147,6 +148,8 @@ export function PracticeFocusSlider({
   const lastMoveEventRef = useRef(null);
   const movedDuringDragRef = useRef(false);
   const startClientXRef = useRef(0);
+  const lastTapInitialIndexRef = useRef(null);
+  const prevDraggingRef = useRef(false);
   const pointerFocusingRef = useRef(false);
   const pointerFocusedRef = useRef(false);
   const rawShadowId = useId();
@@ -276,6 +279,9 @@ export function PracticeFocusSlider({
     lastMoveEventRef.current = nativeEvent;
     if (Math.abs(event.clientX - startClientXRef.current) >= 2) {
       movedDuringDragRef.current = true;
+      if (lastTapInitialIndexRef.current) {
+        lastTapInitialIndexRef.current.moved = true;
+      }
     }
     const svgX = toSvgX(event.clientX);
     const nextIdx = movedDuringDragRef.current
@@ -476,6 +482,11 @@ export function PracticeFocusSlider({
     dragPointerTypeRef.current = pointerType;
     movedDuringDragRef.current = false;
     startClientXRef.current = event.clientX;
+    lastTapInitialIndexRef.current = {
+      index: visual.safeIndex,
+      moved: false,
+      timestamp: Date.now(),
+    };
     setDragging(true);
     try {
       containerRef.current?.setPointerCapture?.(event.pointerId);
@@ -485,6 +496,12 @@ export function PracticeFocusSlider({
     const svgX = toSvgX(event.clientX);
     emitChange(resolveClickIndex(svgX), true);
   };
+
+  useEffect(() => {
+    if (prevDraggingRef.current === dragging) return;
+    prevDraggingRef.current = dragging;
+    onDragStateChange?.(dragging);
+  }, [dragging, onDragStateChange]);
 
   useEffect(() => {
     if (!dragging || typeof window === 'undefined') return undefined;
@@ -681,7 +698,15 @@ export function PracticeFocusSlider({
       }}
       onKeyDown={handleKeyDown}
       onDoubleClick={() => {
-        if (!disabled) onDoubleClick?.();
+        if (disabled) return;
+        const tap = lastTapInitialIndexRef.current;
+        lastTapInitialIndexRef.current = null;
+        if (tap && !tap.moved && (Date.now() - tap.timestamp) < 550 && tap.index !== visual.safeIndex) {
+          onChangeIndex?.(tap.index);
+          onDoubleClick?.(tap.index);
+          return;
+        }
+        onDoubleClick?.();
       }}
       className={`relative flex items-center select-none overflow-visible focus:outline-none ${
         touch ? 'touch-pan-y' : 'touch-none'

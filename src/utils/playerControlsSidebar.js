@@ -203,6 +203,57 @@ export function formatPlaybackSpeed(speed) {
   return String(rounded);
 }
 
+export function formatPlaybackSpeedDisplay(speed) {
+  return `${formatPlaybackSpeed(speed)}x`;
+}
+
+export function formatPracticeFocusValue(step) {
+  if (step === 'omitted') return 'Omitted';
+  if (step === 'solo') return 'Solo';
+  const numeric = Number(step);
+  if (!Number.isFinite(numeric) || numeric === 0) return '0 dB';
+  return `${numeric > 0 ? '+' : ''}${numeric} dB`;
+}
+
+export function formatPercentValue(value, { muted = false, fixed = false, min = 0, max = 100 } = {}) {
+  if (fixed) return 'Fixed';
+  if (muted) return 'Muted';
+  const numeric = Number(value);
+  const clamped = Number.isFinite(numeric) ? Math.max(min, Math.min(max, Math.round(numeric))) : min;
+  return `${clamped}%`;
+}
+
+export function parsePercentInput(rawText, { min = 0, max = 100 } = {}) {
+  const text = String(rawText || '').trim();
+  if (!text) return null;
+  const cleaned = text.replace(/%$/i, '').trim();
+  const parsed = Number.parseFloat(cleaned);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(min, Math.min(max, Math.round(parsed)));
+}
+
+export function parsePracticeFocusInput(rawText, { steps, numericSteps, minIndex, maxIndex }) {
+  const text = String(rawText || '').trim();
+  if (!text) return null;
+  const normalized = text.toLowerCase();
+  if (normalized === 'omitted') return minIndex;
+  if (normalized === 'solo') return maxIndex;
+  const cleaned = text.replace(/\s*db$/i, '').trim();
+  const parsed = Number.parseFloat(cleaned);
+  if (!Number.isFinite(parsed) || !Array.isArray(numericSteps) || !numericSteps.length) return null;
+  let nearest = numericSteps[0];
+  let nearestDistance = Math.abs(parsed - nearest);
+  numericSteps.forEach((candidate) => {
+    const distance = Math.abs(parsed - candidate);
+    if (distance < nearestDistance) {
+      nearest = candidate;
+      nearestDistance = distance;
+    }
+  });
+  const idx = steps.findIndex((step) => step === nearest);
+  return idx >= 0 ? idx : null;
+}
+
 export function parsePlaybackSpeedInput(rawText) {
   const text = String(rawText || '').trim();
   if (!text) return null;

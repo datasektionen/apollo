@@ -31,6 +31,7 @@ export function PlayerRangeSlider({
   onPointerDown,
   onPointerUp,
   onPointerCancel,
+  onDragStateChange,
   ariaLabel,
   title,
   className = 'w-full h-5',
@@ -38,6 +39,7 @@ export function PlayerRangeSlider({
   const rootRef = useRef(null);
   const gestureRef = useRef(null);
   const cleanupRef = useRef(null);
+  const prevActiveDragRef = useRef(false);
   const [pointerDragging, setPointerDragging] = useState(false);
 
   const numericMin = Number(min);
@@ -280,6 +282,11 @@ export function PlayerRangeSlider({
   const hasSecondaryDot = secondaryDotPercent != null && !disabled && Number.isFinite(Number(secondaryDotPercent));
   const clampedDotPct = hasSecondaryDot ? clamp(Number(secondaryDotPercent), 0, 100) : 0;
   const activeDrag = Boolean(!disabled && (isDragging || pointerDragging));
+  useEffect(() => {
+    if (prevActiveDragRef.current === activeDrag) return;
+    prevActiveDragRef.current = activeDrag;
+    onDragStateChange?.(activeDrag);
+  }, [activeDrag, onDragStateChange]);
   const inputModeClass = readOnly
     ? 'player-range-custom'
     : (touch ? 'player-range-native player-range-touch' : 'player-range-native');

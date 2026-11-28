@@ -26,14 +26,23 @@ import { formatMusicalNumberForDisplay } from '../../utils/naming';
 import { PLAYER_LOOP_MODES } from '../../types/player';
 import {
   ADVANCED_MIX_PRACTICE_FOCUS_STEPS,
+  ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS,
+  ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX,
+  ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX,
   ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX,
 } from '../../utils/advancedMix';
 import {
   PLAYBACK_SPEED_DRAG_BOUNDS,
   PLAYBACK_TRANSPOSE_BOUNDS,
-  formatPlaybackSpeed,
+  formatPercentValue,
+  formatPlaybackSpeedDisplay,
   formatPlaybackTranspose,
+  formatPracticeFocusValue,
   getNextPlaybackSpeed,
+  parsePercentInput,
+  parsePlaybackSpeedInput,
+  parsePlaybackTransposeInput,
+  parsePracticeFocusInput,
 } from '../../utils/playerControlsSidebar';
 import { getPlacedLyricLines } from '../../utils/lyricTimeline';
 import { getProjectCredits } from '../../lib/serverApi';
@@ -41,54 +50,102 @@ import PlayerLyricsView from '../PlayerLyricsView';
 import PlayerRangeSlider from '../PlayerRangeSlider';
 import PracticeFocusSlider from '../PracticeFocusSlider';
 
-function formatFocusBadge(step) {
-  if (step === 'omitted') return 'Omitted';
-  if (step === 'solo') return 'Solo';
-  const numeric = Number(step);
-  if (!Number.isFinite(numeric)) return '0 dB';
-  if (numeric === 0) return '0 dB';
-  return `${numeric > 0 ? '+' : ''}${numeric} dB`;
-}
+const MOBILE_PULSE_MS = 650;
 
 function MobileSliderControl({
+  kind,
   label,
   readout,
-  active = false,
+  muted = false,
+  disabled = false,
   danger = false,
+  isDragging = false,
+  isPulsing = false,
+  isEditing = false,
+  editText = '',
+  onStartEdit,
+  onEditChange,
+  onCommitEdit,
+  onCancelEdit,
   icon: Icon,
   iconLabel,
   onIconClick,
   children,
   divider = false,
 }) {
+  const isHighlighted = isDragging || isPulsing;
+  const readoutColorClass = isHighlighted
+    ? 'text-[var(--player-accent-text)] border-[var(--player-accent-border)] bg-[var(--player-accent-soft)]'
+    : danger
+      ? 'text-[var(--player-danger)] border-transparent'
+      : muted
+        ? 'text-[var(--player-text-muted)] border-transparent'
+        : 'text-[var(--player-text-primary)] border-transparent';
+
   return (
-    <div className={`space-y-1 ${divider ? 'border-t border-[var(--player-border-subtle)] pt-2.5' : ''}`}>
+    <div className={`space-y-1.5 ${divider ? 'border-t border-[var(--player-border-subtle)] pt-2.5' : ''}`}>
       <div className="flex items-center justify-between gap-2 text-xs font-semibold">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={onIconClick}
+            disabled={disabled}
             aria-label={iconLabel}
             title={iconLabel}
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors active:scale-95 ${
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
               danger
                 ? 'text-[var(--player-danger)]'
-                : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+                : muted
+                  ? 'text-[var(--player-text-secondary)] opacity-45 hover:opacity-80'
+                  : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
             }`}
           >
             <Icon size={16} />
           </button>
           <span className="truncate text-[var(--player-text-secondary)]">{label}</span>
         </div>
-        <span
-          className={`shrink-0 tabular-nums font-bold ${
-            danger
-              ? 'text-[var(--player-danger)]'
-              : 'text-[var(--player-text-primary)]'
-          }`}
-        >
-          {readout}
-        </span>
+
+        {isEditing ? (
+          <input
+            type="text"
+            inputMode="decimal"
+            value={editText}
+            onChange={(event) => onEditChange?.(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            onBlur={onCommitEdit}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                onCancelEdit?.();
+              }
+            }}
+            aria-label={`Edit ${label}`}
+            data-mobile-control-edit={kind}
+            className="h-6 w-20 shrink-0 rounded border border-[var(--player-accent-border)] bg-[var(--player-bg-elevated)] px-1.5 text-right text-xs font-bold tabular-nums text-[var(--player-text-primary)] focus:outline-none"
+            autoFocus
+          />
+        ) : disabled || !onStartEdit ? (
+          <span
+            data-mobile-control-readout={kind}
+            data-active-feedback={isHighlighted ? 'true' : 'false'}
+            className={`shrink-0 rounded border px-1.5 py-0.5 tabular-nums font-bold transition-colors duration-200 ${readoutColorClass}`}
+          >
+            {readout}
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={onStartEdit}
+            data-mobile-control-readout={kind}
+            data-active-feedback={isHighlighted ? 'true' : 'false'}
+            className={`shrink-0 rounded border px-1.5 py-0.5 -mr-1.5 tabular-nums font-bold transition-colors duration-200 cursor-text active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--player-focus-ring)] ${readoutColorClass}`}
+          >
+            {readout}
+          </button>
+        )}
       </div>
       <div className="relative flex min-w-0 items-center px-0.5">
         {children}
@@ -294,8 +351,32 @@ export function MobileNowPlayingModal({
   const previousMetronomeRef = useRef(metronomeVolume || 80);
   const previousTransposeRef = useRef(1);
   const previousNumericFocusRef = useRef(ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX);
+  const pulseTimerRef = useRef(null);
   const [creditsState, setCreditsState] = useState({ status: 'idle', data: null, error: '' });
   const [localLyricsFullscreen, setLocalLyricsFullscreen] = useState(false);
+  const [draggingKind, setDraggingKind] = useState(null);
+  const [pulsingKind, setPulsingKind] = useState(null);
+  const [mobileEdit, setMobileEdit] = useState(null);
+
+  useEffect(() => () => {
+    if (pulseTimerRef.current != null) clearTimeout(pulseTimerRef.current);
+  }, []);
+
+  const triggerMobilePulse = (kind) => {
+    if (pulseTimerRef.current != null) clearTimeout(pulseTimerRef.current);
+    setPulsingKind(kind);
+    pulseTimerRef.current = setTimeout(() => {
+      setPulsingKind(null);
+      pulseTimerRef.current = null;
+    }, MOBILE_PULSE_MS);
+  };
+
+  const handleSliderDragChange = (kind, isDraggingNow) => {
+    setDraggingKind((prev) => (isDraggingNow ? kind : (prev === kind ? null : prev)));
+    if (isDraggingNow) {
+      setMobileEdit(null);
+    }
+  };
 
   const isLyricsFullscreen = controlledLyricsFullscreen !== undefined
     ? Boolean(controlledLyricsFullscreen)
@@ -371,10 +452,11 @@ export function MobileNowPlayingModal({
     )
   );
   const focusStep = focusSteps[clampedFocusIdx];
-  const focusLabel = formatFocusBadge(focusStep);
+  const focusLabel = formatPracticeFocusValue(focusStep);
   const FocusIcon = focusStep === 'omitted'
     ? HeadphoneOff
     : (focusStep === 'solo' ? Headphones : Scale);
+  const panControlDisabled = focusStep === 'omitted' || focusStep === 'solo';
 
   const clampedSpeed = Math.max(
     PLAYBACK_SPEED_DRAG_BOUNDS.MIN,
@@ -410,6 +492,7 @@ export function MobileNowPlayingModal({
   const seekPct = durationSec > 0 ? Math.min(100, Math.max(0, (seekVal / durationSec) * 100)) : 0;
 
   const handleFocusIconClick = () => {
+    triggerMobilePulse('focus');
     if (onTogglePracticeFocus) {
       onTogglePracticeFocus();
       return;
@@ -427,6 +510,8 @@ export function MobileNowPlayingModal({
   };
 
   const handlePanIconClick = () => {
+    if (panControlDisabled) return;
+    triggerMobilePulse('pan');
     if (onTogglePracticePanRange) {
       onTogglePracticePanRange();
       return;
@@ -436,6 +521,7 @@ export function MobileNowPlayingModal({
   };
 
   const handleSpeedIconClick = () => {
+    triggerMobilePulse('speed');
     if (onToggleSpeed) {
       onToggleSpeed();
       return;
@@ -444,6 +530,7 @@ export function MobileNowPlayingModal({
   };
 
   const handleTransposeIconClick = () => {
+    triggerMobilePulse('transpose');
     if (onToggleTranspose) {
       onToggleTranspose();
       return;
@@ -458,6 +545,7 @@ export function MobileNowPlayingModal({
   };
 
   const handleMetronomeIconClick = () => {
+    triggerMobilePulse('metronome');
     if (onToggleMetronomeMute) {
       onToggleMetronomeMute();
       return;
@@ -468,6 +556,40 @@ export function MobileNowPlayingModal({
       previousMetronomeRef.current = effectiveMetronome;
       onSetMetronomeVolume?.(0);
     }
+  };
+
+  const openMobileEdit = (kind, initialText) => {
+    setMobileEdit({ kind, text: initialText });
+  };
+
+  const commitMobileEdit = () => {
+    if (!mobileEdit) return;
+    const { kind, text } = mobileEdit;
+    const trimmed = String(text || '').trim();
+    if (kind === 'metronome') {
+      const parsed = trimmed.toLowerCase() === 'muted'
+        ? 0
+        : parsePercentInput(trimmed, { min: 0, max: 100 });
+      if (parsed !== null) onSetMetronomeVolume?.(parsed);
+    } else if (kind === 'focus') {
+      const parsed = parsePracticeFocusInput(trimmed, {
+        steps: focusSteps,
+        numericSteps: ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS,
+        minIndex: ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX,
+        maxIndex: ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX,
+      });
+      if (parsed !== null) onSetPracticeFocusControl?.(parsed);
+    } else if (kind === 'pan') {
+      const parsed = parsePercentInput(trimmed, { min: 0, max: 200 });
+      if (parsed !== null) onSetPracticePanRange?.(parsed);
+    } else if (kind === 'speed') {
+      const parsed = parsePlaybackSpeedInput(trimmed);
+      if (parsed !== null) onSetPlaybackSpeed?.(parsed);
+    } else if (kind === 'transpose') {
+      const parsed = parsePlaybackTransposeInput(trimmed);
+      if (parsed !== null) onSetPlaybackTranspose?.(parsed);
+    }
+    setMobileEdit(null);
   };
 
   return (
@@ -639,9 +761,18 @@ export function MobileNowPlayingModal({
 
           {hasRealtimeMetronome && (
             <MobileSliderControl
+              kind="metronome"
               label="Metronome"
-              readout={isMetronomeMuted ? 'Muted' : `${Math.round(effectiveMetronome)}%`}
-              active={!isMetronomeMuted}
+              readout={formatPercentValue(effectiveMetronome, { muted: isMetronomeMuted })}
+              muted={isMetronomeMuted}
+              isDragging={draggingKind === 'metronome'}
+              isPulsing={pulsingKind === 'metronome'}
+              isEditing={mobileEdit?.kind === 'metronome'}
+              editText={mobileEdit?.text ?? ''}
+              onStartEdit={() => openMobileEdit('metronome', isMetronomeMuted ? '0%' : formatPercentValue(effectiveMetronome))}
+              onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
+              onCommitEdit={commitMobileEdit}
+              onCancelEdit={() => setMobileEdit(null)}
               icon={Metronome}
               iconLabel={isMetronomeMuted ? 'Unmute metronome' : 'Mute metronome'}
               onIconClick={handleMetronomeIconClick}
@@ -654,6 +785,7 @@ export function MobileNowPlayingModal({
                 value={effectiveMetronome}
                 percent={effectiveMetronome}
                 onChange={(e) => onSetMetronomeVolume?.(Number(e.target.value))}
+                onDragStateChange={(dragging) => handleSliderDragChange('metronome', dragging)}
                 ariaLabel="Metronome Volume Slider"
                 className="w-full h-6"
               />
@@ -662,9 +794,17 @@ export function MobileNowPlayingModal({
 
           <MobileSliderControl
             divider={hasRealtimeMetronome}
+            kind="focus"
             label="Practice Focus"
             readout={focusLabel}
-            active={isFocusActive}
+            isDragging={draggingKind === 'focus'}
+            isPulsing={pulsingKind === 'focus'}
+            isEditing={mobileEdit?.kind === 'focus'}
+            editText={mobileEdit?.text ?? ''}
+            onStartEdit={() => openMobileEdit('focus', focusLabel)}
+            onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
+            onCommitEdit={commitMobileEdit}
+            onCancelEdit={() => setMobileEdit(null)}
             icon={FocusIcon}
             iconLabel="Cycle practice focus"
             onIconClick={handleFocusIconClick}
@@ -673,6 +813,7 @@ export function MobileNowPlayingModal({
               touch
               valueIndex={clampedFocusIdx}
               onChangeIndex={(idx) => onSetPracticeFocusControl?.(idx)}
+              onDragStateChange={(dragging) => handleSliderDragChange('focus', dragging)}
               ariaLabel="Practice Focus"
               inputAriaLabel="Practice Focus Slider"
               className="w-full"
@@ -681,9 +822,19 @@ export function MobileNowPlayingModal({
 
           <MobileSliderControl
             divider
+            kind="pan"
             label="Practice Pan"
-            readout={`${clampedPan}%`}
-            active={isPanActive}
+            readout={formatPercentValue(clampedPan, { fixed: panControlDisabled, max: 200 })}
+            muted={panControlDisabled}
+            disabled={panControlDisabled}
+            isDragging={draggingKind === 'pan'}
+            isPulsing={pulsingKind === 'pan'}
+            isEditing={mobileEdit?.kind === 'pan'}
+            editText={mobileEdit?.text ?? ''}
+            onStartEdit={() => openMobileEdit('pan', formatPercentValue(clampedPan, { max: 200 }))}
+            onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
+            onCommitEdit={commitMobileEdit}
+            onCancelEdit={() => setMobileEdit(null)}
             icon={ChevronsLeftRightEllipsis}
             iconLabel="Jump practice pan to extreme"
             onIconClick={handlePanIconClick}
@@ -695,8 +846,10 @@ export function MobileNowPlayingModal({
               step={5}
               value={clampedPan}
               percent={panPct}
-              secondaryDotPercent={focusStep === 'omitted' || focusStep === 'solo' ? null : panFocusAxisPct}
+              disabled={panControlDisabled}
+              secondaryDotPercent={panControlDisabled ? null : panFocusAxisPct}
               onChange={(e) => onSetPracticePanRange?.(Number(e.target.value))}
+              onDragStateChange={(dragging) => handleSliderDragChange('pan', dragging)}
               ariaLabel="Practice Pan Range Slider"
               className="w-full h-6"
             />
@@ -704,9 +857,17 @@ export function MobileNowPlayingModal({
 
           <MobileSliderControl
             divider
+            kind="speed"
             label="Playback Speed"
-            readout={`${formatPlaybackSpeed(playbackSpeed)}x`}
-            active={isSpeedActive}
+            readout={formatPlaybackSpeedDisplay(playbackSpeed)}
+            isDragging={draggingKind === 'speed'}
+            isPulsing={pulsingKind === 'speed'}
+            isEditing={mobileEdit?.kind === 'speed'}
+            editText={mobileEdit?.text ?? ''}
+            onStartEdit={() => openMobileEdit('speed', formatPlaybackSpeedDisplay(playbackSpeed))}
+            onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
+            onCommitEdit={commitMobileEdit}
+            onCancelEdit={() => setMobileEdit(null)}
             icon={Gauge}
             iconLabel="Step playback speed"
             onIconClick={handleSpeedIconClick}
@@ -720,6 +881,7 @@ export function MobileNowPlayingModal({
               value={clampedSpeed}
               percent={speedPct}
               onChange={(e) => onSetPlaybackSpeed?.(Number(e.target.value))}
+              onDragStateChange={(dragging) => handleSliderDragChange('speed', dragging)}
               ariaLabel="Playback Speed Slider"
               className="w-full h-6"
             />
@@ -727,9 +889,17 @@ export function MobileNowPlayingModal({
 
           <MobileSliderControl
             divider
+            kind="transpose"
             label="Pitch Transpose"
             readout={formatPlaybackTranspose(playbackTranspose)}
-            active={isTransposeActive}
+            isDragging={draggingKind === 'transpose'}
+            isPulsing={pulsingKind === 'transpose'}
+            isEditing={mobileEdit?.kind === 'transpose'}
+            editText={mobileEdit?.text ?? ''}
+            onStartEdit={() => openMobileEdit('transpose', formatPlaybackTranspose(playbackTranspose))}
+            onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
+            onCommitEdit={commitMobileEdit}
+            onCancelEdit={() => setMobileEdit(null)}
             icon={Music}
             iconLabel={isTransposeActive ? 'Reset pitch transpose to 0 st' : 'Restore previous pitch transpose'}
             onIconClick={handleTransposeIconClick}
@@ -743,6 +913,7 @@ export function MobileNowPlayingModal({
               value={clampedTranspose}
               percent={transposePct}
               onChange={(e) => onSetPlaybackTranspose?.(Number(e.target.value))}
+              onDragStateChange={(dragging) => handleSliderDragChange('transpose', dragging)}
               ariaLabel="Pitch Transpose Slider"
               className="w-full h-6"
             />

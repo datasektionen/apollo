@@ -179,3 +179,62 @@ export function pixelsToDbChange(deltaY) {
   const dbChange = -(deltaY / 100) * 6.0; // Negative because drag down = decrease
   return Object.is(dbChange, -0) ? 0 : dbChange;
 }
+
+/**
+ * Canonical DAW volume display with dB unit (`-∞ dB`, `-6.2 dB`, `0.0 dB`).
+ */
+export function formatDawVolumeDb(sliderValue) {
+  const numeric = Number(sliderValue);
+  if (!Number.isFinite(numeric) || numeric <= 0) return '-∞ dB';
+  return `${volumeToDb(numeric).toFixed(1)} dB`;
+}
+
+/**
+ * Parse manual DAW volume input (`-∞`, `-∞ dB`, `-inf`, `-3.2`, `-3.2 dB`, empty -> 0 dB).
+ */
+export function parseDawVolumeDbInput(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return dbToVolume(0);
+  const normalized = text.toLowerCase().replace(/\s*db$/i, '').trim();
+  if (normalized === '-∞' || normalized === '-inf' || normalized === '-infinity') {
+    return 0;
+  }
+  const parsed = Number.parseFloat(normalized);
+  if (!Number.isFinite(parsed)) return null;
+  const clampedDb = Math.min(MAX_VOLUME_DB, Math.max(MIN_VOLUME_DB, parsed));
+  return dbToVolume(clampedDb);
+}
+
+/**
+ * Canonical DAW pan display (`C`, `30L`, `30R`).
+ */
+export function formatDawPan(panValue) {
+  const rounded = Math.round(Number(panValue) || 0);
+  if (rounded === 0) return 'C';
+  return rounded < 0 ? `${Math.abs(rounded)}L` : `${rounded}R`;
+}
+
+/**
+ * Parse manual DAW pan input (`C`, `0`, `-30`, `+30`, `30L`, `L30`, `30R`, `R30`, empty -> 0).
+ */
+export function parseDawPanInput(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return 0;
+  const upper = text.toUpperCase();
+  if (upper === 'C' || upper === 'CENTER') return 0;
+
+  const sideMatch = upper.match(/^([LR])\s*([0-9]+(?:\.[0-9]+)?)$/)
+    || upper.match(/^([0-9]+(?:\.[0-9]+)?)\s*([LR])$/);
+  if (sideMatch) {
+    const isLetterFirst = sideMatch[1] === 'L' || sideMatch[1] === 'R';
+    const side = isLetterFirst ? sideMatch[1] : sideMatch[2];
+    const magnitude = Number.parseFloat(isLetterFirst ? sideMatch[2] : sideMatch[1]);
+    if (!Number.isFinite(magnitude)) return null;
+    const signed = side === 'L' ? -magnitude : magnitude;
+    return Math.min(100, Math.max(-100, Math.round(signed)));
+  }
+
+  const parsed = Number.parseFloat(text);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.min(100, Math.max(-100, Math.round(parsed)));
+}

@@ -15,7 +15,14 @@ import {
   Waves,
 } from 'lucide-react';
 import { TRACK_ROLES } from '../types/project';
-import { dbToVolume, volumeToDb } from '../utils/audio';
+import {
+  dbToVolume,
+  formatDawPan,
+  formatDawVolumeDb,
+  parseDawPanInput,
+  parseDawVolumeDbInput,
+  volumeToDb,
+} from '../utils/audio';
 import { AUTO_PAN_STRATEGIES } from '../utils/choirAutoPan';
 import { normalizeTrackName } from '../utils/naming';
 import {
@@ -1104,13 +1111,12 @@ function TrackList({
 
   const handleVolumeDoubleClick = (entityId, currentVolume, e) => {
     if (!entityEditable(entityId)) return;
-    const display = currentVolume <= 0 ? '-∞' : volumeToDb(currentVolume).toFixed(1);
-    openEditTooltip(entityId, 'volume', display, e);
+    openEditTooltip(entityId, 'volume', formatDawVolumeDb(currentVolume), e);
   };
 
   const handlePanDoubleClick = (entityId, currentPan, e) => {
     if (!entityEditable(entityId)) return;
-    openEditTooltip(entityId, 'pan', currentPan.toFixed(0), e);
+    openEditTooltip(entityId, 'pan', formatDawPan(currentPan), e);
   };
 
   const commitEditTooltip = ({ onVolumeChange, onPanChange }) => {
@@ -1120,21 +1126,7 @@ function TrackList({
     const entityKind = getEntityKind(entityId);
     const text = editTooltip.text.trim();
     if (editTooltip.type === 'volume') {
-      let nextVolume = null;
-      if (!text) {
-        nextVolume = dbToVolume(0);
-      } else {
-        const normalized = text.toLowerCase();
-        if (normalized === '-∞' || normalized === '-inf' || normalized === '-infinity') {
-          nextVolume = 0;
-        } else {
-          const parsed = parseFloat(text);
-          if (!Number.isNaN(parsed)) {
-            const clampedDb = Math.min(6, Math.max(-60, parsed));
-            nextVolume = dbToVolume(clampedDb);
-          }
-        }
-      }
+      const nextVolume = parseDawVolumeDbInput(text);
 
       if (nextVolume !== null) {
         const current = getAnimatedValue(
@@ -1151,15 +1143,7 @@ function TrackList({
         onVolumeChange?.(nextVolume);
       }
     } else {
-      let nextPan = null;
-      if (!text) {
-        nextPan = 0;
-      } else {
-        const parsed = parseFloat(text);
-        if (!Number.isNaN(parsed)) {
-          nextPan = Math.min(100, Math.max(-100, parsed));
-        }
-      }
+      const nextPan = parseDawPanInput(text);
 
       if (nextPan !== null) {
         const current = getAnimatedValue(
@@ -1556,10 +1540,10 @@ function TrackList({
                       />
                       {dragTooltip?.entityId === row.nodeId && dragTooltip.type === 'volume' && (
                         <div
-                          className="player-menu fixed w-16 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center z-50"
+                          className="player-menu player-menu-active pointer-events-none fixed min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                           style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                         >
-                          {dragTooltip.value <= 0 ? '-∞' : volumeToDb(dragTooltip.value).toFixed(1)}
+                          {formatDawVolumeDb(dragTooltip.value)}
                         </div>
                       )}
                       {editTooltip?.entityId === row.nodeId && editTooltip.type === 'volume' && (
@@ -1582,7 +1566,7 @@ function TrackList({
                               setEditTooltip(null);
                             }
                           }}
-                          className="player-menu fixed w-16 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center focus:outline-none z-50"
+                          className="player-menu player-menu-editing fixed w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                           style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                           autoFocus
                         />
@@ -1621,10 +1605,10 @@ function TrackList({
                       />
                       {dragTooltip?.entityId === row.nodeId && dragTooltip.type === 'pan' && (
                         <div
-                          className="player-menu fixed w-12 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center z-50"
+                          className="player-menu player-menu-active pointer-events-none fixed min-w-[3.25rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                           style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                         >
-                          {Math.round(dragTooltip.value)}
+                          {formatDawPan(dragTooltip.value)}
                         </div>
                       )}
                       {editTooltip?.entityId === row.nodeId && editTooltip.type === 'pan' && (
@@ -1647,7 +1631,7 @@ function TrackList({
                               setEditTooltip(null);
                             }
                           }}
-                          className="player-menu fixed w-12 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center focus:outline-none z-50"
+                          className="player-menu player-menu-editing fixed w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                           style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                           autoFocus
                         />
@@ -1914,10 +1898,10 @@ function TrackList({
                     />
                     {dragTooltip?.entityId === track.id && dragTooltip.type === 'volume' && (
                       <div
-                        className="player-menu fixed w-16 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center z-50"
+                        className="player-menu player-menu-active pointer-events-none fixed min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                         style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                       >
-                        {dragTooltip.value <= 0 ? '-∞' : volumeToDb(dragTooltip.value).toFixed(1)}
+                        {formatDawVolumeDb(dragTooltip.value)}
                       </div>
                     )}
                     {editTooltip?.entityId === track.id && editTooltip.type === 'volume' && (
@@ -1940,7 +1924,7 @@ function TrackList({
                             setEditTooltip(null);
                           }
                         }}
-                        className="player-menu fixed w-16 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center focus:outline-none z-50"
+                        className="player-menu player-menu-editing fixed w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                         style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                         autoFocus
                       />
@@ -1979,10 +1963,10 @@ function TrackList({
                     />
                     {dragTooltip?.entityId === track.id && dragTooltip.type === 'pan' && (
                       <div
-                        className="player-menu fixed w-12 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center z-50"
+                        className="player-menu player-menu-active pointer-events-none fixed min-w-[3.25rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
                         style={{ left: dragTooltip.x, top: dragTooltip.y, transform: 'translate(-50%, -100%)' }}
                       >
-                        {Math.round(dragTooltip.value)}
+                        {formatDawPan(dragTooltip.value)}
                       </div>
                     )}
                     {editTooltip?.entityId === track.id && editTooltip.type === 'pan' && (
@@ -2005,7 +1989,7 @@ function TrackList({
                             setEditTooltip(null);
                           }
                         }}
-                        className="player-menu fixed w-12 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center focus:outline-none z-50"
+                        className="player-menu player-menu-editing fixed w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
                         style={{ left: editTooltip.x, top: editTooltip.y, transform: 'translate(-50%, -100%)' }}
                         autoFocus
                       />

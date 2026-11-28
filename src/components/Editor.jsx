@@ -46,7 +46,15 @@ import {
   updateMediaSessionMetadata,
   updateMediaSessionPositionState,
 } from '../lib/mediaSessionService';
-import { dbToVolume, volumeToDb } from '../utils/audio';
+import { dbToVolume, formatDawVolumeDb, parseDawVolumeDbInput, volumeToDb } from '../utils/audio';
+import {
+  formatPercentValue,
+  formatPracticeFocusValue,
+  parsePercentInput,
+  parsePracticeFocusInput,
+} from '../utils/playerControlsSidebar';
+import PlayerRangeSlider from './PlayerRangeSlider';
+import PracticeFocusSlider from './PracticeFocusSlider';
 import { applyChoirAutoPanToProject } from '../utils/choirAutoPan';
 import { DawSettingsPanel, PlaybackDevicesSettingsPanel, ProjectSettingsPanel } from './SettingsPanels';
 import { useDawViewSettings } from '../hooks/useDawViewSettings';
@@ -261,38 +269,23 @@ const getSupportedAudioFiles = (dataTransfer) => {
 
 function formatAdvancedMixSliderValue(kind, value) {
   if (kind === 'focus') {
-    const step = getAdvancedMixPracticeFocusStep(value);
-    if (step === 'omitted') return 'Omitted';
-    if (step === 'solo') return 'Solo';
-    return `${step > 0 ? '+' : ''}${step}`;
+    return formatPracticeFocusValue(getAdvancedMixPracticeFocusStep(value));
   }
-  return `${Math.round(value)}`;
+  return formatPercentValue(value, { min: 0, max: 200 });
 }
 
 function parseAdvancedMixSliderInput(kind, rawText) {
   const text = String(rawText || '').trim();
   if (!text) return null;
   if (kind === 'focus') {
-    const normalized = text.toLowerCase();
-    if (normalized === 'omitted') return ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX;
-    if (normalized === 'solo') return ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX;
-    const parsed = Number.parseFloat(text);
-    if (!Number.isFinite(parsed)) return null;
-    let nearest = ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS[0];
-    let nearestDistance = Math.abs(parsed - nearest);
-    ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS.forEach((candidate) => {
-      const distance = Math.abs(parsed - candidate);
-      if (distance < nearestDistance) {
-        nearest = candidate;
-        nearestDistance = distance;
-      }
+    return parsePracticeFocusInput(text, {
+      steps: ADVANCED_MIX_PRACTICE_FOCUS_STEPS,
+      numericSteps: ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS,
+      minIndex: ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX,
+      maxIndex: ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX,
     });
-    const nextIndex = ADVANCED_MIX_PRACTICE_FOCUS_STEPS.findIndex((step) => step === nearest);
-    return nextIndex >= 0 ? nextIndex : null;
   }
-  const parsed = Number.parseFloat(text);
-  if (!Number.isFinite(parsed)) return null;
-  return Math.max(0, Math.min(200, Math.round(parsed)));
+  return parsePercentInput(text, { min: 0, max: 200 });
 }
 
 function loadAdvancedMixControlsForSession(session) {
@@ -3827,8 +3820,7 @@ function Editor({
   const handleMasterVolumeDoubleClick = () => {
     if (!caps.canEditProjectSettings) return;
     const currentValue = toFiniteNumber(masterVolumeRef.current, masterVolume);
-    const display = currentValue <= 0 ? '-∞' : volumeToDb(currentValue).toFixed(1);
-    setMasterEditTooltip({ text: display });
+    setMasterEditTooltip({ text: formatDawVolumeDb(currentValue) });
   };
 
   const handleNormalizeMasterVolume = async () => {
@@ -3927,19 +3919,9 @@ function Editor({
     [caps, startMasterVolumeAnimation, stopMasterVolumeAnimation, updateProject]
   );
 
-  const parseMasterVolumeInput = useCallback((rawText) => {
-    const text = String(rawText || '').trim();
-    if (!text) return dbToVolume(0);
-
-    const normalized = text.toLowerCase();
-    if (normalized === '-∞' || normalized === '-inf' || normalized === '-infinity') {
-      return 0;
-    }
-
-    const parsed = parseFloat(text);
-    if (Number.isNaN(parsed)) return null;
-    return dbToVolume(Math.min(6, Math.max(-60, parsed)));
-  }, []);
+  const parseMasterVolumeInput = useCallback((rawText) => (
+    parseDawVolumeDbInput(rawText)
+  ), []);
 
   const commitMasterEditTooltip = useCallback(() => {
     if (!masterEditTooltip) return;
@@ -4645,47 +4627,32 @@ function Editor({
                       <span className="text-[var(--player-text-secondary)]" title="Practice focus">
                         <AdvancedFocusIcon size={18} />
                       </span>
-                      <div
-                        className="relative w-40 h-7 cursor-pointer"
-                        onMouseDown={(event) => {
-                          if (event.detail > 1) return;
-                          const rect = event.currentTarget.getBoundingClientRect();
-                          const relative = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100;
-                          const clamped = Math.max(0, Math.min(100, relative));
-                          const nextFocusIndex = resolveAdvancedMixPracticeFocusIndexFromSlider(clamped);
-                          setAdvancedMixControls((previous) => ({
-                            ...normalizeAdvancedMixControls(previous),
-                            practiceFocusControl: nextFocusIndex,
-                          }));
-                          beginAdvancedMixSliderDrag(event, {
-                            kind: 'focus',
-                            value: getAdvancedMixPracticeFocusSliderPosition(nextFocusIndex),
-                            min: 0,
-                            max: 100,
-                            step: 1,
-                            disabled: false,
-                          });
-                        }}
-                        onDoubleClick={() => openAdvancedMixSliderEdit('focus', advancedMixControls.practiceFocusControl, false)}
-                        title="Practice focus"
-                      >
-                        <div className="absolute left-[13px] right-[13px] top-1/2 -translate-y-1/2 h-[22px] rounded-full bg-[var(--player-bg-elevated)] border border-[var(--player-border-default)] pointer-events-none z-0" />
-                        <div className={`absolute left-0 top-1/2 -translate-y-1/2 h-[22px] w-[22px] rounded-full bg-[var(--player-bg-elevated)] border pointer-events-none z-10 ${
-                          advancedFocusStep === 'omitted' ? 'border-[var(--player-accent)]' : 'border-[var(--player-border-default)]'
-                        }`} />
-                        <div className={`absolute right-0 top-1/2 -translate-y-1/2 h-[22px] w-[22px] rounded-full bg-[var(--player-bg-elevated)] border pointer-events-none z-10 ${
-                          advancedFocusStep === 'solo' ? 'border-[var(--player-accent)]' : 'border-[var(--player-border-default)]'
-                        }`} />
-                        <div className="absolute top-0 bottom-0 left-[11px] right-[11px] pointer-events-none z-20">
-                          <div
-                            className="absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--player-slider-thumb)] shadow"
-                            style={{ left: `${advancedFocusSliderPosition}%` }}
-                          />
-                        </div>
+                      <div className="relative w-40 h-7 flex items-center">
+                        <PracticeFocusSlider
+                          valueIndex={advancedMixControls.practiceFocusControl}
+                          onChangeIndex={(nextFocusIndex) => {
+                            setAdvancedMixControls((previous) => ({
+                              ...normalizeAdvancedMixControls(previous),
+                              practiceFocusControl: nextFocusIndex,
+                            }));
+                          }}
+                          onDragIndexChange={(nextIndex) => {
+                            setAdvancedSliderDragTooltip(
+                              nextIndex == null ? null : { kind: 'focus', value: nextIndex }
+                            );
+                          }}
+                          onDoubleClick={(restoredIndex) => openAdvancedMixSliderEdit(
+                            'focus',
+                            restoredIndex ?? advancedMixControls.practiceFocusControl,
+                            false
+                          )}
+                          title="Practice focus (double-click for numeric input)"
+                          className="w-40"
+                        />
                         {advancedSliderDragTooltip?.kind === 'focus' ? (
                           <div
-                            className="player-menu absolute top-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded-md text-center z-50"
-                            style={{ marginTop: '2px' }}
+                            className="player-menu player-menu-active pointer-events-none absolute top-full left-1/2 -translate-x-1/2 min-w-[4rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center z-50"
+                            style={{ marginTop: '4px' }}
                           >
                             {formatAdvancedMixSliderValue('focus', Number(advancedSliderDragTooltip.value))}
                           </div>
@@ -4708,8 +4675,8 @@ function Editor({
                                 setAdvancedSliderEditTooltip(null);
                               }
                             }}
-                            className="player-menu absolute top-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded-md text-center focus:outline-none z-50"
-                            style={{ marginTop: '2px' }}
+                            className="player-menu player-menu-editing absolute top-full left-1/2 -translate-x-1/2 w-16 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
+                            style={{ marginTop: '4px' }}
                             autoFocus
                           />
                         ) : null}
@@ -4720,51 +4687,40 @@ function Editor({
                       <span className="text-[var(--player-text-secondary)]" title="Transformed pan range">
                         <ChevronsLeftRightEllipsis size={18} />
                       </span>
-                      <div
-                        className={`relative w-40 h-7 ${advancedPanControlDisabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-                        onMouseDown={(event) => {
-                          if (event.detail > 1) return;
-                          beginAdvancedMixSliderDrag(event, {
-                            kind: 'pan',
-                            value: advancedMixControls.practicePanRange,
-                            min: 0,
-                            max: 200,
-                            step: 1,
-                            disabled: advancedPanControlDisabled,
-                          });
-                        }}
-                        onDoubleClick={() => openAdvancedMixSliderEdit('pan', advancedMixControls.practicePanRange, advancedPanControlDisabled)}
-                        title={advancedPanControlDisabled ? 'Transformed pan range disabled for Omitted/Solo focus' : 'Transformed pan range'}
-                      >
-                        <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[22px] rounded-full bg-[var(--player-bg-elevated)] border border-[var(--player-border-default)] overflow-hidden pointer-events-none" />
-                        <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[22px] rounded-full overflow-hidden pointer-events-none">
-                          <div
-                            className={`absolute left-0 top-0 bottom-0 bg-[var(--player-accent)] ${advancedSliderDragTooltip?.kind === 'pan' && !advancedPanControlDisabled ? 'opacity-50' : 'opacity-0'}`}
-                            style={{ width: `${advancedPanHighlightPixel}px` }}
-                          />
-                        </div>
-                        <div className="absolute top-0 bottom-0 left-[11px] right-[11px] pointer-events-none">
-                          <div
-                            className="absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-[var(--player-slider-thumb)] z-20 shadow"
-                            style={{ left: `${advancedPanKnobPixel - 10}px` }}
-                          />
-                          {advancedSliderDragTooltip?.kind === 'pan' && !advancedPanControlDisabled ? (
-                            <div
-                              className="absolute h-[10px] w-[10px] rounded-full bg-[var(--player-accent-text)] z-30 pointer-events-none"
-                              style={{
-                                left: `${advancedPanFocusAxisPixel}px`,
-                                top: '50%',
-                                transform: 'translate3d(-50%, -50%, 0)',
-                                backfaceVisibility: 'hidden',
-                                willChange: 'left',
-                              }}
-                            />
-                          ) : null}
-                        </div>
+                      <div className="relative w-40 h-7 flex items-center">
+                        <PlayerRangeSlider
+                          min={0}
+                          max={200}
+                          step={1}
+                          value={advancedMixControls.practicePanRange}
+                          percent={(Math.max(0, Math.min(200, Number(advancedMixControls.practicePanRange) || 0)) / 200) * 100}
+                          secondaryDotPercent={
+                            advancedPanControlDisabled
+                              ? null
+                              : ((200 - (Math.max(0, Math.min(200, Number(advancedMixControls.practicePanRange) || 0)) / 2)) / 200) * 100
+                          }
+                          disabled={advancedPanControlDisabled}
+                          isDragging={advancedSliderDragTooltip?.kind === 'pan'}
+                          readOnly
+                          onMouseDown={(event) => {
+                            if (event.detail > 1 || advancedPanControlDisabled) return;
+                            beginAdvancedMixSliderDrag(event, {
+                              kind: 'pan',
+                              value: advancedMixControls.practicePanRange,
+                              min: 0,
+                              max: 200,
+                              step: 1,
+                              disabled: advancedPanControlDisabled,
+                            });
+                          }}
+                          onDoubleClick={() => openAdvancedMixSliderEdit('pan', advancedMixControls.practicePanRange, advancedPanControlDisabled)}
+                          title={advancedPanControlDisabled ? 'Transformed pan range disabled for Omitted/Solo focus' : 'Transformed pan range (double-click for numeric input)'}
+                          className="w-40 h-5"
+                        />
                         {advancedSliderDragTooltip?.kind === 'pan' ? (
                           <div
-                            className="player-menu absolute top-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs tabular-nums rounded-md text-center z-50"
-                            style={{ marginTop: '2px' }}
+                            className="player-menu player-menu-active pointer-events-none absolute top-full left-1/2 -translate-x-1/2 min-w-[3.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center z-50"
+                            style={{ marginTop: '4px' }}
                           >
                             {formatAdvancedMixSliderValue('pan', Number(advancedSliderDragTooltip.value))}
                           </div>
@@ -4787,8 +4743,8 @@ function Editor({
                                 setAdvancedSliderEditTooltip(null);
                               }
                             }}
-                            className="player-menu absolute top-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs tabular-nums rounded-md text-center focus:outline-none z-50"
-                            style={{ marginTop: '2px' }}
+                            className="player-menu player-menu-editing absolute top-full left-1/2 -translate-x-1/2 w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
+                            style={{ marginTop: '4px' }}
                             autoFocus
                           />
                         ) : null}
@@ -4817,10 +4773,10 @@ function Editor({
                     />
                     {masterDragTooltip !== null && (
                       <div
-                        className="player-menu fixed md:absolute top-full left-1/2 -translate-x-1/2 w-16 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center z-50"
-                        style={{ marginTop: '2px' }}
+                        className="player-menu player-menu-active pointer-events-none fixed md:absolute top-full left-1/2 -translate-x-1/2 min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
+                        style={{ marginTop: '4px' }}
                       >
-                        {masterDragTooltip <= 0 ? '-∞' : volumeToDb(masterDragTooltip).toFixed(1)}
+                        {formatDawVolumeDb(masterDragTooltip)}
                       </div>
                     )}
                     {masterEditTooltip && (
@@ -4839,8 +4795,8 @@ function Editor({
                             setMasterEditTooltip(null);
                           }
                         }}
-                        className="player-menu absolute top-full left-1/2 -translate-x-1/2 w-16 px-1.5 py-0.5 text-xs tabular-nums rounded-md text-center focus:outline-none z-50"
-                        style={{ marginTop: '2px' }}
+                        className="player-menu player-menu-editing absolute top-full left-1/2 -translate-x-1/2 w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
+                        style={{ marginTop: '4px' }}
                         autoFocus
                       />
                     )}

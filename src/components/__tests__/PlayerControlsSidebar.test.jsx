@@ -197,7 +197,7 @@ describe('PlayerControlsSidebar', () => {
     view.unmount();
   });
 
-  it('shows speed number flash badge when clicking speed button and fades it out', () => {
+  it('pulses the expanded header readout gold on icon click without spawning a floating badge', () => {
     vi.useFakeTimers();
     const onToggleSpeed = vi.fn();
 
@@ -208,92 +208,190 @@ describe('PlayerControlsSidebar', () => {
       />
     );
 
-    // Initially no flash badge
-    expect(view.container.querySelector('[data-testid="speed-flash-badge"]')).toBeNull();
+    const readout = view.container.querySelector('[data-control-readout="speed"]');
+    expect(readout).toBeTruthy();
+    expect(readout.getAttribute('data-active-feedback')).toBe('false');
+    expect(document.body.querySelector('[data-testid="collapsed-control-flyout"]')).toBeNull();
 
-    // Click speed button
+    // Click speed button in expanded mode
     const speedBtn = view.container.querySelector('button[aria-label="Playback speed"]');
     act(() => {
       speedBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
     expect(onToggleSpeed).toHaveBeenCalledTimes(1);
+    expect(readout.getAttribute('data-active-feedback')).toBe('true');
+    expect(document.body.querySelector('[data-testid="collapsed-control-flyout"]')).toBeNull();
 
-    // Flash badge appears showing next speed '1.05'
-    const badge = view.container.querySelector('[data-testid="speed-flash-badge"]');
-    expect(badge).toBeTruthy();
-    expect(badge.textContent).toBe('1.05');
-    expect(badge.className).toContain('opacity-100');
-
-    // Fast-forward 700ms: starts fading
+    // Pulse clears after hold duration
     act(() => {
       vi.advanceTimersByTime(700);
     });
-    expect(badge.className).toContain('opacity-0');
-
-    // Fast-forward another 400ms: badge unmounts
-    act(() => {
-      vi.advanceTimersByTime(400);
-    });
-    expect(view.container.querySelector('[data-testid="speed-flash-badge"]')).toBeNull();
+    expect(readout.getAttribute('data-active-feedback')).toBe('false');
 
     view.unmount();
     vi.useRealTimers();
   });
 
-  it('shows speed number flash badge in minimized mode when clicking speed button', () => {
+  it('shows a portaled left-anchored flyout for all 5 controls in minimized mode on click and hover', () => {
     vi.useFakeTimers();
     const store = new Map();
     store.set('apollo.playerControlsSidebar', JSON.stringify({ mode: 'minimized', width: 64 }));
     globalThis.localStorage.getItem = (key) => store.get(key) || null;
 
     const onToggleSpeed = vi.fn();
+    const onToggleMetronomeMute = vi.fn();
+    const onTogglePracticeFocus = vi.fn();
+    const onTogglePracticePanRange = vi.fn();
+    const onToggleTranspose = vi.fn();
 
     const view = render(
       <PlayerControlsSidebar
         playbackSpeed={1.25}
         onToggleSpeed={onToggleSpeed}
+        transposeControlsEnabled={true}
+        playbackTranspose={0}
+        lastPlaybackTranspose={2}
+        onToggleTranspose={onToggleTranspose}
+        metronomeControlsEnabled={true}
+        metronomeVolume={80}
+        isMetronomeMuted={false}
+        onToggleMetronomeMute={onToggleMetronomeMute}
+        practiceControlsEnabled={true}
+        practiceFocusControl={11}
+        focusStep={0}
+        onTogglePracticeFocus={onTogglePracticeFocus}
+        practicePanRange={100}
+        onTogglePracticePanRange={onTogglePracticePanRange}
       />
     );
 
+    // Clicking speed in minimized mode portals a flash flyout showing 'Speed' + '1.5x'
     const speedBtn = view.container.querySelector('button[aria-label="Playback speed"]');
     act(() => {
       speedBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-
     expect(onToggleSpeed).toHaveBeenCalledTimes(1);
+    let flyout = document.body.querySelector('[data-testid="collapsed-control-flyout"]');
+    expect(flyout).toBeTruthy();
+    expect(flyout.getAttribute('data-flyout-mode')).toBe('flash');
+    expect(flyout.textContent).toContain('Speed');
+    expect(flyout.textContent).toContain('1.5x');
 
-    // In minimized mode, next speed after 1.25 is 1.5
-    const badge = view.container.querySelector('[data-testid="speed-flash-badge"]');
-    expect(badge).toBeTruthy();
-    expect(badge.textContent).toBe('1.5');
+    // Clicking metronome flashes 'Metronome' + 'Muted'
+    const metroBtn = view.container.querySelector('button[aria-label="Metronome"]');
+    act(() => {
+      metroBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onToggleMetronomeMute).toHaveBeenCalledTimes(1);
+    flyout = document.body.querySelector('[data-testid="collapsed-control-flyout"]');
+    expect(flyout.textContent).toContain('Metronome');
+    expect(flyout.textContent).toContain('Muted');
+
+    // Clicking focus flashes 'Focus' + 'Solo'
+    const focusBtn = view.container.querySelector('button[aria-label="Practice focus"]');
+    act(() => {
+      focusBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onTogglePracticeFocus).toHaveBeenCalledTimes(1);
+    flyout = document.body.querySelector('[data-testid="collapsed-control-flyout"]');
+    expect(flyout.textContent).toContain('Focus');
+    expect(flyout.textContent).toContain('Solo');
+
+    // Clicking pan flashes 'Pan' + '200%'
+    const panBtn = view.container.querySelector('button[aria-label="Transformed pan range"]');
+    act(() => {
+      panBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onTogglePracticePanRange).toHaveBeenCalledTimes(1);
+    flyout = document.body.querySelector('[data-testid="collapsed-control-flyout"]');
+    expect(flyout.textContent).toContain('Pan');
+    expect(flyout.textContent).toContain('200%');
+
+    // Clicking transpose flashes 'Transpose' + '+2 st'
+    const transposeBtn = view.container.querySelector('button[aria-label="Pitch transpose"]');
+    act(() => {
+      transposeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onToggleTranspose).toHaveBeenCalledTimes(1);
+    flyout = document.body.querySelector('[data-testid="collapsed-control-flyout"]');
+    expect(flyout.textContent).toContain('Transpose');
+    expect(flyout.textContent).toContain('+2 st');
+
+    // Hold + fade clears flyout
+    act(() => {
+      vi.advanceTimersByTime(950);
+    });
+    expect(flyout.className).toContain('opacity-0');
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(document.body.querySelector('[data-testid="collapsed-control-flyout"]')).toBeNull();
+
+    // Hovering an icon in minimized mode shows hover flyout with current canonical value
+    act(() => {
+      speedBtn.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    flyout = document.body.querySelector('[data-testid="collapsed-control-flyout"]');
+    expect(flyout).toBeTruthy();
+    expect(flyout.getAttribute('data-flyout-mode')).toBe('hover');
+    expect(flyout.textContent).toContain('Speed');
+    expect(flyout.textContent).toContain('1.25x');
+
+    act(() => {
+      speedBtn.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    });
+    expect(document.body.querySelector('[data-testid="collapsed-control-flyout"]')).toBeNull();
 
     view.unmount();
     vi.useRealTimers();
   });
 
-  it('shows 0.83 for 5/6 internal speed without an x', () => {
+  it('displays 0.83x in collapsed flyout for 5/6 speed and highlights header readout without duplicate drag popup when expanded', () => {
     vi.useFakeTimers();
-    const onToggleSpeed = vi.fn();
+    const store = new Map();
+    store.set('apollo.playerControlsSidebar', JSON.stringify({ mode: 'minimized', width: 64 }));
+    globalThis.localStorage.getItem = (key) => store.get(key) || null;
 
-    const view = render(
+    const viewMin = render(
       <PlayerControlsSidebar
         playbackSpeed={0.75}
-        onToggleSpeed={onToggleSpeed}
+        onToggleSpeed={vi.fn()}
       />
     );
-
-    const speedBtn = view.container.querySelector('button[aria-label="Playback speed"]');
+    const speedBtn = viewMin.container.querySelector('button[aria-label="Playback speed"]');
     act(() => {
       speedBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    const flyout = document.body.querySelector('[data-testid="collapsed-control-flyout"]');
+    expect(flyout).toBeTruthy();
+    expect(flyout.textContent).toContain('0.83x');
+    viewMin.unmount();
 
-    // Next step after 0.75 is 5 / 6, displayed as 0.83
-    const badge = view.container.querySelector('[data-testid="speed-flash-badge"]');
-    expect(badge).toBeTruthy();
-    expect(badge.textContent).toBe('0.83');
+    // Expanded drag updates the single header readout in gold with zero floating drag tooltip
+    store.set('apollo.playerControlsSidebar', JSON.stringify({ mode: 'default', width: 240 }));
+    const openSliderEdit = vi.fn();
+    const viewExp = render(
+      <PlayerControlsSidebar
+        playbackSpeed={1}
+        sliderDragTooltip={{ kind: 'speed', value: 1.25 }}
+        formatSliderValue={(kind, val) => `${val}x`}
+        openSliderEdit={openSliderEdit}
+      />
+    );
+    const readout = viewExp.container.querySelector('[data-control-readout="speed"]');
+    expect(readout.textContent).toBe('1.25x');
+    expect(readout.getAttribute('data-active-feedback')).toBe('true');
+    // Only one occurrence of 1.25x (no duplicate floating drag popup)
+    expect(viewExp.container.textContent.match(/1\.25x/g)).toHaveLength(1);
 
-    view.unmount();
+    // Single-clicking the header readout triggers inline numeric edit
+    act(() => {
+      readout.click();
+    });
+    expect(openSliderEdit).toHaveBeenCalledWith('speed', 1, false);
+
+    viewExp.unmount();
     vi.useRealTimers();
   });
 
