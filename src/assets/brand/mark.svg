@@ -1,20 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 270.93333 270.93333">
   <defs>
-    <linearGradient id="swatch18">
-      <stop style="stop-color:#705929;stop-opacity:1;" offset="0.06" id="stop18" />
-      <stop style="stop-color:#d5b05d;stop-opacity:1;" offset="0.38523316" id="stop20" />
-      <stop style="stop-color:#705929;stop-opacity:1;" offset="0.88999999" id="stop21" />
-      <stop style="stop-color:#c2983d;stop-opacity:1;" offset="1" id="stop1" />
-    </linearGradient>
     <linearGradient
-       xlink:href="#swatch18"
        id="linearGradient19"
        gradientUnits="userSpaceOnUse"
-       x1="72.012238"
-       y1="245.37292"
-       x2="198.92111"
-       y2="25.560312" />
+       x1="118"
+       y1="0"
+       x2="153"
+       y2="247">
+      <stop offset="0%" stop-color="#f6df99" />
+      <stop offset="12%" stop-color="#fff8df" />
+      <stop offset="26%" stop-color="#eac668" />
+      <stop offset="40%" stop-color="#d9b76d" />
+      <stop offset="50%" stop-color="#c69b39" />
+      <stop offset="61%" stop-color="#a26f1c" />
+      <stop offset="71%" stop-color="#c5912e" />
+      <stop offset="82%" stop-color="#f4d887" />
+      <stop offset="92%" stop-color="#d8ac4c" />
+      <stop offset="100%" stop-color="#ab7a24" />
+    </linearGradient>
   </defs>
   <path
      id="path92"

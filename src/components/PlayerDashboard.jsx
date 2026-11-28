@@ -4498,11 +4498,11 @@ function PlayerDashboard({
           <button
             type="button"
             onClick={handleGoHome}
-            className="m-0 justify-self-start inline-flex h-10 w-10 items-center justify-center rounded-md p-0 hover:brightness-110 transition-[filter] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+            className="m-0 justify-self-start inline-flex h-[38px] w-[38px] items-center justify-center rounded-md p-0 hover:brightness-110 transition-[filter] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
             title="Apollo"
             aria-label="Apollo"
           >
-            <BrandMark className="h-10 w-10" alt="Apollo" />
+            <BrandMark className="h-[38px] w-[38px]" alt="Apollo" />
           </button>
         )}
         <div className="flex w-full min-w-0 items-center justify-center gap-2">
