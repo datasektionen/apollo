@@ -75,12 +75,12 @@ function MobileSliderControl({
 }) {
   const isHighlighted = isDragging || isPulsing;
   const readoutColorClass = isHighlighted
-    ? 'text-[var(--player-accent-text)] border-[var(--player-accent-border)] bg-[var(--player-accent-soft)]'
+    ? 'text-[var(--player-accent-text)]'
     : danger
-      ? 'text-[var(--player-danger)] border-transparent'
+      ? 'text-[var(--player-danger)]'
       : muted
-        ? 'text-[var(--player-text-muted)] border-transparent'
-        : 'text-[var(--player-text-primary)] border-transparent';
+        ? 'text-[var(--player-text-muted)]'
+        : 'text-[var(--player-text-primary)]';
 
   return (
     <div className={`space-y-1.5 ${divider ? 'border-t border-[var(--player-border-subtle)] pt-2.5' : ''}`}>
@@ -131,7 +131,7 @@ function MobileSliderControl({
           <span
             data-mobile-control-readout={kind}
             data-active-feedback={isHighlighted ? 'true' : 'false'}
-            className={`shrink-0 rounded border px-1.5 py-0.5 tabular-nums font-bold transition-colors duration-200 ${readoutColorClass}`}
+            className={`shrink-0 tabular-nums font-bold transition-colors duration-200 ${readoutColorClass}`}
           >
             {readout}
           </span>
@@ -141,7 +141,7 @@ function MobileSliderControl({
             onClick={onStartEdit}
             data-mobile-control-readout={kind}
             data-active-feedback={isHighlighted ? 'true' : 'false'}
-            className={`shrink-0 rounded border px-1.5 py-0.5 -mr-1.5 tabular-nums font-bold transition-colors duration-200 cursor-text active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--player-focus-ring)] ${readoutColorClass}`}
+            className={`shrink-0 tabular-nums font-bold transition-colors duration-200 cursor-text active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--player-focus-ring)] ${readoutColorClass}`}
           >
             {readout}
           </button>

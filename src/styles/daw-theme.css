@@ -147,7 +147,8 @@
 
 .daw-theme input[type='range'].volume-slider:hover:not(:disabled),
 .daw-theme input[type='range'].volume-slider:active:not(:disabled),
-.daw-theme input[type='range'].volume-slider:focus-visible:not(:disabled) {
+.daw-theme input[type='range'].volume-slider:focus-visible:not(:disabled),
+.daw-theme input[type='range'].volume-slider[data-dragging='true']:not(:disabled) {
   --daw-vol-fill: var(--player-slider-fill-hover, #cb9e37);
 }
 
@@ -229,14 +230,22 @@
 
 .daw-theme input[type='range'].volume-slider:hover:not(:disabled)::-webkit-slider-thumb,
 .daw-theme input[type='range'].volume-slider:active:not(:disabled)::-webkit-slider-thumb,
-.daw-theme input[type='range'].volume-slider:focus-visible:not(:disabled)::-webkit-slider-thumb {
+.daw-theme input[type='range'].volume-slider:focus-visible:not(:disabled)::-webkit-slider-thumb,
+.daw-theme input[type='range'].volume-slider[data-dragging='true']:not(:disabled)::-webkit-slider-thumb,
+.daw-theme input[type='range'].volume-slider:not(:disabled)::-webkit-slider-thumb:hover {
   opacity: 1;
+  background: var(--player-slider-thumb, #f4f4f2);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
 }
 
 .daw-theme input[type='range'].volume-slider:hover:not(:disabled)::-moz-range-thumb,
 .daw-theme input[type='range'].volume-slider:active:not(:disabled)::-moz-range-thumb,
-.daw-theme input[type='range'].volume-slider:focus-visible:not(:disabled)::-moz-range-thumb {
+.daw-theme input[type='range'].volume-slider:focus-visible:not(:disabled)::-moz-range-thumb,
+.daw-theme input[type='range'].volume-slider[data-dragging='true']:not(:disabled)::-moz-range-thumb,
+.daw-theme input[type='range'].volume-slider:not(:disabled)::-moz-range-thumb:hover {
   opacity: 1;
+  background: var(--player-slider-thumb, #f4f4f2);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
 }
 
 /* Studio Zoom Floating Pill */
@@ -298,8 +307,10 @@
 }
 
 .daw-theme input[type='range'].zoom-minimal-slider:hover::-webkit-slider-thumb,
-.daw-theme input[type='range'].zoom-minimal-slider:active::-webkit-slider-thumb {
-  background: var(--player-slider-fill-hover, #cb9e37);
+.daw-theme input[type='range'].zoom-minimal-slider:active::-webkit-slider-thumb,
+.daw-theme input[type='range'].zoom-minimal-slider::-webkit-slider-thumb:hover {
+  background: var(--player-slider-thumb, #f4f4f2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
 .daw-theme input[type='range'].zoom-minimal-slider::-moz-range-thumb {
@@ -312,8 +323,10 @@
 }
 
 .daw-theme input[type='range'].zoom-minimal-slider:hover::-moz-range-thumb,
-.daw-theme input[type='range'].zoom-minimal-slider:active::-moz-range-thumb {
-  background: var(--player-slider-fill-hover, #cb9e37);
+.daw-theme input[type='range'].zoom-minimal-slider:active::-moz-range-thumb,
+.daw-theme input[type='range'].zoom-minimal-slider::-moz-range-thumb:hover {
+  background: var(--player-slider-thumb, #f4f4f2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
 /* Precision Select Dropdowns (replace native browser caret collision with crisp inset chevron) */

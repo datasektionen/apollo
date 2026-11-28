@@ -244,14 +244,6 @@ input[type="range"].volume-slider.volume-slider-lg::-moz-range-thumb {
   box-sizing: border-box;
 }
 
-input[type="range"].volume-slider::-webkit-slider-thumb:hover {
-  background: #4b5563;
-}
-
-input[type="range"].volume-slider::-moz-range-thumb:hover {
-  background: #4b5563;
-}
-
 input[type="range"].volume-slider:focus {
   outline: none;
 }

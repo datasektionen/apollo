@@ -1521,6 +1521,7 @@ function TrackList({
                         step="0.1"
                         value={groupVolumeValue}
                         readOnly
+                        data-dragging={dragTooltip?.entityId === row.nodeId && dragTooltip.type === 'volume' ? 'true' : 'false'}
                         style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, groupVolumeValue))}%` }}
                         onMouseDown={(e) => {
                           if (e.detail > 1) return;
@@ -1879,6 +1880,7 @@ function TrackList({
                       step="0.1"
                       value={trackVolumeValue}
                       readOnly
+                      data-dragging={dragTooltip?.entityId === track.id && dragTooltip.type === 'volume' ? 'true' : 'false'}
                       style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, trackVolumeValue))}%` }}
                       onMouseDown={(e) => {
                         if (e.detail > 1) return;

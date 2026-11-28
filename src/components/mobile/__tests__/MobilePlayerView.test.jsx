@@ -684,7 +684,7 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     });
     const speedInput = container.querySelector('input[data-mobile-control-edit="speed"]');
     expect(speedInput).not.toBeNull();
-    expect(speedInput.value).toBe('1x');
+    expect(speedInput.value).toBe('1.00x');
 
     await act(async () => {
       const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');

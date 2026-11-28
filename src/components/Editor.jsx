@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   ArrowLeft,
   AudioLines,
@@ -370,6 +370,9 @@ function Editor({
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [selectedRowKind, setSelectedRowKind] = useState(null);
   const masterDragRef = useRef(null);
+  const masterSliderContainerRef = useRef(null);
+  const advancedFocusContainerRef = useRef(null);
+  const advancedPanContainerRef = useRef(null);
   const masterVolumeRef = useRef(toFiniteNumber(project?.masterVolume, 100));
   const masterAnimationFrameRef = useRef(null);
   const [mediaMap, setMediaMap] = useState(new Map());
@@ -4627,7 +4630,7 @@ function Editor({
                       <span className="text-[var(--player-text-secondary)]" title="Practice focus">
                         <AdvancedFocusIcon size={18} />
                       </span>
-                      <div className="relative w-40 h-7 flex items-center">
+                      <div ref={advancedFocusContainerRef} className="relative w-40 h-7 flex items-center">
                         <PracticeFocusSlider
                           valueIndex={advancedMixControls.practiceFocusControl}
                           onChangeIndex={(nextFocusIndex) => {
@@ -4649,37 +4652,55 @@ function Editor({
                           title="Practice focus (double-click for numeric input)"
                           className="w-40"
                         />
-                        {advancedSliderDragTooltip?.kind === 'focus' ? (
-                          <div
-                            className="player-menu player-menu-active pointer-events-none absolute top-full left-1/2 -translate-x-1/2 min-w-[4rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center z-50"
-                            style={{ marginTop: '4px' }}
-                          >
-                            {formatAdvancedMixSliderValue('focus', Number(advancedSliderDragTooltip.value))}
-                          </div>
-                        ) : null}
-                        {advancedSliderEditTooltip?.kind === 'focus' ? (
-                          <input
-                            type="text"
-                            value={advancedSliderEditTooltip.text}
-                            onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
-                              previous ? { ...previous, text: event.target.value } : previous
-                            ))}
-                            onFocus={(event) => event.target.select()}
-                            onBlur={commitAdvancedMixSliderEdit}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                event.currentTarget.blur();
-                              } else if (event.key === 'Escape') {
-                                event.preventDefault();
-                                setAdvancedSliderEditTooltip(null);
-                              }
-                            }}
-                            className="player-menu player-menu-editing absolute top-full left-1/2 -translate-x-1/2 w-16 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
-                            style={{ marginTop: '4px' }}
-                            autoFocus
-                          />
-                        ) : null}
+                        {advancedSliderDragTooltip?.kind === 'focus' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedFocusContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
+                            <div
+                              className="player-theme daw-theme pointer-events-none fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <div className="player-menu player-menu-active min-w-[4rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
+                                {formatAdvancedMixSliderValue('focus', Number(advancedSliderDragTooltip.value))}
+                              </div>
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
+                        {advancedSliderEditTooltip?.kind === 'focus' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedFocusContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
+                            <div
+                              className="player-theme daw-theme fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <input
+                                type="text"
+                                value={advancedSliderEditTooltip.text}
+                                onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
+                                  previous ? { ...previous, text: event.target.value } : previous
+                                ))}
+                                onFocus={(event) => event.target.select()}
+                                onBlur={commitAdvancedMixSliderEdit}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    event.currentTarget.blur();
+                                  } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    setAdvancedSliderEditTooltip(null);
+                                  }
+                                }}
+                                className="player-menu player-menu-editing w-16 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                                autoFocus
+                              />
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
                       </div>
                     </div>
 
@@ -4687,7 +4708,7 @@ function Editor({
                       <span className="text-[var(--player-text-secondary)]" title="Transformed pan range">
                         <ChevronsLeftRightEllipsis size={18} />
                       </span>
-                      <div className="relative w-40 h-7 flex items-center">
+                      <div ref={advancedPanContainerRef} className="relative w-40 h-7 flex items-center">
                         <PlayerRangeSlider
                           min={0}
                           max={200}
@@ -4717,44 +4738,62 @@ function Editor({
                           title={advancedPanControlDisabled ? 'Transformed pan range disabled for Omitted/Solo focus' : 'Transformed pan range (double-click for numeric input)'}
                           className="w-40 h-5"
                         />
-                        {advancedSliderDragTooltip?.kind === 'pan' ? (
-                          <div
-                            className="player-menu player-menu-active pointer-events-none absolute top-full left-1/2 -translate-x-1/2 min-w-[3.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center z-50"
-                            style={{ marginTop: '4px' }}
-                          >
-                            {formatAdvancedMixSliderValue('pan', Number(advancedSliderDragTooltip.value))}
-                          </div>
-                        ) : null}
-                        {advancedSliderEditTooltip?.kind === 'pan' ? (
-                          <input
-                            type="text"
-                            value={advancedSliderEditTooltip.text}
-                            onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
-                              previous ? { ...previous, text: event.target.value } : previous
-                            ))}
-                            onFocus={(event) => event.target.select()}
-                            onBlur={commitAdvancedMixSliderEdit}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                event.currentTarget.blur();
-                              } else if (event.key === 'Escape') {
-                                event.preventDefault();
-                                setAdvancedSliderEditTooltip(null);
-                              }
-                            }}
-                            className="player-menu player-menu-editing absolute top-full left-1/2 -translate-x-1/2 w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
-                            style={{ marginTop: '4px' }}
-                            autoFocus
-                          />
-                        ) : null}
+                        {advancedSliderDragTooltip?.kind === 'pan' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedPanContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
+                            <div
+                              className="player-theme daw-theme pointer-events-none fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <div className="player-menu player-menu-active min-w-[3.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
+                                {formatAdvancedMixSliderValue('pan', Number(advancedSliderDragTooltip.value))}
+                              </div>
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
+                        {advancedSliderEditTooltip?.kind === 'pan' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedPanContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
+                            <div
+                              className="player-theme daw-theme fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <input
+                                type="text"
+                                value={advancedSliderEditTooltip.text}
+                                onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
+                                  previous ? { ...previous, text: event.target.value } : previous
+                                ))}
+                                onFocus={(event) => event.target.select()}
+                                onBlur={commitAdvancedMixSliderEdit}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    event.currentTarget.blur();
+                                  } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    setAdvancedSliderEditTooltip(null);
+                                  }
+                                }}
+                                className="player-menu player-menu-editing w-14 px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                                autoFocus
+                              />
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
                       </div>
                     </div>
                   </div>
                 ) : null}
                 <div className="flex items-center gap-2">
                   <Volume2 size={17} className="text-[var(--player-text-secondary)]" />
-                  <div className="relative">
+                  <div ref={masterSliderContainerRef} className="relative">
                     <input
                       type="range"
                       min="0"
@@ -4762,6 +4801,7 @@ function Editor({
                       step="1"
                       value={masterVolume}
                       readOnly
+                      data-dragging={masterDragTooltip !== null ? 'true' : 'false'}
                       style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, masterVolume))}%` }}
                       onMouseDown={handleMasterVolumeMouseDown}
                       onDoubleClick={handleMasterVolumeDoubleClick}
@@ -4771,35 +4811,56 @@ function Editor({
                         ? 'Master Volume (double-click for numeric input)'
                         : 'Master volume is a project setting (project manager access required)'}
                     />
-                    {masterDragTooltip !== null && (
-                      <div
-                        className="player-menu player-menu-active pointer-events-none fixed md:absolute top-full left-1/2 -translate-x-1/2 min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap z-50"
-                        style={{ marginTop: '4px' }}
-                      >
-                        {formatDawVolumeDb(masterDragTooltip)}
-                      </div>
-                    )}
-                    {masterEditTooltip && (
-                      <input
-                        type="text"
-                        value={masterEditTooltip.text}
-                        onChange={(e) => setMasterEditTooltip({ text: e.target.value })}
-                        onFocus={(e) => e.target.select()}
-                        onBlur={commitMasterEditTooltip}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            e.currentTarget.blur();
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            setMasterEditTooltip(null);
-                          }
-                        }}
-                        className="player-menu player-menu-editing absolute top-full left-1/2 -translate-x-1/2 w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none z-50"
-                        style={{ marginTop: '4px' }}
-                        autoFocus
-                      />
-                    )}
+                    {masterDragTooltip !== null && typeof document !== 'undefined' ? (() => {
+                      const rect = masterSliderContainerRef.current?.getBoundingClientRect?.();
+                      if (!rect || rect.width <= 0) return null;
+                      return createPortal(
+                        <div
+                          className="player-theme daw-theme pointer-events-none fixed z-[80]"
+                          data-player-theme="dark-gold"
+                          style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                        >
+                          <div
+                            data-testid="daw-master-volume-tooltip"
+                            className="player-menu player-menu-active min-w-[4.5rem] px-2 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center whitespace-nowrap"
+                          >
+                            {formatDawVolumeDb(masterDragTooltip)}
+                          </div>
+                        </div>,
+                        document.body
+                      );
+                    })() : null}
+                    {masterEditTooltip && typeof document !== 'undefined' ? (() => {
+                      const rect = masterSliderContainerRef.current?.getBoundingClientRect?.();
+                      if (!rect || rect.width <= 0) return null;
+                      return createPortal(
+                        <div
+                          className="player-theme daw-theme fixed z-[80]"
+                          data-player-theme="dark-gold"
+                          style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                        >
+                          <input
+                            type="text"
+                            value={masterEditTooltip.text}
+                            onChange={(e) => setMasterEditTooltip({ text: e.target.value })}
+                            onFocus={(e) => e.target.select()}
+                            onBlur={commitMasterEditTooltip}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                e.currentTarget.blur();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setMasterEditTooltip(null);
+                              }
+                            }}
+                            className="player-menu player-menu-editing w-[4.5rem] px-1.5 py-0.5 text-xs font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                            autoFocus
+                          />
+                        </div>,
+                        document.body
+                      );
+                    })() : null}
                   </div>
                 </div>
 

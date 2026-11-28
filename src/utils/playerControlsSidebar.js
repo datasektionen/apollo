@@ -204,7 +204,10 @@ export function formatPlaybackSpeed(speed) {
 }
 
 export function formatPlaybackSpeedDisplay(speed) {
-  return `${formatPlaybackSpeed(speed)}x`;
+  if (speed == null) return '1.00x';
+  const num = Number(speed);
+  if (!Number.isFinite(num) || num <= 0) return '1.00x';
+  return `${num.toFixed(2)}x`;
 }
 
 export function formatPracticeFocusValue(step) {

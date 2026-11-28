@@ -150,16 +150,6 @@ function ControlValueReadout({
   );
 }
 
-function CollapsedActiveDot({ active }) {
-  if (!active) return null;
-  return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-[var(--player-accent)]"
-    />
-  );
-}
-
 export function PlayerControlsSidebar({
   speedControlsEnabled = true,
   playbackSpeed = 1,
@@ -763,7 +753,7 @@ export function PlayerControlsSidebar({
                   onBlur={() => closeCollapsedHover('metronome')}
                   disabled={isRendering}
                   data-active={isMetronomeMuted ? 'false' : 'true'}
-                  className={`${iconButtonClass} ${fullyMinimized && isMetronomeMuted ? 'opacity-45' : ''}`}
+                  className={`${iconButtonClass} ${fullyMinimized && isMetronomeMuted ? 'opacity-45 hover:opacity-100' : ''}`}
                   title={fullyMinimized ? undefined : (isMetronomeMuted ? 'Unmute metronome' : 'Mute metronome')}
                   aria-label="Metronome"
                 >
@@ -857,7 +847,6 @@ export function PlayerControlsSidebar({
                   aria-label="Practice focus"
                 >
                   <FocusIcon size={20} />
-                  {fullyMinimized ? <CollapsedActiveDot active={isFocusActive} /> : null}
                 </button>
 
                 <div
@@ -938,7 +927,6 @@ export function PlayerControlsSidebar({
                   aria-label="Transformed pan range"
                 >
                   <ChevronsLeftRightEllipsis size={20} />
-                  {fullyMinimized ? <CollapsedActiveDot active={isPanActive} /> : null}
                 </button>
 
                 <div
@@ -1028,12 +1016,11 @@ export function PlayerControlsSidebar({
                     onBlur={() => closeCollapsedHover('speed')}
                     disabled={isRendering}
                     data-active={isSpeedActive ? 'true' : 'false'}
-                    className={iconButtonClass}
+                    className={`${iconButtonClass} ${fullyMinimized && !isSpeedActive ? 'opacity-45 hover:opacity-100' : ''}`}
                     title={fullyMinimized ? undefined : `Playback speed: ${speedFormatted} (click for ${nextSpeedFormatted})`}
                     aria-label="Playback speed"
                   >
                     <Gauge size={20} />
-                    {fullyMinimized ? <CollapsedActiveDot active={isSpeedActive} /> : null}
                   </button>
                 </div>
 
@@ -1121,7 +1108,7 @@ export function PlayerControlsSidebar({
                     onBlur={() => closeCollapsedHover('transpose')}
                     disabled={isRendering}
                     data-active={isTransposeActive ? 'true' : 'false'}
-                    className={iconButtonClass}
+                    className={`${iconButtonClass} ${fullyMinimized && !isTransposeActive ? 'opacity-45 hover:opacity-100' : ''}`}
                     title={fullyMinimized
                       ? undefined
                       : (isTransposeActive
@@ -1130,7 +1117,6 @@ export function PlayerControlsSidebar({
                     aria-label="Pitch transpose"
                   >
                     <Music2 size={20} />
-                    {fullyMinimized ? <CollapsedActiveDot active={isTransposeActive} /> : null}
                   </button>
                 </div>
 

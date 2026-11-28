@@ -229,8 +229,10 @@ describe('playerControlsSidebar utils', () => {
 
   describe('canonical control and DAW value formatters/parsers', () => {
     it('formats canonical speed, focus, and percent values with units', () => {
-      expect(formatPlaybackSpeedDisplay(1)).toBe('1x');
+      expect(formatPlaybackSpeedDisplay(1)).toBe('1.00x');
+      expect(formatPlaybackSpeedDisplay(0.8)).toBe('0.80x');
       expect(formatPlaybackSpeedDisplay(5 / 6)).toBe('0.83x');
+      expect(formatPlaybackSpeedDisplay(1.5)).toBe('1.50x');
       expect(formatPracticeFocusValue('omitted')).toBe('Omitted');
       expect(formatPracticeFocusValue('solo')).toBe('Solo');
       expect(formatPracticeFocusValue(0)).toBe('0 dB');

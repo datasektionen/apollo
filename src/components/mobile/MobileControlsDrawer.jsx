@@ -7,7 +7,7 @@ import {
 import {
   PLAYBACK_SPEED_DRAG_BOUNDS,
   PLAYBACK_TRANSPOSE_BOUNDS,
-  formatPlaybackSpeed,
+  formatPlaybackSpeedDisplay,
   formatPlaybackTranspose,
   getNextPlaybackSpeed,
 } from '../../utils/playerControlsSidebar';
@@ -194,7 +194,7 @@ export function MobileControlsDrawer({
           <div className="flex justify-between items-center text-xs font-semibold">
             <span className="text-[var(--player-text-secondary)]">Playback Speed</span>
             <span className="font-bold tabular-nums text-[var(--player-text-primary)]">
-              {formatPlaybackSpeed(playbackSpeed)}x
+              {formatPlaybackSpeedDisplay(playbackSpeed)}
             </span>
           </div>
           <div className="flex items-center gap-3">

@@ -53,7 +53,7 @@ describe('PlayerControlsSidebar', () => {
     // Header has "Controls" and labeled controls + tabular readouts when expanded
     expect(view.container.textContent).toContain('Controls');
     expect(view.container.textContent).toContain('Playback Speed');
-    expect(view.container.textContent).toContain('1x');
+    expect(view.container.textContent).toContain('1.00x');
     expect(view.container.textContent).toContain('Metronome');
     expect(view.container.textContent).toContain('80%');
     expect(view.container.textContent).toContain('Practice Focus');
@@ -276,7 +276,7 @@ describe('PlayerControlsSidebar', () => {
     expect(flyout).toBeTruthy();
     expect(flyout.getAttribute('data-flyout-mode')).toBe('flash');
     expect(flyout.textContent).toContain('Speed');
-    expect(flyout.textContent).toContain('1.5x');
+    expect(flyout.textContent).toContain('1.50x');
 
     // Clicking metronome flashes 'Metronome' + 'Muted'
     const metroBtn = view.container.querySelector('button[aria-label="Metronome"]');
@@ -342,6 +342,19 @@ describe('PlayerControlsSidebar', () => {
       speedBtn.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
     });
     expect(document.body.querySelector('[data-testid="collapsed-control-flyout"]')).toBeNull();
+
+    // In minimized mode, inactive Speed (1x) and Transpose (0 st) are dimmed with no active dot
+    const viewDim = render(
+      <PlayerControlsSidebar
+        playbackSpeed={1}
+        transposeControlsEnabled={true}
+        playbackTranspose={0}
+      />
+    );
+    expect(viewDim.container.querySelector('button[aria-label="Playback speed"]').className).toContain('opacity-45');
+    expect(viewDim.container.querySelector('button[aria-label="Pitch transpose"]').className).toContain('opacity-45');
+    expect(viewDim.container.querySelector('button[aria-label="Playback speed"] span.rounded-full')).toBeNull();
+    viewDim.unmount();
 
     view.unmount();
     vi.useRealTimers();
