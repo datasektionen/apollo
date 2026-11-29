@@ -16,7 +16,6 @@ import {
   Shield,
   SlidersHorizontal,
   Trash2,
-  Upload,
   User,
   X,
 } from 'lucide-react';
@@ -407,16 +406,6 @@ function HostedDashboard({
             >
               DAW
             </button>
-            {session?.user?.isAdmin && onOpenAdmin ? (
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
-                title="Switch to Admin"
-              >
-                Admin
-              </button>
-            ) : null}
           </div>
 
           <div className="relative" ref={profileMenuRef}>
@@ -653,7 +642,7 @@ function HostedDashboard({
                 }`}
                 title={isImporting ? 'Importing project...' : 'Import Project (.zip)'}
               >
-                <Upload size={15} className="text-[var(--player-text-secondary)]" />
+                <Download size={15} className="text-[var(--player-text-secondary)]" />
                 <span>{isImporting ? 'Importing...' : 'Import ZIP'}</span>
                 <input
                   type="file"

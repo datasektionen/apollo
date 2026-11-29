@@ -1132,9 +1132,12 @@ function Timeline({
     const trackInactive = Boolean(
       !trackState?.audible || (trackClips.length > 0 && !hasAnyAudibleClip)
     );
-    if (trackInactive || Boolean(clip.muted)) return MUTED_CLIP_WAVEFORM_COLOR;
     const trackRole = (trackEffectiveRoleById && trackEffectiveRoleById[track.id]) || track.role;
-    return getDawRolePalette(trackRole).waveform;
+    const rolePalette = getDawRolePalette(trackRole);
+    if (trackInactive || Boolean(clip.muted)) {
+      return rolePalette.mutedWaveform || MUTED_CLIP_WAVEFORM_COLOR;
+    }
+    return rolePalette.waveform;
   }, [missingMediaBlobIds, trackStateById, renderedClipsByTrackId, trackEffectiveRoleById]);
 
   const getChildViewsForGroup = useCallback((groupNodeId) => {
@@ -3652,17 +3655,17 @@ function Timeline({
                       const clipBgColor = missingMedia
                         ? MISSING_CLIP_BACKGROUND_COLOR
                         : clipAttenuated
-                          ? MUTED_CLIP_BACKGROUND_COLOR
+                          ? (rolePalette.mutedClipBg || MUTED_CLIP_BACKGROUND_COLOR)
                           : rolePalette.clipBg;
                       const clipBorderColor = missingMedia
                         ? MISSING_CLIP_BORDER_COLOR
                         : clipAttenuated
-                          ? MUTED_CLIP_BORDER_COLOR
+                          ? (rolePalette.mutedClipBorder || MUTED_CLIP_BORDER_COLOR)
                           : rolePalette.clipBorder;
                       const clipWaveformColor = missingMedia
                         ? MISSING_CLIP_WAVEFORM_COLOR
                         : clipAttenuated
-                          ? MUTED_CLIP_WAVEFORM_COLOR
+                          ? (rolePalette.mutedWaveform || MUTED_CLIP_WAVEFORM_COLOR)
                           : rolePalette.waveform;
                       const clipPadding = 8;
                       const clipInternalHeight = trackHeight - (clipPadding * 2);
@@ -3771,9 +3774,9 @@ function Timeline({
                             <div className="absolute top-1 left-0 right-0 text-xs font-medium pointer-events-none"
                               style={{ paddingLeft: labelPadding, paddingRight: labelPadding }}>
                               <span
-                                className={`sticky whitespace-nowrap overflow-hidden text-ellipsis inline-flex items-center max-w-full rounded border px-1.5 py-px text-[11px] font-semibold tabular-nums leading-tight bg-[#08080a]/75 shadow-[0_1px_2px_rgba(0,0,0,0.65)] ${
+                                className={`sticky whitespace-nowrap overflow-hidden text-ellipsis inline-flex items-center max-w-full rounded border px-1.5 py-px text-[11px] font-semibold tabular-nums leading-tight bg-[#08080a]/85 shadow-[0_1px_2px_rgba(0,0,0,0.65)] ${
                                   clipAttenuated
-                                    ? 'border-[#d9b76d]/28 text-[#d9b76d]'
+                                    ? 'border-[rgba(217,183,109,0.34)] text-[#d9b76d]'
                                     : 'border-[var(--player-accent-border)] text-[var(--player-accent-text)]'
                                 }`}
                                 style={{ left: labelPadding }}

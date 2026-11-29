@@ -122,6 +122,7 @@ function TrackList({
   rows,
   remoteAnimation = null,
   trackEffectiveRoleById = {},
+  trackStateById = null,
   onUpdateTrack,
   onUpdateGroup,
   onCreateSubtrack,
@@ -1329,8 +1330,8 @@ function TrackList({
                 borderLeft: `${isSelectedRow ? 4 : 3}px solid ${row.muted ? `${groupPalette.accent}78` : groupPalette.accent}`,
                 ...(isSelectedRow && !isGroupHighlightedInAdvancedMix
                   ? {
-                      backgroundColor: `color-mix(in srgb, ${groupPalette.accent} 8%, #18171c)`,
-                      boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(255, 255, 255, 0.05)',
+                      backgroundColor: `color-mix(in srgb, ${groupPalette.accent} 13%, #18181f)`,
+                      boxShadow: `inset 0 1px 0 color-mix(in srgb, ${groupPalette.accent} 42%, transparent), inset 0 -1px 0 color-mix(in srgb, ${groupPalette.accent} 36%, transparent)`,
                     }
                   : {}),
                 ...rowMotionStyle,
@@ -1677,6 +1678,10 @@ function TrackList({
 
         const trackHeight = row.height || TRACK_HEIGHT;
         const { Icon: TrackIcon, key: trackIconKey } = getIconForTrack(track, row);
+        const trackAudible = trackStateById
+          ? trackStateById.get(track.id)?.audible !== false
+          : !track.muted;
+        const isSoloSilenced = !track.muted && !trackAudible;
 	        const isSelectedRow = selectedNodeId
 	          ? selectedNodeId === row.nodeId
 	          : selectedTrackId === track.id;
@@ -1721,8 +1726,8 @@ function TrackList({
               borderLeft: `${isSelectedRow ? 4 : 3}px solid ${track.muted ? `${trackPalette.accent}78` : trackPalette.accent}`,
               ...(isSelectedRow && !isHighlightedInAdvancedMix
                 ? {
-                    backgroundColor: `color-mix(in srgb, ${trackPalette.accent} 8%, #18171c)`,
-                    boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(255, 255, 255, 0.05)',
+                    backgroundColor: `color-mix(in srgb, ${trackPalette.accent} 13%, #18181f)`,
+                    boxShadow: `inset 0 1px 0 color-mix(in srgb, ${trackPalette.accent} 42%, transparent), inset 0 -1px 0 color-mix(in srgb, ${trackPalette.accent} 36%, transparent)`,
                   }
                 : {}),
               ...rowMotionStyle,
@@ -1844,7 +1849,9 @@ function TrackList({
 	                        className={`relative w-7 h-7 flex items-center justify-center rounded-l-md rounded-r-none border transition-colors ${
 	                          track.muted
 	                            ? 'z-30 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
-	                            : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
+	                            : isSoloSilenced
+	                              ? 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-disabled)] enabled:hover:text-[var(--player-text-primary)]'
+	                              : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
 	                        }`}
 	                        title={advancedMixEnabled ? 'Left click mute, right click toggle mix slider target' : (track.muted ? 'Unmute' : 'Mute')}
 	                      >
@@ -1897,7 +1904,7 @@ function TrackList({
                       step="0.1"
                       value={trackVolumeValue}
                       readOnly
-                      data-muted={track.muted ? 'true' : 'false'}
+                      data-muted={track.muted || isSoloSilenced ? 'true' : 'false'}
                       data-dragging={dragTooltip?.entityId === track.id && dragTooltip.type === 'volume' ? 'true' : 'false'}
                       style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, trackVolumeValue))}%` }}
                       onMouseDown={(e) => {

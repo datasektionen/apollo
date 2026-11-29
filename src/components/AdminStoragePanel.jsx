@@ -732,12 +732,14 @@ function StorageBar({
             }`}
           >
             <span
-              className={`block h-2.5 w-2.5 shrink-0 translate-y-[0.5px] rounded-full ring-1 ${
+              className={`block h-2.5 w-2.5 shrink-0 translate-y-[0.5px] rounded-full ${
                 segment.id === 'free' || segment.id === 'remaining'
-                  ? 'ring-white/30'
-                  : 'ring-[var(--player-border-default)]'
+                  ? 'border border-white/45'
+                  : 'ring-1 ring-[var(--player-border-default)]'
               }`}
-              style={{ backgroundColor: segment.color }}
+              style={{
+                backgroundColor: segment.id === 'free' || segment.id === 'remaining' ? '#26262c' : segment.color,
+              }}
             />
             <span className="leading-none">{segment.label}</span>
           </div>
@@ -1579,7 +1581,7 @@ export default function AdminStoragePanel({
             onClick={requestQuarantineSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !quarantinableItems.length
-                ? 'cursor-not-allowed border-white/[0.06] bg-white/[0.015] text-[#666670] opacity-65'
+                ? 'cursor-not-allowed border-white/[0.11] bg-white/[0.03] text-white/[0.46]'
                 : 'border-[var(--player-warning-border)] bg-[var(--player-warning-soft)] text-[var(--player-warning-text)] hover:bg-[var(--player-accent-soft)]'
             }`}
           >
@@ -1592,7 +1594,7 @@ export default function AdminStoragePanel({
             onClick={requestRestoreSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !restorableItems.length
-                ? 'cursor-not-allowed border-white/[0.06] bg-white/[0.015] text-[#666670] opacity-65'
+                ? 'cursor-not-allowed border-white/[0.11] bg-white/[0.03] text-white/[0.46]'
                 : 'border-[var(--player-success-border)] bg-[var(--player-success-soft)] text-[var(--player-success-text)] hover:bg-[var(--player-success-surface)]'
             }`}
           >
@@ -1605,7 +1607,7 @@ export default function AdminStoragePanel({
             onClick={requestDeleteSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !selectedItems.length
-                ? 'cursor-not-allowed border-white/[0.06] bg-white/[0.015] text-[#666670] opacity-65'
+                ? 'cursor-not-allowed border-white/[0.11] bg-white/[0.03] text-white/[0.46]'
                 : 'border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] text-[var(--player-danger-text)] hover:bg-[var(--player-danger-surface)]'
             }`}
           >

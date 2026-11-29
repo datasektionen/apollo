@@ -927,7 +927,6 @@ function App() {
                 <AdminPanel
                   session={serverSession}
                   onClose={handleLeaveAdmin}
-                  onSwitchToDawMode={handleSwitchToDawMode}
                   onLogout={handleServerLogout}
                   onOpenProfile={handleOpenProfile}
                   onSessionRefresh={handleSessionRefresh}
@@ -944,7 +943,6 @@ function App() {
                 <AdminPanel
                   session={serverSession}
                   onClose={handleLeaveAdmin}
-                  onSwitchToDawMode={handleSwitchToDawMode}
                   onLogout={handleServerLogout}
                   onOpenProfile={handleOpenProfile}
                   onSessionRefresh={handleSessionRefresh}

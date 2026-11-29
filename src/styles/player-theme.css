@@ -743,6 +743,11 @@
   height: 0 !important;
 }
 
+/* Ensure enabled checkboxes show pointer hand across Player & Admin surfaces */
+.player-theme input[type='checkbox']:not(:disabled) {
+  cursor: pointer;
+}
+
 /* Hide native search cancel button where Apollo provides its own clear icon */
 .player-theme input[type='search']::-webkit-search-decoration,
 .player-theme input[type='search']::-webkit-search-cancel-button,

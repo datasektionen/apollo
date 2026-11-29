@@ -1907,15 +1907,18 @@ function Editor({
     () => (treeProject ? getVisibleTimelineRows(treeProject) : []),
     [treeProject]
   );
+  const effectiveTrackMix = useMemo(
+    () => (treeProject ? getEffectiveTrackMix(treeProject) : null),
+    [treeProject]
+  );
   const trackEffectiveRoleById = useMemo(() => {
-    if (!treeProject) return {};
-    const mix = getEffectiveTrackMix(treeProject);
+    if (!effectiveTrackMix) return {};
     const map = {};
-    mix.statesByTrackId.forEach((state, trackId) => {
+    effectiveTrackMix.statesByTrackId.forEach((state, trackId) => {
       map[trackId] = state.effectiveRole;
     });
     return map;
-  }, [treeProject]);
+  }, [effectiveTrackMix]);
   const advancedMixExpandedTrackIds = useMemo(() => (
     isAdvancedMixSession
       ? new Set(expandAdvancedMixFocusTrackIds(treeProject, advancedMixFocus))
@@ -5151,6 +5154,7 @@ function Editor({
                       rows={timelineRows}
                       remoteAnimation={remoteAnimation}
                       trackEffectiveRoleById={trackEffectiveRoleById}
+                      trackStateById={effectiveTrackMix?.statesByTrackId || null}
                       onUpdateTrack={handleUpdateTrack}
                       onUpdateGroup={handleUpdateGroup}
                       onCreateSubtrack={structuralEditsAllowed && caps.canManageGroups && caps.canCreateTracks ? handleCreateSubtrackFromTrack : null}

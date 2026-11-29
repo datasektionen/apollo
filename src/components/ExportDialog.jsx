@@ -1290,13 +1290,21 @@ function ExportDialog({
                     <div className="mb-3.5 grid grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Transformed pan range</label>
-                        <input
-                          type="number"
-                          className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm tabular-nums text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
-                          value={transformedPanRange}
-                          onChange={(e) => handleUpdateExportSetting({ transformedPanRange: Number(e.target.value) })}
-                          disabled={isExporting}
-                        />
+                        <div className="relative">
+                          <input
+                            type="number"
+                            className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] pl-3 pr-8 py-2 text-sm tabular-nums text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                            value={transformedPanRange}
+                            onChange={(e) => handleUpdateExportSetting({ transformedPanRange: Number(e.target.value) })}
+                            disabled={isExporting}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--player-text-muted)]"
+                          >
+                            %
+                          </span>
+                        </div>
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Export name</label>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CircleUserRound, MoreHorizontal, Pencil, Plus, Search, Shield, Trash2 } from 'lucide-react';
+import { ArrowLeft, CircleUserRound, LogOut, MoreHorizontal, Pencil, Plus, Search, Shield, Trash2, User } from 'lucide-react';
 import '../styles/player-theme.css';
-import { BrandMark } from './BrandLogo';
+import { BrandMark, BrandMarkOutline } from './BrandLogo';
 import { useIsStandalone } from '../hooks/useIsStandalone';
 import { dismissNotification, notifyError } from '../lib/notifications';
 import { isPageUnloading } from '../utils/pageLifecycle';
@@ -128,14 +128,14 @@ function ToggleSwitch({
       className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition ${
         checked
           ? 'border-[var(--player-accent-border)] bg-[var(--player-accent)]'
-          : 'border-white/[0.14] bg-[#16161a]'
-      } ${disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-[var(--player-accent-hover)]'}`}
+          : 'border-white/[0.20] bg-[#222229]'
+      } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-[var(--player-accent-hover)]'}`}
     >
       <span
         className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-transform ${
           checked
             ? 'translate-x-5 bg-[var(--player-accent-foreground)]'
-            : 'translate-x-0.5 bg-[#5c5c68]'
+            : 'translate-x-0.5 bg-[#a0a0ae]'
         }`}
       />
     </button>
@@ -243,7 +243,6 @@ function isGrantRedundant(grant, allGrants) {
 export default function AdminPanel({
   session = null,
   onClose,
-  onSwitchToDawMode = null,
   onLogout,
   onOpenProfile = null,
   onSessionRefresh = null,
@@ -1039,7 +1038,7 @@ export default function AdminPanel({
           className="relative z-[100] shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe"
         >
           <div className="flex h-16 items-center justify-between gap-3 px-4">
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="flex items-center gap-3">
             {!isStandalone ? (
               <>
                 <button
@@ -1060,52 +1059,23 @@ export default function AdminPanel({
               Admin
             </h1>
           </div>
-          <div className="flex flex-1 sm:flex-initial items-center justify-between sm:justify-end gap-3">
-            <div className="flex items-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-0.5">
-              <button
-                type="button"
-                onClick={() => leaveAdmin(() => onClose?.())}
-                className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] transition-colors hover:text-[var(--player-text-primary)]"
-                title="Switch to Player"
-              >
-                Player
-              </button>
-              {onSwitchToDawMode || inRouter ? (
-                <button
-                  type="button"
-                  onClick={() => leaveAdmin(() => {
-                    if (onSwitchToDawMode) {
-                      onSwitchToDawMode();
-                    } else if (navigate) {
-                      navigate('/daw');
-                    }
-                  })}
-                  className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] transition-colors hover:text-[var(--player-text-primary)]"
-                  title="Switch to DAW mode"
-                >
-                  DAW
-                </button>
-              ) : null}
-              <button
-                type="button"
-                disabled
-                className="rounded-full bg-[var(--player-bg-active-segment)] px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-primary)] cursor-default"
-                title="Current page"
-              >
-                Admin
-              </button>
-            </div>
+          <div className="flex items-center justify-end gap-3">
             <div className="relative" ref={profileMenuRef}>
               <button
                 type="button"
                 onClick={() => setProfileMenuOpen((previous) => !previous)}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)]"
+                className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+                  profileMenuOpen
+                    ? 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]'
+                    : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] hover:bg-[var(--player-hover)]'
+                }`}
                 title="User menu"
+                aria-label="User menu"
               >
                 <CircleUserRound size={18} />
               </button>
               {profileMenuOpen ? (
-                <div className="player-menu absolute right-0 top-full z-[110] mt-2 min-w-40 overflow-hidden rounded-xl py-1">
+                <div className="player-menu absolute right-0 top-full z-[110] mt-2 min-w-[196px] overflow-hidden rounded-xl py-1">
                   {onOpenProfile ? (
                     <button
                       type="button"
@@ -1113,9 +1083,10 @@ export default function AdminPanel({
                         setProfileMenuOpen(false);
                         onOpenProfile();
                       }}
-                      className="player-menu-item w-full px-3.5 py-2 text-left text-sm"
+                      className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                     >
-                      My Profile
+                      <User size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                      <span>My Profile</span>
                     </button>
                   ) : null}
                   <button
@@ -1124,9 +1095,10 @@ export default function AdminPanel({
                       setProfileMenuOpen(false);
                       leaveAdmin(() => onClose?.());
                     }}
-                    className="player-menu-item w-full px-3.5 py-2 text-left text-sm"
+                    className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                   >
-                    Go to app
+                    <BrandMarkOutline size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                    <span>Go to app</span>
                   </button>
                   <div className="my-1 border-t border-[var(--player-border-subtle)]" />
                   <button
@@ -1135,9 +1107,10 @@ export default function AdminPanel({
                       setProfileMenuOpen(false);
                       leaveAdmin(() => onLogout?.());
                     }}
-                    className="player-menu-item player-menu-item-danger w-full px-3.5 py-2 text-left text-sm"
+                    className="player-menu-item player-menu-item-danger flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                   >
-                    Log out
+                    <LogOut size={15} className="shrink-0" />
+                    <span>Log out</span>
                   </button>
                 </div>
               ) : null}
@@ -1422,7 +1395,7 @@ export default function AdminPanel({
                                     type="checkbox"
                                     checked={showRedundantAccesses}
                                     onChange={(event) => setShowRedundantAccesses(event.target.checked)}
-                                    className="h-4 w-4 rounded border-[var(--player-border-default)] bg-[var(--player-bg-popover)]"
+                                    className="h-4 w-4 cursor-pointer rounded border-[var(--player-border-default)] bg-[var(--player-bg-popover)]"
                                   />
                                   Show redundant accesses
                                 </label>
@@ -1905,7 +1878,7 @@ export default function AdminPanel({
                           type="checkbox"
                           checked={showRedundantUserAccesses}
                           onChange={(event) => setShowRedundantUserAccesses(event.target.checked)}
-                          className="h-4 w-4 rounded border-[var(--player-border-default)] bg-[var(--player-bg-popover)]"
+                          className="h-4 w-4 cursor-pointer rounded border-[var(--player-border-default)] bg-[var(--player-bg-popover)]"
                         />
                         Show redundant accesses
                       </label>

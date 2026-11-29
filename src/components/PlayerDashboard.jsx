@@ -4567,16 +4567,6 @@ function PlayerDashboard({
             >
               DAW
             </button>
-            {session?.user?.isAdmin && onOpenAdmin ? (
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                className="rounded-full px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
-                title="Switch to Admin"
-              >
-                Admin
-              </button>
-            ) : null}
           </div>
 
           <div className="relative" ref={profileMenuRef}>

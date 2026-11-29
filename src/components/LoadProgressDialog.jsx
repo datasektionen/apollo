@@ -365,9 +365,9 @@ function PlayLoadCornerCard({ state, now }) {
 
   const stemWord = totalStems === 1 ? 'stem' : 'stems';
   const footerSummary = isDone
-    ? 'Ready to play'
-    : totalStems > 1
-      ? `Assembling ${totalStems} audio tracks`
+    ? (totalStems > 0 ? `${readyStems}/${totalStems} ${stemWord} · ready` : 'Ready to play')
+    : totalStems > 0
+      ? `${readyStems}/${totalStems} ${stemWord}`
       : 'Preparing audio track';
 
   return (
@@ -381,42 +381,36 @@ function PlayLoadCornerCard({ state, now }) {
       onMouseLeave={() => setHovered(false)}
       className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[238px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
     >
-      <div className={`${!isError && !isDone ? 'player-hero-surface' : ''} px-3.5 py-3 space-y-2.5`}>
-        <div className="flex items-start gap-2.5">
-          <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${iconTileClass}`}>
-            {isError ? (
-              <AlertCircle size={15} />
-            ) : isDone ? (
-              <Check size={15} strokeWidth={2.5} />
-            ) : (
-              <Loader2 size={15} className="animate-spin" />
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className={`whitespace-nowrap text-[9.5px] font-bold uppercase tracking-[0.09em] ${eyebrowClass}`}>
+      <div className={`${!isError && !isDone ? 'player-hero-surface' : ''} px-3.5 py-2.5 space-y-2`}>
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${iconTileClass}`}>
+                {isError ? (
+                  <AlertCircle size={10} />
+                ) : isDone ? (
+                  <Check size={10} strokeWidth={2.75} />
+                ) : (
+                  <Loader2 size={10} className="animate-spin" />
+                )}
+              </span>
+              <span className={`truncate whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.09em] ${eyebrowClass}`}>
                 {eyebrowText}
               </span>
-              {totalStems > 0 ? (
-                <span className="shrink-0 whitespace-nowrap text-[10.5px] font-semibold tabular-nums text-[var(--player-text-secondary)]">
-                  {readyStems}/{totalStems} {stemWord}
-                </span>
-              ) : null}
             </div>
-            <div className="mt-0.5 truncate text-[13.5px] font-semibold leading-snug text-[var(--player-text-primary)]">
-              {renderedState.title}
-            </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => dismissLoadProgress()}
-            className="-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
-            aria-label="Close"
-          >
-            <X size={14} />
-          </button>
+            <button
+              type="button"
+              onClick={() => dismissLoadProgress()}
+              className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
+              aria-label="Close"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="mt-1 truncate text-[13px] font-semibold leading-snug text-[var(--player-text-primary)]">
+            {renderedState.title}
+          </div>
         </div>
 
         {totalStems > 0 ? (
@@ -424,7 +418,7 @@ function PlayLoadCornerCard({ state, now }) {
             label="Audio sources"
             done={readyStems}
             total={totalStems}
-            height="md"
+            height="sm"
             tone={isError ? 'danger' : 'accent'}
           />
         ) : null}

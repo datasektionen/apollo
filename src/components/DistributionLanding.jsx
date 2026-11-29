@@ -23,10 +23,14 @@ import {
   WebIcon,
 } from './icons/PlatformIcons';
 
-function PlatformIconWell({ Icon, size = 24, boxClass = 'h-10 w-10 rounded-xl' }) {
+function PlatformIconWell({ Icon, size = 24, boxClass = 'h-10 w-10 rounded-xl', active = false }) {
   return (
     <div
-      className={`flex shrink-0 items-center justify-center border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] transition-colors ${boxClass}`}
+      className={`flex shrink-0 items-center justify-center border transition-colors ${
+        active
+          ? 'border-white/25 bg-[#232329] text-white'
+          : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)]'
+      } ${boxClass}`}
     >
       <Icon size={size} />
     </div>
@@ -77,31 +81,38 @@ function PlatformCard({
   const ResolvedTrailingIcon = active && !isDownloadIcon ? Check : TrailingIcon;
   const cardClass = `group flex w-full items-center justify-between rounded-2xl border p-4 text-left transition-all cursor-pointer ${
     active
-      ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-elevated)] shadow-[var(--player-shadow-accent)]'
+      ? 'border-white/35 bg-[#19191e] ring-1 ring-inset ring-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
       : 'border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] hover:border-[var(--player-border-default)] hover:bg-[var(--player-bg-elevated)]'
   }`;
 
   const content = (
     <>
       <div className="flex min-w-0 items-center gap-3.5">
-        <PlatformIconWell Icon={icon} size={22} boxClass="h-10 w-10 rounded-xl" />
+        <PlatformIconWell Icon={icon} size={22} boxClass="h-10 w-10 rounded-xl" active={active} />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-base font-semibold tracking-tight text-[var(--player-text-primary)]">
             {title}
           </span>
-          <span className="rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--player-text-secondary)]">
+          <span
+            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] ${
+              active
+                ? 'border-white/20 bg-white/[0.06] text-[var(--player-text-primary)]'
+                : 'border-[var(--player-border-default)] bg-[var(--player-bg-surface-subtle)] text-[var(--player-text-secondary)]'
+            }`}
+          >
             {badge}
           </span>
         </div>
       </div>
       <ResolvedTrailingIcon
         size={18}
+        strokeWidth={active && !isDownloadIcon ? 2.4 : 2}
         className={`shrink-0 transition-transform duration-150 ${
           isDownloadIcon
             ? 'group-hover:scale-110'
             : (active ? '' : 'group-hover:translate-x-0.5')
         } ${
-          active ? 'text-[var(--player-text-primary)]' : 'text-[var(--player-text-muted)] group-hover:text-[var(--player-text-primary)]'
+          active ? 'text-white' : 'text-[var(--player-text-muted)] group-hover:text-[var(--player-text-primary)]'
         }`}
       />
     </>
