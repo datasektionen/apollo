@@ -161,7 +161,7 @@ function buildAudioExportTree(instrumentUnits, leadUnits, choirUnits) {
       { id: 'preset-tutti', presetId: EXPORT_PRESETS.TUTTI },
       {
         id: 'one-group-omitted',
-        label: 'One Group Ommited',
+        label: 'One Group Omitted',
         children: [
           { id: 'preset-acapella', presetId: EXPORT_PRESETS.ACAPELLA },
           { id: 'preset-no-lead', presetId: EXPORT_PRESETS.NO_LEAD },
@@ -216,7 +216,7 @@ function buildAudioExportTree(instrumentUnits, leadUnits, choirUnits) {
           },
           {
             id: 'practice-omitted',
-            label: 'Ommited',
+            label: 'Omitted',
             children: [
               {
                 id: 'omitted-instruments',
@@ -1134,7 +1134,7 @@ function ExportDialog({
         className={`bg-[var(--player-bg-surface)] border border-[var(--player-border-strong)] text-[var(--player-text-primary)] rounded-2xl w-full overflow-hidden flex flex-col shadow-[var(--player-shadow-popover)] ${
           showProgressWindow
             ? 'max-w-sm'
-            : 'max-w-3xl max-h-[min(84vh,636px)]'
+            : 'max-w-3xl max-h-[min(84vh,580px)]'
         }`}
       >
         {showProgressWindow ? (
@@ -1155,9 +1155,10 @@ function ExportDialog({
         )}
 
         {!showProgressWindow ? (
+          <>
           <div className="flex-1 min-h-0 overflow-hidden px-5 pt-4 pb-4 flex flex-col">
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 flex-1 min-h-0 overflow-hidden">
-              <div className="bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl flex flex-col max-h-[260px] lg:max-h-none min-h-0 overflow-hidden">
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 flex-1 min-h-0 overflow-hidden">
+              <div className="bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl flex flex-col max-h-[260px] lg:max-h-[360px] min-h-[240px] overflow-hidden">
                 {isRenderedMixExport ? (() => {
                   const renderNode = (node, depth = 0) => {
                     const preset = node.presetId ? PRESET_BY_ID[node.presetId] : null;
@@ -1220,19 +1221,9 @@ function ExportDialog({
                     );
                   };
                   return (
-                    <>
-                      <div className="flex-1 min-h-0 overflow-auto p-3">
-                        {renderNode(audioExportTree, 0)}
-                      </div>
-                      <div className="shrink-0 border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)]/70 px-3.5 py-2 flex items-center justify-between text-xs">
-                        <span className="text-[var(--player-text-secondary)]">Ready to render</span>
-                        <span className="font-medium tabular-nums text-[var(--player-accent-text)]">
-                          {selectedPresetIds.length === 0
-                            ? 'None selected'
-                            : `${(getNodeFileCountText('all') || '0').replace(/\s*\/\s*/, ' of ')} mixes`}
-                        </span>
-                      </div>
-                    </>
+                    <div className="flex-1 min-h-0 overflow-auto p-3">
+                      {renderNode(audioExportTree, 0)}
+                    </div>
                   );
                 })() : (
                   <div className="flex-1 flex items-center justify-center text-center text-sm text-[var(--player-text-secondary)] px-6">
@@ -1243,7 +1234,7 @@ function ExportDialog({
                 )}
               </div>
               <div className="p-0 h-auto lg:h-full min-h-0 overflow-y-auto pr-0.5 flex flex-col">
-                <div className="mb-2.5">
+                <div className="mb-3">
                   <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Export type</label>
                   <select
                     value={exportType}
@@ -1258,29 +1249,68 @@ function ExportDialog({
                 </div>
                 {isRenderedMixExport && (
                   <>
-                    <div className="mb-2.5">
-                      <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">File format</label>
-                      <select
-                        value={fileFormat}
-                        onChange={(e) => setFileFormat(e.target.value)}
-                        className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
-                        disabled={isExporting}
-                      >
-                        <option value="mp3">MP3</option>
-                        <option value="wav">WAV</option>
-                      </select>
+                    <div className="mb-3 grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">File format</label>
+                        <select
+                          value={fileFormat}
+                          onChange={(e) => setFileFormat(e.target.value)}
+                          className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                          disabled={isExporting}
+                        >
+                          <option value="mp3">MP3</option>
+                          <option value="wav">WAV</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Panning law</label>
+                        <select
+                          value={String(exportForceMonoOutput ? 0 : exportPanLawDb)}
+                          onChange={(e) => handleUpdateExportSetting({ panLawDb: Number(e.target.value) })}
+                          className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
+                            exportForceMonoOutput
+                              ? 'bg-[var(--player-bg-elevated)] border-[var(--player-border-subtle)] text-[var(--player-text-disabled)] cursor-not-allowed'
+                              : 'bg-[var(--player-bg-canvas)] border-[var(--player-border-default)] text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)]'
+                          }`}
+                          disabled={isExporting || exportForceMonoOutput}
+                          title={exportForceMonoOutput ? 'Panning law is disabled while exporting mono.' : 'Stereo export pan law'}
+                        >
+                          {exportForceMonoOutput ? (
+                            <option value="0">0 dB</option>
+                          ) : (
+                            PAN_LAW_OPTIONS_DB.map((value) => (
+                              <option key={value} value={value}>
+                                {`${value} dB`}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
                     </div>
-                    <div className="mb-2.5">
-                      <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Transformed pan range</label>
-                      <input
-                        type="number"
-                        className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm tabular-nums text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
-                        value={transformedPanRange}
-                        onChange={(e) => handleUpdateExportSetting({ transformedPanRange: Number(e.target.value) })}
-                        disabled={isExporting}
-                      />
+                    <div className="mb-3.5 grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Transformed pan range</label>
+                        <input
+                          type="number"
+                          className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm tabular-nums text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                          value={transformedPanRange}
+                          onChange={(e) => handleUpdateExportSetting({ transformedPanRange: Number(e.target.value) })}
+                          disabled={isExporting}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Export name</label>
+                        <input
+                          type="text"
+                          value={exportBaseName}
+                          onChange={(e) => setExportBaseName(e.target.value)}
+                          className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                          placeholder="Export base name"
+                          disabled={isExporting}
+                        />
+                      </div>
                     </div>
-                    <div className="mb-3.5">
+                    <div className="mb-4">
                       <label className="block text-xs font-medium text-[var(--player-text-secondary)]">
                         Practice focus difference (dB)
                       </label>
@@ -1332,7 +1362,7 @@ function ExportDialog({
                         </div>
                       </div>
                     </div>
-                    <div className="mb-2.5">
+                    <div className="mt-1 mb-1">
                       <label className="flex items-center gap-2.5 text-sm text-[var(--player-text-body)] hover:text-[var(--player-text-primary)] select-none cursor-pointer transition-colors">
                         <input
                           type="checkbox"
@@ -1343,34 +1373,11 @@ function ExportDialog({
                         />
                         <span>Force mono export</span>
                       </label>
-                    </div>
-                    <div className="mb-2.5">
-                      <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Panning law</label>
-                      <select
-                        value={String(exportForceMonoOutput ? 0 : exportPanLawDb)}
-                        onChange={(e) => handleUpdateExportSetting({ panLawDb: Number(e.target.value) })}
-                        className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
-                          exportForceMonoOutput
-                            ? 'bg-[var(--player-bg-elevated)] border-[var(--player-border-subtle)] text-[var(--player-text-disabled)] cursor-not-allowed'
-                            : 'bg-[var(--player-bg-canvas)] border-[var(--player-border-default)] text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)]'
-                        }`}
-                        disabled={isExporting || exportForceMonoOutput}
-                      >
-                        {exportForceMonoOutput ? (
-                          <option value="0">0 dB</option>
-                        ) : (
-                          PAN_LAW_OPTIONS_DB.map((value) => (
-                            <option key={value} value={value}>
-                              {`${value} dB`}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      <p className="mt-1 text-xs text-[var(--player-text-muted)]">
-                        {exportForceMonoOutput
-                          ? 'Panning law is disabled while exporting mono.'
-                          : 'Stereo export pan law'}
-                      </p>
+                      {exportForceMonoOutput ? (
+                        <p className="mt-1.5 text-xs text-[var(--player-text-muted)]">
+                          Panning law is disabled while exporting mono.
+                        </p>
+                      ) : null}
                     </div>
                   </>
                 )}
@@ -1463,8 +1470,8 @@ function ExportDialog({
                     </p>
                   </div>
                 )}
-                <div className="mt-auto pt-3 border-t border-[var(--player-border-subtle)]">
-                  <div className="mb-3">
+                {!isRenderedMixExport ? (
+                  <div className="mt-auto pt-2">
                     <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Export name</label>
                     <input
                       type="text"
@@ -1475,22 +1482,42 @@ function ExportDialog({
                       disabled={isExporting}
                     />
                   </div>
-                  <button
-                    onClick={handleExport}
-                    disabled={
-                      isExporting
-                      || (isRenderedMixExport && selectedPresetIds.length === 0)
-                      || (isExternalDawExport && !isExternalDawSelectionValid)
-                    }
-                    className="player-play-cta w-full px-6 py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2"
-                  >
-                    <Upload size={18} />
-                    <span>Export</span>
-                  </button>
-                </div>
+                ) : null}
               </div>
             </div>
           </div>
+          <div className="shrink-0 border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)]/45 px-5 py-3.5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+              {isRenderedMixExport ? (
+                <>
+                  <span className="text-[var(--player-text-secondary)]">Ready to render</span>
+                  <span className="text-white/20" aria-hidden="true">·</span>
+                  <span className="font-semibold tabular-nums text-[var(--player-accent-text)]">
+                    {selectedPresetIds.length === 0
+                      ? 'None selected'
+                      : `${(getNodeFileCountText('all') || '0').replace(/\s*\/\s*/, ' of ')} mixes`}
+                  </span>
+                </>
+              ) : (
+                <span className="text-[var(--player-text-secondary)] truncate">
+                  {isExternalDawExport ? 'Ready to export stems' : 'Ready to export project ZIP'}
+                </span>
+              )}
+            </div>
+            <button
+              onClick={handleExport}
+              disabled={
+                isExporting
+                || (isRenderedMixExport && selectedPresetIds.length === 0)
+                || (isExternalDawExport && !isExternalDawSelectionValid)
+              }
+              className="player-play-cta min-w-[180px] px-6 py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 shrink-0"
+            >
+              <Upload size={18} />
+              <span>Export</span>
+            </button>
+          </div>
+          </>
         ) : (
           <div className="flex-1 overflow-auto px-4 pt-3 pb-3">
             <div className="bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl p-4">

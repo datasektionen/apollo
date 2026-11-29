@@ -1358,6 +1358,14 @@ function TrackList({
                   >
                     <GroupIcon key={groupIconKey} size={28} strokeWidth={1.75} className="shrink-0" />
                   </button>
+                  {row.soloed ? (
+                    <span
+                      className="daw-compact-solo-badge pointer-events-none absolute -top-1 -right-1 h-4 w-4 items-center justify-center rounded-full bg-[var(--player-accent)] text-[var(--player-accent-foreground)] ring-2 ring-[var(--daw-bg-sidebar)]"
+                      aria-hidden="true"
+                    >
+                      <Headphones size={10} strokeWidth={2.5} />
+                    </span>
+                  ) : null}
                   {row.muted ? (
                     <span
                       className="daw-compact-mute-badge pointer-events-none absolute -bottom-1 -right-1 h-4 w-4 items-center justify-center rounded-full bg-red-600 text-white ring-2 ring-[var(--daw-bg-sidebar)]"
@@ -1509,7 +1517,7 @@ function TrackList({
                       title={canManageGroups ? undefined : GROUP_NO_ACCESS_TITLE}
                     >
                       <div
-                        className={`flex items-center relative ${row.muted ? 'opacity-60' : ''}`}
+                        className="flex items-center relative"
                         style={{ width: `${getVolumeSliderWidth(true)}px` }}
                         onClick={(e) => e.stopPropagation()}
                         onMouseDown={(e) => e.stopPropagation()}
@@ -1521,6 +1529,7 @@ function TrackList({
                         step="0.1"
                         value={groupVolumeValue}
                         readOnly
+                        data-muted={row.muted ? 'true' : 'false'}
                         data-dragging={dragTooltip?.entityId === row.nodeId && dragTooltip.type === 'volume' ? 'true' : 'false'}
                         style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, groupVolumeValue))}%` }}
                         onMouseDown={(e) => {
@@ -1755,6 +1764,14 @@ function TrackList({
                 >
                   <TrackIcon key={trackIconKey} size={28} strokeWidth={1.75} className="shrink-0" />
                 </button>
+                {track.soloed ? (
+                  <span
+                    className="daw-compact-solo-badge pointer-events-none absolute -top-1 -right-1 h-4 w-4 items-center justify-center rounded-full bg-[var(--player-accent)] text-[var(--player-accent-foreground)] ring-2 ring-[var(--daw-bg-sidebar)]"
+                    aria-hidden="true"
+                  >
+                    <Headphones size={10} strokeWidth={2.5} />
+                  </span>
+                ) : null}
                 {track.muted ? (
                   <span
                     className="daw-compact-mute-badge pointer-events-none absolute -bottom-1 -right-1 h-4 w-4 items-center justify-center rounded-full bg-red-600 text-white ring-2 ring-[var(--daw-bg-sidebar)]"
@@ -1868,7 +1885,7 @@ function TrackList({
                     title={thisTrackEditable ? undefined : trackNoAccessTitle(track.id)}
                   >
                     <div
-                      className={`flex items-center relative ${track.muted ? 'opacity-60' : ''}`}
+                      className="flex items-center relative"
                       style={{ width: `${getVolumeSliderWidth(false)}px` }}
                       onClick={(e) => e.stopPropagation()}
                       onMouseDown={(e) => e.stopPropagation()}
@@ -1880,6 +1897,7 @@ function TrackList({
                       step="0.1"
                       value={trackVolumeValue}
                       readOnly
+                      data-muted={track.muted ? 'true' : 'false'}
                       data-dragging={dragTooltip?.entityId === track.id && dragTooltip.type === 'volume' ? 'true' : 'false'}
                       style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, trackVolumeValue))}%` }}
                       onMouseDown={(e) => {
@@ -2266,18 +2284,6 @@ function TrackList({
               </button>
               {!structureMenuLocked ? (
                 <>
-                  {onDeleteGroup && canManageGroups ? (
-                    <button
-                      className={menuDangerClass}
-                      onClick={() => {
-                        onDeleteGroup(contextMenu.group.nodeId);
-                        setContextMenu(null);
-                      }}
-                    >
-                      Delete group
-                    </button>
-                  ) : null}
-
                   {(canAddTrackUnder(contextMenu.group.parentId) || canAddTrackUnder(contextMenu.group.nodeId)) ? (
                     <>
                       <div className="my-1 border-t border-[var(--player-border-subtle)]" />
@@ -2307,6 +2313,21 @@ function TrackList({
                           Create subtrack
                         </button>
                       ) : null}
+                    </>
+                  ) : null}
+
+                  {onDeleteGroup && canManageGroups ? (
+                    <>
+                      <div className="my-1 border-t border-[var(--player-border-subtle)]" />
+                      <button
+                        className={menuDangerClass}
+                        onClick={() => {
+                          onDeleteGroup(contextMenu.group.nodeId);
+                          setContextMenu(null);
+                        }}
+                      >
+                        Delete group
+                      </button>
                     </>
                   ) : null}
                 </>

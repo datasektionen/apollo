@@ -34,6 +34,7 @@ import {
 import { PlaybackDevicesSettingsPanel } from './SettingsPanels';
 import { usePlaybackDeviceSettings } from '../hooks/usePlaybackDeviceSettings';
 import { useIsStandalone } from '../hooks/useIsStandalone';
+import { BrandMark } from './BrandLogo';
 import CreditsEditorDialog from './CreditsEditorDialog';
 import { getProjectCredits, getShowMetadata, saveProjectCredits, saveShowMetadata } from '../lib/serverApi';
 import { formatDurationMs } from '../utils/playerTime';
@@ -345,7 +346,27 @@ function HostedDashboard({
     >
       {/* Unified Top Bar matching /player and /admin (extends dark surface under Android status bar) */}
       <header className="relative z-30 shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe">
-        <div className="flex h-16 items-center justify-between sm:justify-end gap-2 sm:gap-2.5 px-4">
+        <div className="flex h-16 items-center justify-between gap-2 sm:gap-2.5 px-4">
+          <div className="hidden sm:flex items-center">
+            {!isStandalone ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onSwitchToPlayerMode) {
+                    onSwitchToPlayerMode();
+                  } else if (inRouter && navigate) {
+                    navigate('/player');
+                  }
+                }}
+                className="m-0 inline-flex h-[38px] w-[38px] items-center justify-center rounded-md p-0 hover:brightness-110 transition-[filter] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+                title="Apollo"
+                aria-label="Apollo"
+              >
+                <BrandMark className="h-[38px] w-[38px]" alt="Apollo" />
+              </button>
+            ) : null}
+          </div>
+          <div className="flex flex-1 sm:flex-initial items-center justify-between sm:justify-end gap-2 sm:gap-2.5">
           {!isStandalone ? (
             <a
               href="/download"
@@ -386,6 +407,16 @@ function HostedDashboard({
             >
               DAW
             </button>
+            {session?.user?.isAdmin && onOpenAdmin ? (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
+                title="Switch to Admin"
+              >
+                Admin
+              </button>
+            ) : null}
           </div>
 
           <div className="relative" ref={profileMenuRef}>
@@ -456,6 +487,7 @@ function HostedDashboard({
                 </button>
               </div>
             ) : null}
+          </div>
           </div>
         </div>
       </header>

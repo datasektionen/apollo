@@ -145,6 +145,18 @@
   border: none;
 }
 
+.daw-theme input[type='range'].volume-slider[data-muted='true'] {
+  --daw-vol-fill: rgba(255, 255, 255, 0.42);
+}
+
+.daw-theme input[type='range'].volume-slider.volume-slider-mobile-touch::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.daw-theme input[type='range'].volume-slider.volume-slider-mobile-touch::-moz-range-thumb {
+  opacity: 1;
+}
+
 .daw-theme input[type='range'].volume-slider:hover:not(:disabled),
 .daw-theme input[type='range'].volume-slider:active:not(:disabled),
 .daw-theme input[type='range'].volume-slider:focus-visible:not(:disabled),
@@ -253,7 +265,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: 9999px;
   background: rgba(16, 16, 20, 0.92);
   border: 1px solid var(--player-border-default, rgba(255, 255, 255, 0.14));
@@ -261,10 +274,21 @@
   backdrop-filter: blur(8px);
 }
 
+.daw-theme .daw-mobile-footer-bar .zoom-minimal-overlay {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--player-bg-elevated, #17171b);
+  border-color: var(--player-border-default, rgba(255, 255, 255, 0.12));
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
 .daw-theme .zoom-minimal-shell {
   --daw-zoom-fill: var(--player-slider-fill-rest, #f4f4f2);
   display: flex;
   align-items: center;
+  height: 20px;
 }
 
 .daw-theme .zoom-minimal-shell:hover,
@@ -275,7 +299,7 @@
 .daw-theme .zoom-minimal-stick {
   left: 5px;
   right: 5px;
-  height: 3.5px;
+  height: 4px;
   background: linear-gradient(
     to right,
     var(--daw-zoom-fill) 0%,
@@ -290,7 +314,7 @@
   display: block;
   margin: 0;
   padding: 0;
-  height: 14px;
+  height: 20px;
 }
 
 .daw-theme input[type='range'].zoom-minimal-slider::-webkit-slider-runnable-track {
@@ -298,9 +322,9 @@
 }
 
 .daw-theme input[type='range'].zoom-minimal-slider::-webkit-slider-thumb {
-  width: 11px;
-  height: 11px;
-  margin-top: -3.5px;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
   background: var(--player-slider-thumb, #f4f4f2);
   border: 1.5px solid #0c0c0e;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
@@ -385,6 +409,7 @@
 }
 
 .daw-theme .daw-compact-mute-badge,
+.daw-theme .daw-compact-solo-badge,
 .daw-theme .daw-compact-label {
   display: none;
 }
@@ -422,7 +447,8 @@
     width: 22px;
     height: 22px;
   }
-  .daw-theme .daw-tracklist-compact .daw-compact-mute-badge {
+  .daw-theme .daw-tracklist-compact .daw-compact-mute-badge,
+  .daw-theme .daw-tracklist-compact .daw-compact-solo-badge {
     display: flex;
   }
   .daw-theme .daw-tracklist-compact .daw-compact-label {

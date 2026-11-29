@@ -343,20 +343,18 @@ function PlayLoadCornerCard({ state, now }) {
 
   const borderClass = isError
     ? 'border-[var(--player-danger-border)]'
-    : isDone
-      ? 'border-[var(--player-success-border)]'
-      : 'border-[var(--player-border-default)]';
+    : 'border-[var(--player-border-default)]';
 
   const iconTileClass = isError
     ? 'border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] text-[var(--player-danger)]'
     : isDone
-      ? 'border-[var(--player-success-border)] bg-[var(--player-success-soft)] text-[var(--player-success)]'
+      ? 'border-[#2ea87a]/35 bg-[#2ea87a]/14 text-[#42c896]'
       : 'border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)]';
 
   const eyebrowClass = isError
     ? 'text-[var(--player-danger)]'
     : isDone
-      ? 'text-[var(--player-success)]'
+      ? 'text-[#8fd6b8]'
       : 'text-[var(--player-accent-text)]';
 
   const eyebrowText = isError
@@ -381,7 +379,7 @@ function PlayLoadCornerCard({ state, now }) {
       data-leaving={leaving ? 'true' : 'false'}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[348px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
+      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[238px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
     >
       <div className={`${!isError && !isDone ? 'player-hero-surface' : ''} px-3.5 py-3 space-y-2.5`}>
         <div className="flex items-start gap-2.5">
@@ -396,12 +394,12 @@ function PlayLoadCornerCard({ state, now }) {
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[10px] font-bold uppercase tracking-[0.13em] ${eyebrowClass}`}>
+            <div className="flex items-center justify-between gap-1.5">
+              <span className={`whitespace-nowrap text-[9.5px] font-bold uppercase tracking-[0.09em] ${eyebrowClass}`}>
                 {eyebrowText}
               </span>
               {totalStems > 0 ? (
-                <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[var(--player-text-secondary)]">
+                <span className="shrink-0 whitespace-nowrap text-[10.5px] font-semibold tabular-nums text-[var(--player-text-secondary)]">
                   {readyStems}/{totalStems} {stemWord}
                 </span>
               ) : null}
@@ -427,7 +425,7 @@ function PlayLoadCornerCard({ state, now }) {
             done={readyStems}
             total={totalStems}
             height="md"
-            tone={isError ? 'danger' : (isDone || readyStems >= totalStems ? 'success' : 'accent')}
+            tone={isError ? 'danger' : 'accent'}
           />
         ) : null}
 
@@ -514,7 +512,7 @@ function CornerToastCard({ toast }) {
       data-leaving={leaving ? 'true' : 'false'}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[348px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
+      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[238px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
     >
       <div className={`flex ${toast.detail ? 'items-start' : 'items-center'} gap-2.5 px-3.5 py-3`}>
         <div className={`${toast.detail ? 'mt-0.5' : ''} flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${iconTileClass}`}>
@@ -550,8 +548,8 @@ function useCornerDockPositionClass() {
   const location = inRouter ? useLocation() : null;
   const pathname = location?.pathname || '';
   const isPlayerRoute = pathname === '/player' || pathname.startsWith('/player/');
-  const desktopBottom = isPlayerRoute ? 'md:bottom-[94px]' : 'md:bottom-4';
-  return `player-theme pointer-events-none fixed inset-x-3 top-0 z-[85] flex flex-col items-center gap-2.5 pt-[calc(var(--apollo-safe-top,env(safe-area-inset-top,0px))+10px)] md:inset-x-auto md:top-auto md:right-4 md:items-end md:pt-0 ${desktopBottom}`;
+  const desktopBottom = isPlayerRoute ? 'md:bottom-[100px] md:right-[15px]' : 'md:bottom-4 md:right-4';
+  return `player-theme pointer-events-none fixed inset-x-3 top-0 z-[85] flex flex-col items-center gap-2.5 pt-[calc(var(--apollo-safe-top,env(safe-area-inset-top,0px))+10px)] md:inset-x-auto md:top-auto md:items-end md:pt-0 ${desktopBottom}`;
 }
 
 export function CornerNotificationDock({ fallback = false }) {

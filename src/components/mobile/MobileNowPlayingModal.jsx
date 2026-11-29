@@ -968,13 +968,18 @@ export function MobileNowPlayingModal({
               ) : null}
 
               {/* Composition & Lyrics */}
-              {creditsState.data.credits?.compositionLyrics?.length ? (
+              {(() => {
+                const items = (creditsState.data.credits?.compositionLyrics || []).filter(
+                  (item) => Boolean((item?.artist?.name || item?.name || '').trim())
+                );
+                if (!items.length) return null;
+                return (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
                     Composition & Lyrics
                   </div>
                   <div className="divide-y divide-[var(--player-border-subtle)] rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3">
-                    {creditsState.data.credits.compositionLyrics.map((item, idx) => (
+                    {items.map((item, idx) => (
                       <div key={idx} className="py-2.5 flex justify-between items-center gap-3">
                         <span className="font-medium text-[var(--player-text-primary)]">
                           {item.artist?.name || item.name}
@@ -986,16 +991,22 @@ export function MobileNowPlayingModal({
                     ))}
                   </div>
                 </div>
-              ) : null}
+                );
+              })()}
 
               {/* Performers */}
-              {creditsState.data.credits?.performers?.length ? (
+              {(() => {
+                const items = (creditsState.data.credits?.performers || []).filter(
+                  (item) => Boolean((item?.artist?.name || item?.name || '').trim())
+                );
+                if (!items.length) return null;
+                return (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
                     Performers & Choir
                   </div>
                   <div className="divide-y divide-[var(--player-border-subtle)] rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3 max-h-60 overflow-y-auto">
-                    {creditsState.data.credits.performers.map((item, idx) => (
+                    {items.map((item, idx) => (
                       <div key={idx} className="py-2.5 flex justify-between items-center gap-3">
                         <span className="font-medium text-[var(--player-text-primary)]">
                           {item.artist?.name || item.name}
@@ -1007,16 +1018,22 @@ export function MobileNowPlayingModal({
                     ))}
                   </div>
                 </div>
-              ) : null}
+                );
+              })()}
 
               {/* Production */}
-              {creditsState.data.credits?.productionEngineering?.length ? (
+              {(() => {
+                const items = (creditsState.data.credits?.productionEngineering || []).filter(
+                  (item) => Boolean((item?.artist?.name || item?.name || '').trim())
+                );
+                if (!items.length) return null;
+                return (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
                     Production & Engineering
                   </div>
                   <div className="divide-y divide-[var(--player-border-subtle)] rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3">
-                    {creditsState.data.credits.productionEngineering.map((item, idx) => (
+                    {items.map((item, idx) => (
                       <div key={idx} className="py-2.5 flex justify-between items-center gap-3">
                         <span className="font-medium text-[var(--player-text-primary)]">
                           {item.artist?.name || item.name}
@@ -1028,7 +1045,8 @@ export function MobileNowPlayingModal({
                     ))}
                   </div>
                 </div>
-              ) : null}
+                );
+              })()}
             </div>
           ) : (
             <div className="py-6 text-center text-xs text-[var(--player-text-muted)]">

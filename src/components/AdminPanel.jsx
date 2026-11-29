@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CircleUserRound, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, CircleUserRound, MoreHorizontal, Pencil, Plus, Search, Shield, Trash2 } from 'lucide-react';
 import '../styles/player-theme.css';
+import { BrandMark } from './BrandLogo';
+import { useIsStandalone } from '../hooks/useIsStandalone';
 import { dismissNotification, notifyError } from '../lib/notifications';
 import { isPageUnloading } from '../utils/pageLifecycle';
 import { CornerNotificationDock } from './LoadProgressDialog';
@@ -241,6 +243,7 @@ function isGrantRedundant(grant, allGrants) {
 export default function AdminPanel({
   session = null,
   onClose,
+  onSwitchToDawMode = null,
   onLogout,
   onOpenProfile = null,
   onSessionRefresh = null,
@@ -248,6 +251,7 @@ export default function AdminPanel({
   const inRouter = useInRouterContext();
   const navigate = inRouter ? useNavigate() : null;
   const { tab: tabParam, roleId: roleIdParam } = inRouter ? useParams() : {};
+  const isStandalone = useIsStandalone();
 
   const VALID_TABS = useMemo(() => ['roles', 'users', 'shows', 'artists', 'storage'], []);
 
@@ -1035,23 +1039,57 @@ export default function AdminPanel({
           className="relative z-[100] shrink-0 border-b border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)] pt-safe"
         >
           <div className="flex h-16 items-center justify-between gap-3 px-4">
-          <h1 className="m-0 hidden sm:block text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
-            Admin
-          </h1>
+          <div className="hidden sm:flex items-center gap-3">
+            {!isStandalone ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => leaveAdmin(() => onClose?.())}
+                  className="m-0 inline-flex h-[38px] w-[38px] items-center justify-center rounded-md p-0 hover:brightness-110 transition-[filter] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)]"
+                  title="Apollo"
+                  aria-label="Apollo"
+                >
+                  <BrandMark className="h-[38px] w-[38px]" alt="Apollo" />
+                </button>
+                <span className="h-5 w-px bg-white/[0.14]" aria-hidden="true" />
+              </>
+            ) : (
+              <Shield size={16} className="shrink-0 text-[var(--player-text-secondary)]" aria-hidden="true" />
+            )}
+            <h1 className="m-0 text-[15px] font-semibold tracking-[-0.01em] text-[var(--player-text-primary)]">
+              Admin
+            </h1>
+          </div>
           <div className="flex flex-1 sm:flex-initial items-center justify-between sm:justify-end gap-3">
             <div className="flex items-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-0.5">
               <button
                 type="button"
                 onClick={() => leaveAdmin(() => onClose?.())}
-                className="rounded-full px-3.5 py-1 text-xs font-medium text-[var(--player-text-secondary)] transition-colors hover:text-[var(--player-text-primary)]"
+                className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] transition-colors hover:text-[var(--player-text-primary)]"
                 title="Switch to Player"
               >
                 Player
               </button>
+              {onSwitchToDawMode || inRouter ? (
+                <button
+                  type="button"
+                  onClick={() => leaveAdmin(() => {
+                    if (onSwitchToDawMode) {
+                      onSwitchToDawMode();
+                    } else if (navigate) {
+                      navigate('/daw');
+                    }
+                  })}
+                  className="rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] transition-colors hover:text-[var(--player-text-primary)]"
+                  title="Switch to DAW mode"
+                >
+                  DAW
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled
-                className="rounded-full bg-[var(--player-bg-active-segment)] px-3.5 py-1 text-xs font-semibold text-[var(--player-text-primary)] cursor-default"
+                className="rounded-full bg-[var(--player-bg-active-segment)] px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-primary)] cursor-default"
                 title="Current page"
               >
                 Admin
@@ -1264,8 +1302,8 @@ export default function AdminPanel({
                     <div className="min-w-0 space-y-4">
                       <Panel title={null} actions={null}>
                         <div className="space-y-4">
-                          <div className="flex flex-wrap items-end justify-between gap-3">
-                            <div className="min-w-0 flex-1 max-w-lg">
+                          <div className="flex flex-wrap items-end justify-between gap-4">
+                            <div className="min-w-0 flex-1">
                               {canEditRoleName ? (
                                 <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--player-text-muted)]">
                                   Role name
@@ -1316,10 +1354,10 @@ export default function AdminPanel({
                             }}
                             className={`border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
                               roleDetailTab === value
-                                ? 'border-[var(--player-text-primary)] text-[var(--player-text-primary)]'
+                                ? 'border-[var(--player-accent)] text-[var(--player-accent-text)]'
                                 : disabled
                                   ? 'border-transparent text-[var(--player-text-disabled)] cursor-not-allowed'
-                                  : 'border-transparent text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
+                                  : 'border-transparent text-[var(--player-text-secondary)] hover:border-[var(--player-accent)] hover:text-[var(--player-text-primary)]'
                             }`}
                           >
                             {label}

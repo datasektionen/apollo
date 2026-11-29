@@ -387,7 +387,7 @@ function FileImport({
               onClick={handleImport}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
                 files.length === 0 || isProcessing || blockedEntries.length > 0
-                  ? 'border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] text-[var(--player-accent-text)] opacity-45 cursor-not-allowed'
+                  ? 'border border-white/[0.11] bg-[#1b1b20] text-[#8e8e9b] cursor-not-allowed'
                   : 'player-play-cta'
               }`}
               disabled={files.length === 0 || isProcessing || blockedEntries.length > 0}

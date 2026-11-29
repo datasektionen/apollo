@@ -359,6 +359,8 @@ function Editor({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState('playback');
   const [mobileTrackListCompact, setMobileTrackListCompact] = useState(true);
+  const [mobileMasterVolumeOpen, setMobileMasterVolumeOpen] = useState(false);
+  const mobileMasterVolumeRef = useRef(null);
   const [dawView, setDawView] = useDawViewSettings();
   const [masterVolume, setMasterVolume] = useState(() => toFiniteNumber(project?.masterVolume, 100));
   const [masterEditTooltip, setMasterEditTooltip] = useState(null);
@@ -4791,9 +4793,59 @@ function Editor({
                     </div>
                   </div>
                 ) : null}
-                <div className="flex items-center gap-2">
-                  <Volume2 size={17} className="text-[var(--player-text-secondary)]" />
-                  <div ref={masterSliderContainerRef} className="relative">
+                <div className="relative flex items-center gap-2" ref={mobileMasterVolumeRef}>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMasterVolumeOpen((open) => !open)}
+                    aria-label="Master Volume"
+                    aria-expanded={mobileMasterVolumeOpen}
+                    title="Master Volume"
+                    className={`flex md:hidden h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                      mobileMasterVolumeOpen
+                        ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
+                        : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                    }`}
+                  >
+                    <Volume2 size={17} />
+                  </button>
+                  {mobileMasterVolumeOpen ? (
+                    <>
+                      <div
+                        className="fixed inset-0 z-[75] md:hidden"
+                        aria-hidden="true"
+                        onMouseDown={() => setMobileMasterVolumeOpen(false)}
+                      />
+                      <div className="player-menu fixed right-3 top-[106px] z-[80] flex w-[228px] items-center gap-3 rounded-xl px-3.5 py-2.5 md:hidden">
+                        <span className="text-xs font-semibold text-[var(--player-text-secondary)] whitespace-nowrap">
+                          Master
+                        </span>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value={masterVolume}
+                          disabled={!caps.canEditProjectSettings}
+                          onChange={(e) => {
+                            if (!caps.canEditProjectSettings) return;
+                            const nextVal = Math.max(0, Math.min(100, Number(e.target.value)));
+                            masterVolumeRef.current = nextVal;
+                            setMasterVolume(nextVal);
+                            audioManager.setMasterVolume(nextVal);
+                            updateMasterVolume?.(nextVal);
+                          }}
+                          style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, masterVolume))}%` }}
+                          className="volume-slider volume-slider-mobile-touch flex-1 cursor-pointer"
+                          aria-label="Mobile Master Volume"
+                        />
+                        <span className="w-11 text-right text-xs font-semibold tabular-nums text-[var(--player-text-primary)]">
+                          {Math.round(masterVolume)}%
+                        </span>
+                      </div>
+                    </>
+                  ) : null}
+                  <Volume2 size={17} className="hidden md:block text-[var(--player-text-secondary)]" />
+                  <div ref={masterSliderContainerRef} className="relative hidden md:block">
                     <input
                       type="range"
                       min="0"
@@ -4806,7 +4858,7 @@ function Editor({
                       onMouseDown={handleMasterVolumeMouseDown}
                       onDoubleClick={handleMasterVolumeDoubleClick}
                       onContextMenu={handleMasterVolumeContextMenu}
-                      className={`w-16 md:w-28 volume-slider block ${caps.canEditProjectSettings ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
+                      className={`w-28 volume-slider block ${caps.canEditProjectSettings ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
                       title={caps.canEditProjectSettings
                         ? 'Master Volume (double-click for numeric input)'
                         : 'Master volume is a project setting (project manager access required)'}
@@ -5158,12 +5210,12 @@ function Editor({
                 </div>
               </div>
             </div>
-            <div className="md:hidden border-t border-[var(--daw-border-row)] bg-[var(--daw-bg-header)] pb-safe shrink-0">
-              <div className="flex items-center justify-between px-3 py-1.5">
+            <div className="daw-mobile-footer-bar md:hidden border-t border-[var(--daw-border-row)] bg-[var(--daw-bg-header)] pb-safe shrink-0">
+              <div className="flex items-center justify-between gap-3 px-3 py-2">
                 <button
                   type="button"
                   onClick={() => setMobileTrackListCompact((c) => !c)}
-                  className="flex items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3 text-xs font-medium text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
                   title={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
                   aria-label={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
                 >
@@ -5270,7 +5322,7 @@ function Editor({
                   onClick={() => setSettingsTab('playback')}
                   className={`flex-[1.55] whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'playback'
-                      ? 'bg-[var(--player-accent)] text-[var(--player-accent-foreground)] font-semibold'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold ring-1 ring-inset ring-[var(--player-accent-border)]'
                       : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
@@ -5281,7 +5333,7 @@ function Editor({
                   onClick={() => setSettingsTab('daw')}
                   className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'daw'
-                      ? 'bg-[var(--player-accent)] text-[var(--player-accent-foreground)] font-semibold'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold ring-1 ring-inset ring-[var(--player-accent-border)]'
                       : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
@@ -5293,7 +5345,7 @@ function Editor({
                     onClick={() => setSettingsTab('project')}
                     className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                       settingsTab === 'project'
-                        ? 'bg-[var(--player-accent)] text-[var(--player-accent-foreground)] font-semibold'
+                        ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold ring-1 ring-inset ring-[var(--player-accent-border)]'
                         : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                     }`}
                   >

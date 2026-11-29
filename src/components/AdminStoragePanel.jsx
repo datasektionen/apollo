@@ -248,7 +248,7 @@ function suggestionMatches(value, draft) {
 }
 
 const TABLE_COLUMNS = [
-  { key: 'fileName', label: 'File', defaultWidth: 340, minWidth: 110, required: true },
+  { key: 'fileName', label: 'File', defaultWidth: 296, minWidth: 110, required: true },
   { key: 'format', label: 'Format', defaultWidth: 82, minWidth: 64 },
   { key: 'createdByUsername', label: 'Uploader', defaultWidth: 120, minWidth: 80 },
   { key: 'sha256', label: 'Hash', defaultWidth: 110, minWidth: 72 },
@@ -256,9 +256,9 @@ const TABLE_COLUMNS = [
   { key: 'projectCount', label: 'Projects', defaultWidth: 92, minWidth: 64 },
   { key: 'projectNames', label: 'Used in', defaultWidth: 150, minWidth: 80 },
   { key: 'clipCount', label: 'Clips', defaultWidth: 70, minWidth: 56 },
-  { key: 'createdAt', label: 'Created', defaultWidth: 142, minWidth: 120 },
-  { key: 'unreferencedAt', label: 'Quarantine date', defaultWidth: 158, minWidth: 120 },
-  { key: 'quarantinedByUsername', label: 'Quarantiner', defaultWidth: 116, minWidth: 80 },
+  { key: 'createdAt', label: 'Created', defaultWidth: 174, minWidth: 156 },
+  { key: 'unreferencedAt', label: 'Quarantine date', defaultWidth: 178, minWidth: 156 },
+  { key: 'quarantinedByUsername', label: 'Quarantiner', defaultWidth: 120, minWidth: 84 },
 ];
 
 const DEFAULT_COLUMN_ORDER = TABLE_COLUMNS.map((column) => column.key);
@@ -1579,7 +1579,7 @@ export default function AdminStoragePanel({
             onClick={requestQuarantineSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !quarantinableItems.length
-                ? 'cursor-not-allowed border-white/[0.14] bg-white/[0.03] text-[#9b9ba4]'
+                ? 'cursor-not-allowed border-white/[0.06] bg-white/[0.015] text-[#666670] opacity-65'
                 : 'border-[var(--player-warning-border)] bg-[var(--player-warning-soft)] text-[var(--player-warning-text)] hover:bg-[var(--player-accent-soft)]'
             }`}
           >
@@ -1592,7 +1592,7 @@ export default function AdminStoragePanel({
             onClick={requestRestoreSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !restorableItems.length
-                ? 'cursor-not-allowed border-white/[0.14] bg-white/[0.03] text-[#9b9ba4]'
+                ? 'cursor-not-allowed border-white/[0.06] bg-white/[0.015] text-[#666670] opacity-65'
                 : 'border-[var(--player-success-border)] bg-[var(--player-success-soft)] text-[var(--player-success-text)] hover:bg-[var(--player-success-surface)]'
             }`}
           >
@@ -1605,7 +1605,7 @@ export default function AdminStoragePanel({
             onClick={requestDeleteSelected}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               busy || !selectedItems.length
-                ? 'cursor-not-allowed border-white/[0.14] bg-white/[0.03] text-[#9b9ba4]'
+                ? 'cursor-not-allowed border-white/[0.06] bg-white/[0.015] text-[#666670] opacity-65'
                 : 'border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] text-[var(--player-danger-text)] hover:bg-[var(--player-danger-surface)]'
             }`}
           >

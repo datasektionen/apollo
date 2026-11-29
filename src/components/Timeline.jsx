@@ -3312,13 +3312,13 @@ function Timeline({
   const loopBand = loopRange ? loopBandStyle(loopRange.startMs, loopRange.endMs) : null;
 
   const rulerTools = (
-    <div className="flex h-full w-full items-center justify-between px-2 md:pl-4 md:pr-3">
+    <div className="flex h-full w-full items-center justify-between px-1.5 md:pl-4 md:pr-3">
       <button
         type="button"
         aria-label="Add track"
         title="Add track"
         disabled={!onAddTrack}
-        className="flex h-5 w-5 md:h-6 md:w-6 items-center justify-center rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] disabled:invisible transition-colors"
+        className="flex h-7 w-7 md:h-6 md:w-6 items-center justify-center rounded-lg md:rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] disabled:invisible transition-colors"
         onClick={() => onAddTrack?.()}
       >
         <Plus size={15} strokeWidth={2.25} />
@@ -3328,7 +3328,7 @@ function Timeline({
         aria-label="Follow playhead"
         title="Follow playhead"
         aria-pressed={followEnabled}
-        className={`flex h-5 w-5 md:h-6 md:w-6 items-center justify-center rounded-md border transition-colors ${
+        className={`flex h-7 w-7 md:h-6 md:w-6 items-center justify-center rounded-lg md:rounded-md border transition-colors ${
           followEnabled
             ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
             : 'border-transparent text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
@@ -3408,7 +3408,7 @@ function Timeline({
       </div>
       <div
         className="pointer-events-none absolute inset-0 z-10"
-        style={{ clipPath: 'inset(0px -8px 0px -8px)' }}
+        style={{ clipPath: 'inset(0px -8px 0px 0px)' }}
       >
         <div
           ref={rulerPlayheadRef}
@@ -3771,10 +3771,10 @@ function Timeline({
                             <div className="absolute top-1 left-0 right-0 text-xs font-medium pointer-events-none"
                               style={{ paddingLeft: labelPadding, paddingRight: labelPadding }}>
                               <span
-                                className={`sticky whitespace-nowrap overflow-hidden text-ellipsis inline-flex items-center max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)] ${
+                                className={`sticky whitespace-nowrap overflow-hidden text-ellipsis inline-flex items-center max-w-full rounded border px-1.5 py-px text-[11px] font-semibold tabular-nums leading-tight bg-[#08080a]/75 shadow-[0_1px_2px_rgba(0,0,0,0.65)] ${
                                   clipAttenuated
-                                    ? 'text-[var(--player-text-muted)]'
-                                    : 'text-[var(--player-accent-text)]'
+                                    ? 'border-[#d9b76d]/28 text-[#d9b76d]'
+                                    : 'border-[var(--player-accent-border)] text-[var(--player-accent-text)]'
                                 }`}
                                 style={{ left: labelPadding }}
                               >
