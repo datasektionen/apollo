@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, CircleUserRound, LogOut, MoreHorizontal, Pencil, Plus, Search, Shield, Trash2, User } from 'lucide-react';
 import '../styles/player-theme.css';
-import { BrandMark, BrandMarkOutline } from './BrandLogo';
+import { BrandMark, BrandMarkMono } from './BrandLogo';
 import { useIsStandalone } from '../hooks/useIsStandalone';
 import { dismissNotification, notifyError } from '../lib/notifications';
 import { isPageUnloading } from '../utils/pageLifecycle';
@@ -1097,7 +1097,7 @@ export default function AdminPanel({
                     }}
                     className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
                   >
-                    <BrandMarkOutline size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                    <BrandMarkMono size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                     <span>Go to app</span>
                   </button>
                   <div className="my-1 border-t border-[var(--player-border-subtle)]" />
@@ -1777,7 +1777,7 @@ export default function AdminPanel({
                               type="button"
                               title="More actions"
                               onClick={() => setUserActionMenuId((current) => (current === user.id ? '' : user.id))}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] opacity-100 transition hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+                              className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] opacity-100 transition hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
                             >
                               <MoreHorizontal size={17} />
                             </button>

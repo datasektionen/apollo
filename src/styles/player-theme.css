@@ -608,14 +608,20 @@
 
 .player-theme .player-corner-card {
   animation: player-corner-card-in-mobile 220ms var(--player-ease) both;
-  transition: opacity 200ms var(--player-ease), transform 200ms var(--player-ease), border-color 180ms var(--player-ease);
+  transition:
+    opacity 580ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 580ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms var(--player-ease);
+}
+
+.player-theme .player-corner-card[data-entered='true'] {
+  animation: none;
 }
 
 .player-theme .player-corner-card[data-leaving='true'] {
   animation: none;
   opacity: 0;
-  transform: translateY(-8px) scale(0.975);
-  pointer-events: none;
+  transform: translateY(-14px) scale(0.98);
 }
 
 @media (min-width: 768px) {
@@ -624,7 +630,7 @@
   }
 
   .player-theme .player-corner-card[data-leaving='true'] {
-    transform: translateY(8px) scale(0.975);
+    transform: translateY(14px) scale(0.985);
   }
 }
 

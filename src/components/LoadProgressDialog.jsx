@@ -28,9 +28,9 @@ import {
   subscribeNotifications,
 } from '../lib/notifications';
 
-const PLAY_DONE_AUTO_DISMISS_MS = 1100;
+const PLAY_DONE_AUTO_DISMISS_MS = 2800;
 const PLAY_ERROR_AUTO_DISMISS_MS = 7000;
-const CARD_EXIT_ANIMATION_MS = 200;
+const CARD_EXIT_ANIMATION_MS = 600;
 
 function levelClass(level) {
   if (level === 'ok') return 'text-[var(--player-success)]';
@@ -279,34 +279,59 @@ function OpenLoadPage({ state, now }) {
 function PlayLoadCornerCard({ state, now }) {
   const [renderedState, setRenderedState] = useState(() => (state?.visible ? state : null));
   const [leaving, setLeaving] = useState(false);
+  const [entered, setEntered] = useState(false);
   const [hovered, setHovered] = useState(false);
   const exitTimerRef = useRef(null);
   const autoDismissTimerRef = useRef(null);
+  const autoDismissExitingRef = useRef(false);
 
   const isVisible = Boolean(state?.visible && state?.presentation === 'bars' && state?.kind === 'play');
 
-  useEffect(() => {
+  useEffect(() => () => {
     if (exitTimerRef.current != null) {
       window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = null;
     }
-    if (isVisible) {
-      setRenderedState(state);
-      setLeaving(false);
-    } else if (renderedState) {
-      setLeaving(true);
-      exitTimerRef.current = window.setTimeout(() => {
-        setRenderedState(null);
-        setLeaving(false);
-        exitTimerRef.current = null;
-      }, CARD_EXIT_ANIMATION_MS);
+    if (autoDismissTimerRef.current != null) {
+      window.clearTimeout(autoDismissTimerRef.current);
+      autoDismissTimerRef.current = null;
     }
-    return () => {
+  }, []);
+
+  useEffect(() => {
+    if (isVisible) {
+      if (exitTimerRef.current != null && !autoDismissExitingRef.current) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (!renderedState) {
+        setEntered(false);
+      }
+      setRenderedState(state);
+      if (!autoDismissExitingRef.current) {
+        setLeaving(false);
+      }
+    } else if (renderedState) {
       if (exitTimerRef.current != null) {
         window.clearTimeout(exitTimerRef.current);
         exitTimerRef.current = null;
       }
-    };
+      if (autoDismissExitingRef.current) {
+        autoDismissExitingRef.current = false;
+        setRenderedState(null);
+        setLeaving(false);
+        setEntered(false);
+      } else {
+        setEntered(true);
+        setLeaving(true);
+        exitTimerRef.current = window.setTimeout(() => {
+          setRenderedState(null);
+          setLeaving(false);
+          setEntered(false);
+          exitTimerRef.current = null;
+        }, CARD_EXIT_ANIMATION_MS);
+      }
+    }
   }, [isVisible, state]);
 
   useEffect(() => {
@@ -314,16 +339,34 @@ function PlayLoadCornerCard({ state, now }) {
       window.clearTimeout(autoDismissTimerRef.current);
       autoDismissTimerRef.current = null;
     }
-    if (!isVisible || hovered) return undefined;
-    if (state?.status === 'done') {
-      autoDismissTimerRef.current = window.setTimeout(() => {
-        dismissLoadProgress();
-      }, PLAY_DONE_AUTO_DISMISS_MS);
-    } else if (state?.status === 'error') {
-      autoDismissTimerRef.current = window.setTimeout(() => {
-        dismissLoadProgress();
-      }, PLAY_ERROR_AUTO_DISMISS_MS);
+    if (autoDismissExitingRef.current) {
+      autoDismissExitingRef.current = false;
+      if (exitTimerRef.current != null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (isVisible) setLeaving(false);
     }
+    if (!isVisible || hovered) return undefined;
+
+    const ttlMs = state?.status === 'done'
+      ? PLAY_DONE_AUTO_DISMISS_MS
+      : state?.status === 'error'
+        ? PLAY_ERROR_AUTO_DISMISS_MS
+        : 0;
+    if (!ttlMs) return undefined;
+
+    autoDismissTimerRef.current = window.setTimeout(() => {
+      autoDismissTimerRef.current = null;
+      autoDismissExitingRef.current = true;
+      setEntered(true);
+      setLeaving(true);
+      exitTimerRef.current = window.setTimeout(() => {
+        exitTimerRef.current = null;
+        dismissLoadProgress();
+      }, CARD_EXIT_ANIMATION_MS);
+    }, ttlMs);
+
     return () => {
       if (autoDismissTimerRef.current != null) {
         window.clearTimeout(autoDismissTimerRef.current);
@@ -376,10 +419,12 @@ function PlayLoadCornerCard({ state, now }) {
       aria-live={isError ? 'assertive' : 'polite'}
       data-corner-card="load-progress"
       data-status={renderedState.status}
+      data-entered={entered ? 'true' : 'false'}
       data-leaving={leaving ? 'true' : 'false'}
+      onAnimationEnd={() => setEntered(true)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[238px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
+      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[236px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
     >
       <div className={`${!isError && !isDone ? 'player-hero-surface' : ''} px-3.5 py-2.5 space-y-2`}>
         <div>
@@ -444,13 +489,18 @@ function PlayLoadCornerCard({ state, now }) {
 
 function CornerToastCard({ toast }) {
   const [leaving, setLeaving] = useState(false);
+  const [entered, setEntered] = useState(false);
   const [hovered, setHovered] = useState(false);
   const exitTimerRef = useRef(null);
+  const manualDismissRef = useRef(false);
 
-  const triggerDismiss = () => {
+  const triggerDismiss = (manual = false) => {
     if (leaving) return;
+    manualDismissRef.current = manual;
+    setEntered(true);
     setLeaving(true);
     exitTimerRef.current = window.setTimeout(() => {
+      exitTimerRef.current = null;
       dismissNotification(toast.id);
     }, CARD_EXIT_ANIMATION_MS);
   };
@@ -462,9 +512,17 @@ function CornerToastCard({ toast }) {
   }, []);
 
   useEffect(() => {
+    if (hovered && leaving && !manualDismissRef.current) {
+      if (exitTimerRef.current != null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      setLeaving(false);
+      return undefined;
+    }
     if (!toast.durationMs || toast.durationMs <= 0 || hovered || leaving) return undefined;
     const id = window.setTimeout(() => {
-      triggerDismiss();
+      triggerDismiss(false);
     }, toast.durationMs);
     return () => window.clearTimeout(id);
   }, [hovered, leaving, toast.durationMs, toast.id, toast.updatedAt]);
@@ -503,10 +561,12 @@ function CornerToastCard({ toast }) {
       aria-live={isError ? 'assertive' : 'polite'}
       data-corner-card="notification"
       data-tone={toast.tone}
+      data-entered={entered ? 'true' : 'false'}
       data-leaving={leaving ? 'true' : 'false'}
+      onAnimationEnd={() => setEntered(true)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[238px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
+      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[236px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
     >
       <div className={`flex ${toast.detail ? 'items-start' : 'items-center'} gap-2.5 px-3.5 py-3`}>
         <div className={`${toast.detail ? 'mt-0.5' : ''} flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${iconTileClass}`}>
@@ -542,7 +602,7 @@ function useCornerDockPositionClass() {
   const location = inRouter ? useLocation() : null;
   const pathname = location?.pathname || '';
   const isPlayerRoute = pathname === '/player' || pathname.startsWith('/player/');
-  const desktopBottom = isPlayerRoute ? 'md:bottom-[100px] md:right-[15px]' : 'md:bottom-4 md:right-4';
+  const desktopBottom = isPlayerRoute ? 'md:bottom-[110px] md:right-[24px]' : 'md:bottom-4 md:right-4';
   return `player-theme pointer-events-none fixed inset-x-3 top-0 z-[85] flex flex-col items-center gap-2.5 pt-[calc(var(--apollo-safe-top,env(safe-area-inset-top,0px))+10px)] md:inset-x-auto md:top-auto md:items-end md:pt-0 ${desktopBottom}`;
 }
 

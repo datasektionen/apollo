@@ -117,7 +117,7 @@ describe('LoadProgressDialog sleek corner loading & notifications', () => {
     await view.unmount();
   });
 
-  it('smoothly auto-dismisses the corner loading card shortly after play finishes', async () => {
+  it('smoothly auto-dismisses the corner loading card after a readable TTL and rescues + resets TTL on hover', async () => {
     vi.useFakeTimers();
     const view = await renderDialog();
     let sessionId;
@@ -141,19 +141,52 @@ describe('LoadProgressDialog sleek corner loading & notifications', () => {
     });
 
     expect(view.container.textContent).toContain('Audio ready');
-    expect(view.container.querySelector('[data-corner-card="load-progress"]')).not.toBeNull();
+    const card = view.container.querySelector('[data-corner-card="load-progress"]');
+    expect(card).not.toBeNull();
 
-    // Advance past auto-dismiss delay -> enters smooth leaving state
+    // Still comfortably visible past the old 1.1s timeout
     await act(async () => {
-      vi.advanceTimersByTime(1150);
+      vi.advanceTimersByTime(1500);
+    });
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')?.getAttribute('data-leaving')).toBe('false');
+
+    // Advance past 2.8s TTL -> enters slow slide-down & fade-out state
+    await act(async () => {
+      vi.advanceTimersByTime(1350);
     });
     expect(view.container.querySelector('[data-corner-card="load-progress"]')?.getAttribute('data-leaving')).toBe('true');
 
-    // Advance past exit transition -> unmounts completely
+    // Hovering mid-fade rescues the card and pauses dismissal
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+      card.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')?.getAttribute('data-leaving')).toBe('false');
+
+    // Staying hovered indefinitely keeps it visible
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')?.getAttribute('data-leaving')).toBe('false');
+
+    // Mouse leave resets a fresh full 2.8s TTL
+    await act(async () => {
+      card.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(2600);
+    });
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')?.getAttribute('data-leaving')).toBe('false');
+
+    // Finishing fresh TTL enters leaving state, then unmounts after 600ms exit transition
     await act(async () => {
       vi.advanceTimersByTime(250);
     });
+    expect(view.container.querySelector('[data-corner-card="load-progress"]')?.getAttribute('data-leaving')).toBe('true');
 
+    await act(async () => {
+      vi.advanceTimersByTime(650);
+    });
     expect(view.container.querySelector('[data-corner-card="load-progress"]')).toBeNull();
     await view.unmount();
   });

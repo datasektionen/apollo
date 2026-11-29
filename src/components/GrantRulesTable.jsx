@@ -130,7 +130,7 @@ function GrantEditRow({
 
   return (
     <tr className="bg-[var(--player-bg-surface-subtle)]" data-grant-edit={grant?.id || 'new'}>
-      <td className="min-w-0 px-2 py-2 align-top">
+      <td className="min-w-0 pl-4 pr-2 py-2 align-top">
         <select
           value={form.permissionKey}
           disabled={disabled}
@@ -202,7 +202,7 @@ function GrantEditRow({
           />
         ) : <LockedSelect label="—" />}
       </td>
-      <td className="px-2 py-2 align-top text-right">
+      <td className="pl-2 pr-4 py-2 align-top text-right">
         {onRemove ? (
           <IconAction label="Delete" disabled={disabled} tone="danger" onClick={() => onRemove(grant)}>
             <Trash2 size={14} />
@@ -269,11 +269,11 @@ export function GrantRulesTable({
         </colgroup>
         <thead>
           <tr className="bg-[var(--player-bg-surface-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--player-text-muted)]">
-            <th className="px-2 py-2 font-bold leading-tight">Access type</th>
+            <th className="pl-4 pr-2 py-2 font-bold leading-tight">Access type</th>
             {SCOPE_COLUMNS.map((column) => (
               <th key={column.id} className="px-2 py-2 font-bold leading-tight">{column.label}</th>
             ))}
-            <th className="px-2 py-2" />
+            <th className="pl-2 pr-4 py-2" />
           </tr>
         </thead>
         <tbody>
@@ -295,7 +295,7 @@ export function GrantRulesTable({
             const cells = grantScopeCells(grant, catalog || {});
             return (
               <tr key={grant.id} className={`border-t border-[var(--player-border-subtle)] hover:bg-[var(--player-hover)] transition-colors ${grant.isRedundant ? 'opacity-60' : ''}`}>
-                <td className="overflow-hidden px-2 py-2 align-middle">
+                <td className="overflow-hidden pl-4 pr-2 py-2 align-middle">
                   <div className="truncate text-sm font-semibold text-[var(--player-text-primary)]" title={grant.permissionLabel || grant.permissionKey}>
                     {grant.permissionLabel || grant.permissionKey}
                   </div>
@@ -317,7 +317,7 @@ export function GrantRulesTable({
                     <ScopeValue cell={cell} columnId={SCOPE_COLUMNS[index].id} />
                   </td>
                 ))}
-                <td className="px-2 py-2 align-middle text-right">
+                <td className="pl-2 pr-4 py-2 align-middle text-right">
                   {editable ? (
                     <div className="flex flex-nowrap justify-end gap-1">
                       <IconAction label="Edit" disabled={disabled} onClick={() => setEditingId(grant.id)}>
@@ -334,7 +334,7 @@ export function GrantRulesTable({
           })}
           {canEdit ? (
             <tr className="border-t border-[var(--player-border-subtle)]">
-              <td colSpan={COLUMN_COUNT} className="px-2.5 py-2.5">
+              <td colSpan={COLUMN_COUNT} className="px-4 py-2.5">
                 <button
                   type="button"
                   disabled={disabled}

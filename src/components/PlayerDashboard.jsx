@@ -4470,7 +4470,7 @@ function PlayerDashboard({
       className="player-theme h-full flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)]"
       data-player-theme="dark-gold"
     >
-      <div className="relative z-[100] bg-[var(--player-bg-canvas)] px-4 h-[63px] shrink-0 grid grid-cols-[1fr_minmax(0,560px)_1fr] items-center gap-4">
+      <div className="relative z-[100] bg-[var(--player-bg-canvas)] px-4 h-16 shrink-0 grid grid-cols-[1fr_minmax(0,560px)_1fr] items-center gap-4">
         {isStandalone ? (
           <div className="flex items-center justify-self-start gap-1.5" role="group" aria-label="Navigation history">
             <button

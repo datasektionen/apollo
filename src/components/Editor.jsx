@@ -5326,7 +5326,7 @@ function Editor({
                   onClick={() => setSettingsTab('playback')}
                   className={`flex-[1.55] whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'playback'
-                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold ring-1 ring-inset ring-[var(--player-accent-border)]'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
                       : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
@@ -5337,7 +5337,7 @@ function Editor({
                   onClick={() => setSettingsTab('daw')}
                   className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'daw'
-                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold ring-1 ring-inset ring-[var(--player-accent-border)]'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
                       : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
@@ -5349,7 +5349,7 @@ function Editor({
                     onClick={() => setSettingsTab('project')}
                     className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                       settingsTab === 'project'
-                        ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold ring-1 ring-inset ring-[var(--player-accent-border)]'
+                        ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
                         : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                     }`}
                   >

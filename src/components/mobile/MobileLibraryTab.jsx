@@ -382,7 +382,7 @@ export function MobileLibraryTab({
                   tabIndex={0}
                 >
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <div className="flex w-9 shrink-0 items-center justify-end">
+                    <div className="flex w-5 shrink-0 items-center justify-start">
                       {activeAndPlaying ? (
                         <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
                           <span className="player-eq-bar" />

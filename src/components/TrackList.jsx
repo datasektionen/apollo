@@ -291,9 +291,10 @@ function TrackList({
   ], []);
 
   const menuItemClass = 'player-menu-item flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm whitespace-nowrap';
-  const menuTopItemClass = 'player-menu-item relative flex w-full items-center gap-2 rounded-lg pl-7 pr-3 py-1.5 text-left text-sm whitespace-nowrap';
-  const menuDangerClass = 'player-menu-item player-menu-item-danger relative flex w-full items-center gap-2 rounded-lg pl-7 pr-3 py-1.5 text-left text-sm whitespace-nowrap';
-  const menuDisabledClass = 'w-full pl-7 pr-3 py-1.5 text-left text-xs text-[var(--player-text-muted)] whitespace-nowrap select-none';
+  const menuTypeItemClass = 'player-menu-item flex w-full items-center rounded-lg pl-1.5 pr-3 py-1.5 text-left text-sm whitespace-nowrap';
+  const menuTopItemClass = 'player-menu-item relative flex w-full items-center gap-2 rounded-lg pl-[22px] pr-3 py-1.5 text-left text-sm whitespace-nowrap';
+  const menuDangerClass = 'player-menu-item player-menu-item-danger relative flex w-full items-center gap-2 rounded-lg pl-[22px] pr-3 py-1.5 text-left text-sm whitespace-nowrap';
+  const menuDisabledClass = 'w-full pl-[22px] pr-3 py-1.5 text-left text-xs text-[var(--player-text-muted)] whitespace-nowrap select-none';
   const trackTypeOptions = [
     { value: TRACK_ROLES.INSTRUMENT, label: 'Instrument', groupRole: GROUP_ROLE_INSTRUMENTS },
     { value: TRACK_ROLES.LEAD, label: 'Lead', groupRole: GROUP_ROLE_LEADS },
@@ -625,10 +626,30 @@ function TrackList({
   }, []);
 
   useEffect(() => {
-    const closeMenu = () => setContextMenu(null);
-    window.addEventListener('click', closeMenu);
-    return () => window.removeEventListener('click', closeMenu);
-  }, []);
+    if (!contextMenu) return undefined;
+    const isInsideMenu = (target) => (
+      target instanceof Element && Boolean(target.closest('[data-tracklist-context-menu="true"]'))
+    );
+    const handleOutsideEvent = (event) => {
+      if (isInsideMenu(event.target)) return;
+      setContextMenu(null);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setContextMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutsideEvent, true);
+    window.addEventListener('mousedown', handleOutsideEvent, true);
+    window.addEventListener('click', handleOutsideEvent, true);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutsideEvent, true);
+      window.removeEventListener('mousedown', handleOutsideEvent, true);
+      window.removeEventListener('click', handleOutsideEvent, true);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [contextMenu]);
 
   useEffect(() => {
     if (!emptyContextMenu) return;
@@ -1850,7 +1871,7 @@ function TrackList({
 	                          track.muted
 	                            ? 'z-30 border-[var(--daw-mute-active-border)] bg-[var(--daw-mute-active-bg)] text-[var(--daw-mute-active-fg)]'
 	                            : isSoloSilenced
-	                              ? 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-disabled)] enabled:hover:text-[var(--player-text-primary)]'
+	                              ? 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[#7d7d88] enabled:hover:text-[var(--player-text-primary)]'
 	                              : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
 	                        }`}
 	                        title={advancedMixEnabled ? 'Left click mute, right click toggle mix slider target' : (track.muted ? 'Unmute' : 'Mute')}
@@ -1872,7 +1893,9 @@ function TrackList({
 	                        className={`relative -ml-px w-7 h-7 flex items-center justify-center rounded-r-md rounded-l-none border transition-colors ${
 	                          track.soloed
 	                            ? 'z-20 border-[var(--daw-solo-active-border)] bg-[var(--daw-solo-active-bg)] text-[var(--daw-solo-active-fg)]'
-	                            : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
+	                            : isSoloSilenced
+	                              ? 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[#7d7d88] enabled:hover:text-[var(--player-text-primary)]'
+	                              : 'z-0 enabled:hover:z-10 border-[var(--daw-control-border)] bg-[var(--daw-control-bg)] enabled:hover:border-[var(--daw-control-hover-border)] enabled:hover:bg-[var(--daw-control-hover-bg)] text-[var(--player-text-secondary)] enabled:hover:text-[var(--player-text-primary)]'
 	                        } ${canSoloTracks ? '' : 'opacity-60 cursor-not-allowed'}`}
 	                        title={
 	                          advancedMixEnabled
@@ -2032,7 +2055,8 @@ function TrackList({
 
       {contextMenu && (
         <div
-          className="player-menu fixed z-[120] min-w-[184px] rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden"
+          data-tracklist-context-menu="true"
+          className="player-menu fixed z-[120] min-w-[168px] rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -2106,7 +2130,7 @@ function TrackList({
                       }}
                     >
                       {Boolean(contextMenu.row?.part || contextMenu.track.part) ? (
-                        <span className="absolute left-2.5 text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
+                        <span className="absolute left-1.5 inline-flex w-3.5 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
                       ) : null}
                       <span>Is part</span>
                     </button>
@@ -2125,7 +2149,7 @@ function TrackList({
 	                    }}
 	                  >
 	                    {getTrackFocusMode(contextMenu.track.id) === ADVANCED_MIX_FOCUS_MODES.HIGHLIGHTED ? (
-	                      <span className="absolute left-2.5 text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
+	                      <span className="absolute left-1.5 inline-flex w-3.5 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
 	                    ) : null}
 	                    <span>Highlighted in mix</span>
 	                  </button>
@@ -2254,7 +2278,7 @@ function TrackList({
                       }}
                     >
                       {Boolean(contextMenu.group.part) ? (
-                        <span className="absolute left-2.5 text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
+                        <span className="absolute left-1.5 inline-flex w-3.5 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
                       ) : null}
                       <span>Is part</span>
                     </button>
@@ -2272,9 +2296,9 @@ function TrackList({
                     }}
                   >
                     {getGroupFocusState(contextMenu.group.nodeId) === 'all' ? (
-                      <span className="absolute left-2.5 text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
+                      <span className="absolute left-1.5 inline-flex w-3.5 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold" aria-hidden="true">✓</span>
                     ) : getGroupFocusState(contextMenu.group.nodeId) === 'partial' ? (
-                      <span className="absolute left-2.5 text-[var(--player-accent-text)] font-semibold" aria-hidden="true">-</span>
+                      <span className="absolute left-1.5 inline-flex w-3.5 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold" aria-hidden="true">-</span>
                     ) : null}
                     <span>Highlighted in mix</span>
                   </button>
@@ -2360,6 +2384,7 @@ function TrackList({
 
       {contextMenu && contextMenu.type === 'track' && contextMenu.track && typeMenuOpen && !trackRoleLocked(contextMenu.track.id) && !hasDirectParentTypeLock(contextMenu.row) && (
         <div
+          data-tracklist-context-menu="true"
           className="fixed z-[120] pl-2.5"
           style={{ left: typeMenuPos.x, top: typeMenuPos.y - 6 }}
           onMouseEnter={() => setIsTypeMenuHover(true)}
@@ -2369,21 +2394,21 @@ function TrackList({
             e.stopPropagation();
           }}
         >
-          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[162px]">
+          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[144px]">
             {trackTypeOptions.map((option) => {
               const isCurrent = getRowTypeValue(contextMenu.row, contextMenu.track) === option.value;
               const optPalette = getDawRolePalette(option.value);
               return (
                 <button
                   key={option.value}
-                  className={menuItemClass}
+                  className={menuTypeItemClass}
                   onClick={() => {
                     applyTrackType(contextMenu.row, contextMenu.track, option.value);
                     setContextMenu(null);
                   }}
                 >
-                  <span className="inline-flex w-4 justify-center text-[var(--player-accent-text)] font-semibold">{isCurrent ? '✓' : ''}</span>
-                  <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
+                  <span className="inline-flex w-3.5 shrink-0 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold">{isCurrent ? '✓' : ''}</span>
+                  <span className="ml-0.5 mr-2 inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
                   <span>{option.label}</span>
                 </button>
               );
@@ -2394,6 +2419,7 @@ function TrackList({
 
       {contextMenu && contextMenu.type === 'group' && contextMenu.group && groupTypeMenuOpen && !groupLocked && !hasDirectParentTypeLock(contextMenu.group) && (
         <div
+          data-tracklist-context-menu="true"
           className="fixed z-[120] pl-2.5"
           style={{ left: groupTypeMenuPos.x, top: groupTypeMenuPos.y - 6 }}
           onMouseEnter={() => setIsGroupTypeMenuHover(true)}
@@ -2403,21 +2429,21 @@ function TrackList({
             e.stopPropagation();
           }}
         >
-          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[164px]">
+          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[144px]">
             {trackTypeOptions.map((option) => {
               const isCurrent = getRowTypeValue(contextMenu.group) === option.value;
               const optPalette = getDawRolePalette(option.value);
               return (
                 <button
                   key={option.value}
-                  className={menuItemClass}
+                  className={menuTypeItemClass}
                   onClick={() => {
                     applyGroupType(contextMenu.group, option.value);
                     setContextMenu(null);
                   }}
                 >
-                  <span className="inline-flex w-4 justify-center text-[var(--player-accent-text)] font-semibold">{isCurrent ? '✓' : ''}</span>
-                  <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
+                  <span className="inline-flex w-3.5 shrink-0 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold">{isCurrent ? '✓' : ''}</span>
+                  <span className="ml-0.5 mr-2 inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
                   <span>{option.label}</span>
                 </button>
               );
@@ -2428,6 +2454,7 @@ function TrackList({
 
       {contextMenu && contextMenu.type === 'track' && contextMenu.track && autoPanMenuOpen && !metadataLocked && onSetAutoPanStrategy && (
         <div
+          data-tracklist-context-menu="true"
           className="fixed z-[120] pl-2.5"
           style={{ left: autoPanMenuPos.x, top: autoPanMenuPos.y - 6 }}
           onMouseEnter={() => setIsAutoPanMenuHover(true)}
