@@ -785,6 +785,19 @@ export function OfflineStorageSettingsPanel({
     );
   }
 
+  const showSafariInactivityNotice = Boolean(
+    capabilities.hasSafariInactivityEviction
+    && capabilities.limitationMessage
+    && (
+      settings.retentionMode === 'forever'
+      || (
+        settings.retentionMode === 'ttl'
+        && capabilities.safariInactivityCapMs != null
+        && Number(settings.retentionMs) > capabilities.safariInactivityCapMs
+      )
+    )
+  );
+
   const foreverHelperText = isInstalledRuntime || storagePersisted === true
     ? 'Cached clips and waveforms stay on this device until you remove them.'
     : 'Apollo won\'t expire cached audio, though your browser may still clear site data if disk space runs low. Install Apollo as an app for stronger persistence.';
@@ -818,7 +831,7 @@ export function OfflineStorageSettingsPanel({
               ? foreverHelperText
               : 'Each time a clip is played or opened, its timer resets automatically.'}
         </p>
-        {capabilities.isSafariWebKitCapped && capabilities.limitationMessage ? (
+        {showSafariInactivityNotice ? (
           <div className="flex items-start gap-2.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3 py-2.5 text-xs text-[var(--player-text-secondary)] leading-relaxed">
             <Info size={14} className="mt-0.5 shrink-0 text-[var(--player-accent-text)]" />
             <span>{capabilities.limitationMessage}</span>

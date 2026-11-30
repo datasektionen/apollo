@@ -18,7 +18,6 @@ export const OFFLINE_STORAGE_RETENTION_PRESETS = [
 ];
 
 export const DEFAULT_OFFLINE_RETENTION_PRESET_ID = '14d';
-export const SAFARI_WEB_DEFAULT_RETENTION_PRESET_ID = '7d';
 
 const PRESET_BY_ID = new Map(OFFLINE_STORAGE_RETENTION_PRESETS.map((preset) => [preset.id, preset]));
 const settingsListeners = new Set();
@@ -53,48 +52,34 @@ export function getOfflineStorageCapabilities(envOverride = null) {
       isStandalone,
       canStore: false,
       canConfigure: false,
-      isSafariWebKitCapped: false,
-      maxRetentionMs: 0,
+      hasSafariInactivityEviction: false,
+      safariInactivityCapMs: null,
       defaultPresetId: 'none',
       availablePresets: [],
       limitationReason: 'unavailable',
       limitationTitle: 'Offline storage isn\'t available in this browser',
-      limitationMessage: 'This browser session is blocking persistent site storage (for example, in Private Browsing or with site data disabled). Audio stays in memory while Apollo is open and is cleared when you leave.',
+      limitationMessage: 'This browser session is blocking persistent site storage (for example, when site data is disabled). Audio stays in memory while Apollo is open and is cleared when you leave.',
     };
   }
 
   // Non-standalone Safari on macOS and all non-standalone iOS/iPadOS browsers (all use WebKit)
-  // enforce WebKit ITP 7-day script-writable storage eviction.
-  const isSafariWebKitCapped = !isNative && !isStandalone && (os === 'ios' || browser === 'safari');
-  const maxRetentionMs = isSafariWebKitCapped ? SAFARI_ITP_MAX_RETENTION_MS : null;
-  const defaultPresetId = isSafariWebKitCapped
-    ? SAFARI_WEB_DEFAULT_RETENTION_PRESET_ID
-    : DEFAULT_OFFLINE_RETENTION_PRESET_ID;
-
-  const availablePresets = OFFLINE_STORAGE_RETENTION_PRESETS
-    .filter((preset) => {
-      if (maxRetentionMs == null) return true;
-      if (preset.mode === 'none') return true;
-      if (preset.mode === 'forever') return false;
-      return Number(preset.retentionMs) <= maxRetentionMs;
-    })
-    .map((preset) => {
-      const baseLabel = preset.label.replace(/\s*\(Default\)$/i, '');
-      return {
-        ...preset,
-        label: preset.id === defaultPresetId ? `${baseLabel} (Default)` : baseLabel,
-      };
-    });
+  // enforce WebKit ITP 7-day inactivity eviction on script-writable storage.
+  // Longer presets still work as long as the user opens Apollo at least once every 7 days,
+  // so we allow all presets and warn clearly when a preset exceeds 7 days.
+  const hasSafariInactivityEviction = !isNative && !isStandalone && (os === 'ios' || browser === 'safari');
+  const safariInactivityCapMs = hasSafariInactivityEviction ? SAFARI_ITP_MAX_RETENTION_MS : null;
+  const defaultPresetId = DEFAULT_OFFLINE_RETENTION_PRESET_ID;
+  const availablePresets = OFFLINE_STORAGE_RETENTION_PRESETS.map((preset) => ({ ...preset }));
 
   let limitationReason = null;
   let limitationTitle = null;
   let limitationMessage = null;
-  if (isSafariWebKitCapped) {
+  if (hasSafariInactivityEviction) {
     limitationReason = os === 'ios' ? 'safari-ios-browser' : 'safari-macos-browser';
-    limitationTitle = 'Limited to 7 days in Safari web tabs';
+    limitationTitle = 'Safari 7-day inactivity limit';
     limitationMessage = os === 'ios'
-      ? 'Safari and iOS browsers automatically clear website storage after 7 days of inactivity, so longer options aren\'t available here. Add Apollo to your Home Screen to store audio for longer or forever.'
-      : 'Safari automatically clears website storage after 7 days of inactivity, so longer options aren\'t available here. Add Apollo to your Dock or use Chrome/Firefox to store audio for longer or forever.';
+      ? 'Safari and iOS browsers automatically clear website storage if you don\'t open Apollo for 7 days, overriding longer settings. Add Apollo to your Home Screen to keep audio through longer breaks.'
+      : 'Safari automatically clears website storage if you don\'t open Apollo for 7 days, overriding longer settings. Add Apollo to your Dock or use Chrome/Firefox to keep audio through longer breaks.';
   }
 
   return {
@@ -104,8 +89,8 @@ export function getOfflineStorageCapabilities(envOverride = null) {
     isStandalone,
     canStore: true,
     canConfigure: true,
-    isSafariWebKitCapped,
-    maxRetentionMs,
+    hasSafariInactivityEviction,
+    safariInactivityCapMs,
     defaultPresetId,
     availablePresets,
     limitationReason,
@@ -162,11 +147,6 @@ function resolvePreset(presetId, capabilities = getOfflineStorageCapabilities())
   const allowedById = new Map(capabilities.availablePresets.map((preset) => [preset.id, preset]));
   if (allowedById.has(presetId)) {
     return allowedById.get(presetId);
-  }
-  const requested = PRESET_BY_ID.get(presetId);
-  if (requested && capabilities.maxRetentionMs != null) {
-    // Clamp previously saved longer/forever presets to the maximum honest preset for this browser
-    return allowedById.get(capabilities.defaultPresetId) || capabilities.availablePresets[capabilities.availablePresets.length - 1];
   }
   return allowedById.get(capabilities.defaultPresetId) || PRESET_BY_ID.get(DEFAULT_OFFLINE_RETENTION_PRESET_ID);
 }

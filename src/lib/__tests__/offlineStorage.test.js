@@ -207,39 +207,41 @@ describe('offlineStorage retention, sliding TTL, and per-project eviction', () =
     expect(stores.media.has('b-dirty')).toBe(true);
   });
 
-  it('caps non-standalone Web Safari and iOS browser tabs to 7 days and hides unsupported longer presets', () => {
+  it('keeps all presets available on Web Safari and iOS browser tabs while flagging the 7-day inactivity notice', () => {
     const iosWeb = { os: 'ios', browser: 'safari', isNative: false, isStandalone: false, indexedDBAvailable: true };
     const iosCaps = getOfflineStorageCapabilities(iosWeb);
     expect(iosCaps.canStore).toBe(true);
-    expect(iosCaps.isSafariWebKitCapped).toBe(true);
-    expect(iosCaps.availablePresets.map((p) => p.id)).toEqual(['none', '1d', '3d', '7d']);
-    expect(iosCaps.availablePresets.find((p) => p.id === '7d')?.label).toBe('1 week (Default)');
+    expect(iosCaps.hasSafariInactivityEviction).toBe(true);
+    expect(iosCaps.safariInactivityCapMs).toBe(7 * DAY_MS);
+    expect(iosCaps.availablePresets.map((p) => p.id)).toEqual(['none', '1d', '3d', '7d', '14d', '30d', '90d', 'forever']);
+    expect(iosCaps.availablePresets.find((p) => p.id === '14d')?.label).toBe('2 weeks (Default)');
+    expect(iosCaps.limitationMessage).toMatch(/7 days/i);
     expect(iosCaps.limitationMessage).toMatch(/Home Screen/i);
 
-    // Default and clamped longer presets resolve to 7d on Web Safari
-    expect(getOfflineStorageSettings(iosWeb).presetId).toBe('7d');
-    const clamped = setOfflineStorageRetention('forever', iosWeb);
-    expect(clamped.presetId).toBe('7d');
-    expect(clamped.retentionMs).toBe(7 * DAY_MS);
+    // Longer presets remain selectable on Web Safari (they work when the user stays active)
+    expect(getOfflineStorageSettings(iosWeb).presetId).toBe('14d');
+    const savedForever = setOfflineStorageRetention('forever', iosWeb);
+    expect(savedForever.presetId).toBe('forever');
+    expect(savedForever.retentionMode).toBe('forever');
 
     const macSafari = { os: 'macos', browser: 'safari', isNative: false, isStandalone: false, indexedDBAvailable: true };
     const macCaps = getOfflineStorageCapabilities(macSafari);
-    expect(macCaps.isSafariWebKitCapped).toBe(true);
-    expect(macCaps.availablePresets.map((p) => p.id)).toEqual(['none', '1d', '3d', '7d']);
+    expect(macCaps.hasSafariInactivityEviction).toBe(true);
+    expect(macCaps.availablePresets.map((p) => p.id)).toContain('forever');
     expect(macCaps.limitationMessage).toMatch(/Dock|Chrome\/Firefox/i);
   });
 
-  it('unlocks all retention presets on installed iOS PWA and Android APK', () => {
+  it('omits the Safari inactivity warning on installed iOS PWA and Android APK', () => {
     const iosPwa = { os: 'ios', browser: 'safari', isNative: false, isStandalone: true, indexedDBAvailable: true };
     const iosPwaCaps = getOfflineStorageCapabilities(iosPwa);
-    expect(iosPwaCaps.isSafariWebKitCapped).toBe(false);
+    expect(iosPwaCaps.hasSafariInactivityEviction).toBe(false);
     expect(iosPwaCaps.availablePresets.map((p) => p.id)).toEqual(['none', '1d', '3d', '7d', '14d', '30d', '90d', 'forever']);
     expect(iosPwaCaps.availablePresets.find((p) => p.id === '14d')?.label).toBe('2 weeks (Default)');
     expect(iosPwaCaps.limitationMessage).toBeNull();
 
     const androidApk = { os: 'android', browser: 'chrome', isNative: true, isStandalone: true, indexedDBAvailable: true };
     const apkCaps = getOfflineStorageCapabilities(androidApk);
-    expect(apkCaps.isSafariWebKitCapped).toBe(false);
+    expect(apkCaps.hasSafariInactivityEviction).toBe(false);
     expect(apkCaps.availablePresets.map((p) => p.id)).toContain('forever');
     expect(getOfflineStorageSettings(androidApk).presetId).toBe('14d');
   });
