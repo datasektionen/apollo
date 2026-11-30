@@ -5708,7 +5708,7 @@ function PlayerDashboard({
               <button
                 type="button"
                 onClick={handlePrevious}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors disabled:opacity-40"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors disabled:opacity-40"
                 disabled={!transportHasQueue}
                 title="Previous"
               >
@@ -5736,7 +5736,7 @@ function PlayerDashboard({
               <button
                 type="button"
                 onClick={handleNext}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors disabled:opacity-40"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors disabled:opacity-40"
                 disabled={!transportHasQueue}
                 title="Next"
               >

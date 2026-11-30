@@ -1,5 +1,9 @@
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import path from 'path';
 import fs from 'fs/promises';
+
+const execFileAsync = promisify(execFile);
 
 export const MEDIA_GC_LOCK_KEY = 88226401;
 
@@ -481,10 +485,53 @@ export async function runMediaGarbageCollection(db, {
   };
 }
 
+export function parseDfPosixOutput(stdout) {
+  const lines = String(stdout || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return null;
+
+  // Join lines after the header to handle wrapped POSIX df lines cleanly.
+  const body = lines.slice(1).join(' ');
+  const match = body.match(/(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)[\s]+(?:\/.*)$/);
+  if (!match) return null;
+
+  const totalKb = Number(match[1]);
+  const availableKb = Number(match[3]);
+  if (!Number.isFinite(totalKb) || totalKb <= 0) return null;
+
+  const totalBytes = totalKb * 1024;
+  const availableBytes = Number.isFinite(availableKb) && availableKb >= 0 ? availableKb * 1024 : null;
+  return {
+    totalBytes,
+    availableBytes,
+    usedBytes: availableBytes != null ? Math.max(0, totalBytes - availableBytes) : null,
+  };
+}
+
 export async function getVolumeStats(targetPath) {
+  if (targetPath && process.platform !== 'win32') {
+    try {
+      // POSIX `df -kP` uses statvfs f_frsize (fragment size), avoiding the 256x
+      // over-reporting bug in Node's fs.statfs() on virtiofs/FUSE mounts where
+      // f_bsize (optimal transfer size, e.g. 1 MiB) differs from f_frsize (4 KiB).
+      const { stdout } = await execFileAsync('df', ['-kP', targetPath], { timeout: 3000 });
+      const parsed = parseDfPosixOutput(stdout);
+      if (parsed) {
+        return {
+          path: targetPath,
+          ...parsed,
+        };
+      }
+    } catch {
+      // Fall through to fs.statfs if df is unavailable or fails.
+    }
+  }
+
   try {
     const stats = await fs.statfs(targetPath);
-    const blockSize = Number(stats.bsize || stats.frsize || 0);
+    const blockSize = Number(stats.frsize || stats.bsize || 0);
     const totalBytes = Number(stats.blocks || 0) * blockSize;
     const availableBytes = Number(stats.bavail || 0) * blockSize;
     if (!Number.isFinite(totalBytes) || totalBytes <= 0) {

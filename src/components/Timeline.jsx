@@ -3526,6 +3526,20 @@ function Timeline({
         }}
       >
         <div style={{ width: `${segmentWidthPx}px`, height: `${totalTimelineHeight}px`, minHeight: '100%', position: 'relative', overflow: 'clip' }}>
+              <div data-timeline-grid="true" className="pointer-events-none absolute inset-0 z-[1]">
+                {rulerTicks.map((timeMs) => {
+                  if (timeMs <= 0) return null;
+                  const gridLeft = timeMs * pixelsPerMs - originPx;
+                  if (gridLeft < 0 || gridLeft > segmentWidthPx) return null;
+                  return (
+                    <div
+                      key={`grid-${timeMs}`}
+                      className="absolute top-0 bottom-0 w-px bg-white/[0.045]"
+                      style={{ left: `${gridLeft}px` }}
+                    />
+                  );
+                })}
+              </div>
               {timelineSelectionState?.moved && (() => {
                 const selectionRect = getSelectionRect(timelineSelectionState);
                 return (
@@ -3554,6 +3568,7 @@ function Timeline({
                 if (row.kind === 'group') {
                   const groupPreview = groupTimelinePreviewByNodeId.get(row.nodeId);
                   const groupPalette = getDawRolePalette(groupEffectiveRoleByNodeId.get(row.nodeId) || row.role);
+                  const isSelectedLane = selectedNodeId === row.nodeId;
                   const rowPadding = 8;
                   const rowInternalHeight = Math.max(0, row.height - (rowPadding * 2));
                   return (
@@ -3571,6 +3586,12 @@ function Timeline({
                         top: `${trackY}px`,
                         position: 'absolute',
                         width: '100%',
+                        ...(isSelectedLane
+                          ? {
+                              backgroundColor: `color-mix(in srgb, ${groupPalette.accent} 5.5%, var(--daw-bg-lane-group))`,
+                              boxShadow: `inset 0 1px 0 color-mix(in srgb, ${groupPalette.accent} 24%, transparent), inset 0 -1px 0 color-mix(in srgb, ${groupPalette.accent} 20%, transparent)`,
+                            }
+                          : {}),
                       }}
                     >
                       {groupPreview?.activeSegments?.map((segment, idx) => {
@@ -3582,7 +3603,7 @@ function Timeline({
                         return (
                           <div
                             key={`group-segment-${row.nodeId}-${idx}`}
-                            className="absolute rounded pointer-events-none"
+                            className="absolute z-[2] rounded pointer-events-none"
                             style={{
                               left: `${leftPx}px`,
                               top: `${rowPadding}px`,
@@ -3596,7 +3617,7 @@ function Timeline({
                       })}
 
                       {measuredRows && (rowOnScreen || rowNear) && (
-                        <div className="absolute inset-x-0 pointer-events-none" style={{ top: rowPadding }}>
+                        <div className="absolute inset-x-0 z-[2] pointer-events-none" style={{ top: rowPadding }}>
                           <GroupWaveform clips={groupSurfaceClipsByNodeId.get(row.nodeId)} pixelsPerMs={pixelsPerMs}
                             bitmapKey={`group:${row.nodeId}`}
                             viewportLeftPx={scrollLeft - originPx} viewportWidthPx={containerWidth} height={rowInternalHeight}
@@ -3621,6 +3642,9 @@ function Timeline({
                 );
                 const trackRole = (trackEffectiveRoleById && trackEffectiveRoleById[track.id]) || track.role;
                 const rolePalette = getDawRolePalette(trackRole);
+                const isSelectedLane = selectedNodeId
+                  ? selectedNodeId === row.nodeId
+                  : (selectedRowKind !== 'group' && selectedTrackId === track.id);
 
                 return (
                   <div
@@ -3630,7 +3654,13 @@ function Timeline({
                       height: `${trackHeight}px`,
                       top: `${trackY}px`,
                       position: 'absolute',
-                      width: '100%'
+                      width: '100%',
+                      ...(isSelectedLane
+                        ? {
+                            backgroundColor: `color-mix(in srgb, ${rolePalette.accent} 5.5%, ${trackInactive ? 'var(--daw-bg-lane-inactive)' : 'var(--daw-bg-lane)'})`,
+                            boxShadow: `inset 0 1px 0 color-mix(in srgb, ${rolePalette.accent} 24%, transparent), inset 0 -1px 0 color-mix(in srgb, ${rolePalette.accent} 20%, transparent)`,
+                          }
+                        : {}),
                     }}
                   >
                     {trackClips.map(clip => {
@@ -3687,14 +3717,17 @@ function Timeline({
                       const clipGainScale = trackGain * clipGainMultiplier;
                       const clipBitmapKey = scaleWaveformsByGain ? `${clip.id}:${clipGainScale.toFixed(3)}` : clip.id;
 
+                      const isClipSelected = selectedClipIdSet.has(clip.id);
+
                       return (
                         <div
                           key={clip.id}
                           data-clip-id={clip.id}
+                          data-selected={isClipSelected ? 'true' : 'false'}
                           role="button"
                           tabIndex={0}
                           aria-label={`Audio clip ${clip.name || clip.id}. Arrow keys move by 1ms, Shift by 10ms; Alt trims start, Alt Shift trims end.`}
-                          aria-pressed={selectedClipIdSet.has(clip.id)}
+                          aria-pressed={isClipSelected}
                           onKeyDown={(event) => handleClipKeyDown(event, clip, track.id)}
                           onFocus={() => setFocusedClipId(clip.id)}
                           onBlur={() => setFocusedClipId((id) => (id === clip.id ? null : id))}
@@ -3704,9 +3737,11 @@ function Timeline({
                               : (!advancedMixLocked && !isTrackEditable(track.id) ? trackAccessTitle(track.id) : undefined)
                           }
                           className={`absolute rounded-md overflow-clip transition-shadow ${
-                            selectedClipIds.includes(clip.id)
-                              ? (missingMedia ? 'ring-2 ring-[var(--player-danger)]' : 'ring-2 ring-[var(--player-accent)]')
-                              : (missingMedia ? 'hover:ring-1 hover:ring-[var(--player-danger)]' : 'hover:ring-1 hover:ring-white/30')
+                            clipAttenuated || missingMedia ? '' : 'shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                          } ${
+                            isClipSelected
+                              ? (missingMedia ? 'z-[15] ring-2 ring-[var(--player-danger)]' : 'z-[15] ring-2 ring-[var(--player-accent)]')
+                              : (missingMedia ? 'z-[2] hover:ring-1 hover:ring-[var(--player-danger)]' : 'z-[2] hover:ring-1 hover:ring-white/30')
                           }`}
                           style={{
                             display: shell.width > 0 ? undefined : 'none',
@@ -3715,10 +3750,7 @@ function Timeline({
                             width: `${shell.width}px`,
                             height: `${clipInternalHeight}px`,
                             backgroundColor: clipBgColor,
-                            border: `1px solid ${clipBorderColor}`,
-                            boxShadow: clipAttenuated || missingMedia
-                              ? undefined
-                              : 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                            border: `1px solid ${isClipSelected && !missingMedia ? 'var(--player-accent-hover)' : clipBorderColor}`,
                           }}
                           onClick={(e) => handleClipClick(e, clip, track.id)}
                           onMouseDown={(e) => handleClipMouseDown(e, clip, track)}

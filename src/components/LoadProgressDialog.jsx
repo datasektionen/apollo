@@ -424,7 +424,7 @@ function PlayLoadCornerCard({ state, now }) {
       onAnimationEnd={() => setEntered(true)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[236px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
+      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[216px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
     >
       <div className={`${!isError && !isDone ? 'player-hero-surface' : ''} px-3.5 py-2.5 space-y-2`}>
         <div>
@@ -566,7 +566,7 @@ function CornerToastCard({ toast }) {
       onAnimationEnd={() => setEntered(true)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[236px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
+      className={`player-corner-card pointer-events-auto w-full max-w-[380px] md:w-[216px] overflow-hidden rounded-2xl border ${borderClass} bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]`}
     >
       <div className={`flex ${toast.detail ? 'items-start' : 'items-center'} gap-2.5 px-3.5 py-3`}>
         <div className={`${toast.detail ? 'mt-0.5' : ''} flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${iconTileClass}`}>

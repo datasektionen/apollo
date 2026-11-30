@@ -291,7 +291,7 @@ function TrackList({
   ], []);
 
   const menuItemClass = 'player-menu-item flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm whitespace-nowrap';
-  const menuTypeItemClass = 'player-menu-item flex w-full items-center rounded-lg pl-1.5 pr-3 py-1.5 text-left text-sm whitespace-nowrap';
+  const menuTypeItemClass = 'player-menu-item flex w-full items-center rounded-lg pl-2 pr-3 py-1.5 text-left text-sm whitespace-nowrap';
   const menuTopItemClass = 'player-menu-item relative flex w-full items-center gap-2 rounded-lg pl-[22px] pr-3 py-1.5 text-left text-sm whitespace-nowrap';
   const menuDangerClass = 'player-menu-item player-menu-item-danger relative flex w-full items-center gap-2 rounded-lg pl-[22px] pr-3 py-1.5 text-left text-sm whitespace-nowrap';
   const menuDisabledClass = 'w-full pl-[22px] pr-3 py-1.5 text-left text-xs text-[var(--player-text-muted)] whitespace-nowrap select-none';
@@ -2394,7 +2394,7 @@ function TrackList({
             e.stopPropagation();
           }}
         >
-          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[144px]">
+          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[152px]">
             {trackTypeOptions.map((option) => {
               const isCurrent = getRowTypeValue(contextMenu.row, contextMenu.track) === option.value;
               const optPalette = getDawRolePalette(option.value);
@@ -2408,7 +2408,7 @@ function TrackList({
                   }}
                 >
                   <span className="inline-flex w-3.5 shrink-0 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold">{isCurrent ? '✓' : ''}</span>
-                  <span className="ml-0.5 mr-2 inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
+                  <span className="ml-1.5 mr-2 inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
                   <span>{option.label}</span>
                 </button>
               );
@@ -2429,7 +2429,7 @@ function TrackList({
             e.stopPropagation();
           }}
         >
-          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[144px]">
+          <div className="player-menu rounded-xl p-1.5 inline-flex flex-col items-stretch overflow-hidden min-w-[152px]">
             {trackTypeOptions.map((option) => {
               const isCurrent = getRowTypeValue(contextMenu.group) === option.value;
               const optPalette = getDawRolePalette(option.value);
@@ -2443,7 +2443,7 @@ function TrackList({
                   }}
                 >
                   <span className="inline-flex w-3.5 shrink-0 justify-center text-[12px] text-[var(--player-accent-text)] font-semibold">{isCurrent ? '✓' : ''}</span>
-                  <span className="ml-0.5 mr-2 inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
+                  <span className="ml-1.5 mr-2 inline-block w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: optPalette.accent }} />
                   <span>{option.label}</span>
                 </button>
               );

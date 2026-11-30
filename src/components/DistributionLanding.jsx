@@ -275,11 +275,11 @@ export default function DistributionLanding() {
             title="macOS"
             subtitle="Desktop PWA"
             rightSlot={(
-              <div className="w-full grid grid-cols-2 sm:w-auto sm:flex rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] p-0.5">
+              <div className="w-full grid grid-cols-2 sm:w-auto sm:flex rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] p-1">
                 <button
                   type="button"
                   onClick={() => setMacBrowserTab('safari')}
-                  className={`rounded-full px-3.5 py-1.5 sm:py-1 text-center text-xs font-semibold transition-colors ${
+                  className={`rounded-full px-3.5 sm:px-4 py-1.5 text-center text-xs sm:text-[13px] font-semibold transition-colors ${
                     macBrowserTab === 'safari'
                       ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
                       : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'
@@ -290,7 +290,7 @@ export default function DistributionLanding() {
                 <button
                   type="button"
                   onClick={() => setMacBrowserTab('chrome')}
-                  className={`rounded-full px-3.5 py-1.5 sm:py-1 text-center text-xs font-semibold transition-colors ${
+                  className={`rounded-full px-3.5 sm:px-4 py-1.5 text-center text-xs sm:text-[13px] font-semibold transition-colors ${
                     macBrowserTab === 'chrome'
                       ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
                       : 'text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)]'

@@ -694,7 +694,7 @@ export function MobileNowPlayingModal({
             <button
               type="button"
               onClick={onPrevious}
-              className="flex h-12 w-12 items-center justify-center text-[var(--player-text-primary)] hover:text-[var(--player-accent-text)] active:scale-90 transition-all"
+              className="flex h-12 w-12 items-center justify-center text-[var(--player-text-primary)] active:opacity-75 active:scale-90 transition-all"
               aria-label="Previous track"
             >
               <SkipBack size={30} className="fill-current" />
@@ -720,7 +720,7 @@ export function MobileNowPlayingModal({
             <button
               type="button"
               onClick={onNext}
-              className="flex h-12 w-12 items-center justify-center text-[var(--player-text-primary)] hover:text-[var(--player-accent-text)] active:scale-90 transition-all"
+              className="flex h-12 w-12 items-center justify-center text-[var(--player-text-primary)] active:opacity-75 active:scale-90 transition-all"
               aria-label="Next track"
             >
               <SkipForward size={30} className="fill-current" />
@@ -1126,7 +1126,7 @@ export function MobileNowPlayingModal({
                 <button
                   type="button"
                   onClick={onPrevious}
-                  className="flex h-10 w-10 items-center justify-center text-[var(--player-text-primary)] hover:text-[var(--player-accent-text)] active:scale-90 transition-all"
+                  className="flex h-10 w-10 items-center justify-center text-[var(--player-text-primary)] active:opacity-75 active:scale-90 transition-all"
                   aria-label="Previous track"
                 >
                   <SkipBack size={24} className="fill-current" />
@@ -1148,7 +1148,7 @@ export function MobileNowPlayingModal({
                 <button
                   type="button"
                   onClick={onNext}
-                  className="flex h-10 w-10 items-center justify-center text-[var(--player-text-primary)] hover:text-[var(--player-accent-text)] active:scale-90 transition-all"
+                  className="flex h-10 w-10 items-center justify-center text-[var(--player-text-primary)] active:opacity-75 active:scale-90 transition-all"
                   aria-label="Next track"
                 >
                   <SkipForward size={24} className="fill-current" />

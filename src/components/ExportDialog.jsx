@@ -1319,26 +1319,20 @@ function ExportDialog({
                       </div>
                     </div>
                     <div className="mb-4">
-                      <label className="block text-xs font-medium text-[var(--player-text-secondary)]">
-                        Practice focus difference (dB)
-                      </label>
-                      <div className="relative px-2 pt-5">
-                        <div
-                          className="absolute top-0.5 text-[11px] tabular-nums whitespace-nowrap text-[var(--player-accent-text)] font-semibold leading-none pointer-events-none"
-                          style={{
-                            left: practiceFocusDiffLabelLeft,
-                            transform: 'translateX(-50%)',
-                          }}
-                        >
+                      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)]">
+                          Practice focus difference (dB)
+                        </label>
+                        <span className="text-xs tabular-nums whitespace-nowrap text-[var(--player-accent-text)] font-semibold leading-none">
                           {practiceFocusDiffDb > 0 ? `+${practiceFocusDiffDb} dB` : `${practiceFocusDiffDb} dB`}
-                        </div>
-                        <div className="relative h-6">
+                        </span>
+                      </div>
+                      <div className="relative px-2">
+                        <div className="group relative h-6">
                           <div className="absolute z-0 left-0 right-0 top-1/2 -translate-y-1/2 h-2 rounded-full border border-[var(--player-border-default)] bg-[var(--daw-bg-lcd)] overflow-hidden pointer-events-none">
                             <div
-                              className="absolute inset-y-0"
+                              className="absolute inset-y-0 bg-[#e8e8ec] transition-colors duration-150 group-hover:bg-[var(--player-accent)] group-focus-within:bg-[var(--player-accent)]"
                               style={{
-                                backgroundColor: 'var(--player-accent)',
-                                opacity: 0.72,
                                 left: `${Math.min(50, practiceFocusDiffRatio * 100)}%`,
                                 width: `${Math.abs(practiceFocusDiffRatio * 100 - 50)}%`,
                               }}

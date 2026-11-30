@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AudioLines,
   Folder,
   ListMusic,
   ChevronLeft,
@@ -234,7 +235,7 @@ export function MobileLibraryTab({
                 <span className="player-eq-bar" />
               </span>
             ) : (
-              <Play size={18} className="translate-x-[1px]" />
+              <AudioLines size={18} />
             )}
           </div>
           <div className="min-w-0 flex-1">

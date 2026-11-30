@@ -431,21 +431,60 @@
     width: 44px;
     height: 44px;
   }
-  .daw-theme .daw-tracklist-compact [data-row-depth='1'] > div {
-    padding-left: 11px !important;
+  .daw-theme .daw-tracklist-compact [data-row-depth]:not([data-row-depth='0']) {
+    position: relative;
   }
-  .daw-theme .daw-tracklist-compact [data-row-depth='2'] > div,
-  .daw-theme .daw-tracklist-compact [data-row-depth='3'] > div {
-    padding-left: 14px !important;
+  .daw-theme .daw-tracklist-compact [data-row-depth='1']::before,
+  .daw-theme .daw-tracklist-compact [data-row-depth='2']::before,
+  .daw-theme .daw-tracklist-compact [data-row-depth='3']::before,
+  .daw-theme .daw-tracklist-compact [data-row-depth='4']::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 5px;
+    pointer-events: none;
+    background-image: repeating-linear-gradient(
+      to right,
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 1.5px,
+      transparent 1.5px,
+      transparent 5px
+    );
   }
-  .daw-theme .daw-tracklist-compact [data-row-depth]:not([data-row-depth='0']) .daw-role-badge {
+  .daw-theme .daw-tracklist-compact [data-row-depth='1']::before {
+    width: 2px;
+  }
+  .daw-theme .daw-tracklist-compact [data-row-depth='2']::before {
+    width: 7px;
+  }
+  .daw-theme .daw-tracklist-compact [data-row-depth='3']::before {
+    width: 12px;
+  }
+  .daw-theme .daw-tracklist-compact [data-row-depth='4']::before {
+    width: 17px;
+  }
+  .daw-theme .daw-tracklist-compact [data-row-depth='1'] .daw-role-badge {
     width: 38px;
     height: 38px;
     border-radius: 10px;
   }
-  .daw-theme .daw-tracklist-compact [data-row-depth]:not([data-row-depth='0']) .daw-role-badge svg {
+  .daw-theme .daw-tracklist-compact [data-row-depth='1'] .daw-role-badge svg {
     width: 22px;
     height: 22px;
+  }
+  .daw-theme .daw-tracklist-compact [data-row-depth='2'] .daw-role-badge,
+  .daw-theme .daw-tracklist-compact [data-row-depth='3'] .daw-role-badge,
+  .daw-theme .daw-tracklist-compact [data-row-depth='4'] .daw-role-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+  .daw-theme .daw-tracklist-compact [data-row-depth='2'] .daw-role-badge svg,
+  .daw-theme .daw-tracklist-compact [data-row-depth='3'] .daw-role-badge svg,
+  .daw-theme .daw-tracklist-compact [data-row-depth='4'] .daw-role-badge svg {
+    width: 19px;
+    height: 19px;
   }
   .daw-theme .daw-tracklist-compact .daw-compact-mute-badge,
   .daw-theme .daw-tracklist-compact .daw-compact-solo-badge {

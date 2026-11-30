@@ -96,7 +96,7 @@ function SearchField({
   className = '',
 }) {
   return (
-    <label className={`flex items-center gap-3 rounded-xl border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] px-4 py-3 text-sm text-[var(--player-text-secondary)] focus-within:border-[var(--player-accent-border)] focus-within:ring-1 focus-within:ring-[var(--player-focus-ring)] ${className}`}>
+    <label className={`flex items-center gap-2.5 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3.5 py-2.5 text-sm text-[var(--player-text-secondary)] focus-within:border-[var(--player-accent-border)] focus-within:ring-1 focus-within:ring-[var(--player-focus-ring)] ${className}`}>
       <Search size={16} className="shrink-0 text-[var(--player-text-muted)]" />
       <input
         type="text"

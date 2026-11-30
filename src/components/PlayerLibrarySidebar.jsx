@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
+  AudioLines,
   ChevronLeft,
   Folder,
   LibraryBig,
@@ -52,7 +53,7 @@ const MINIMIZED_CENTER_PAD = Math.max(0, (ENTRY_ROW_HEIGHT - ENTRY_ICON_SIZE) / 
 const ENTRY_ICONS = {
   folder: Folder,
   playlist: ListMusic,
-  mix: Play,
+  mix: AudioLines,
 };
 
 function useAnchoredMenu(open) {
