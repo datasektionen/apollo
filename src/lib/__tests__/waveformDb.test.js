@@ -4,9 +4,9 @@ import { db, getWaveformCache, putWaveformCache, deleteWaveformCache, touchWavef
 afterEach(() => vi.restoreAllMocks());
 
 describe('waveform derived-data database store', () => {
-  it('adds v5 without replacing existing project/media stores', () => {
-    expect(db.verno).toBe(5);
-    for (const name of ['projects', 'media', 'undo', 'exportDirs', 'localProjectState', 'remoteProjects', 'syncQueue', 'waveformCache']) {
+  it('adds v5/v6 derived-data & retention stores without replacing existing project/media stores', () => {
+    expect(db.verno).toBe(6);
+    for (const name of ['projects', 'media', 'undo', 'exportDirs', 'localProjectState', 'remoteProjects', 'syncQueue', 'waveformCache', 'cachedProjectIndex']) {
       expect(db.table(name)).toBeDefined();
     }
     expect(db.waveformCache.schema.primKey.name).toBe('key');

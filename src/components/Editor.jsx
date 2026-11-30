@@ -1,8 +1,10 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
   AudioLines,
+  ChevronDown,
   ChevronsLeft,
   ChevronsLeftRightEllipsis,
   ChevronsRight,
@@ -11,15 +13,19 @@ import {
   FileText,
   HeadphoneOff,
   Headphones,
+  Loader2,
   Lock,
   Pause,
   Play,
+  Radio,
+  RefreshCw,
   Scale,
   Settings,
   SkipBack,
   SkipForward,
   Square,
   Upload,
+  Users,
   Volume2,
   WifiOff,
 } from 'lucide-react';
@@ -36,6 +42,7 @@ import Timeline from './Timeline';
 import { TIMELINE_RULER_HEIGHT } from '../utils/timelineViewport';
 import ExportDialog from './ExportDialog';
 import CreditsEditorDialog from './CreditsEditorDialog';
+import ResourceAccessModal from './ResourceAccessModal';
 import LyricsEditorDialog from './LyricsEditorDialog';
 import { LatencyCorrectionDialog } from './LatencyCorrectionDialog';
 import {
@@ -56,7 +63,8 @@ import {
 import PlayerRangeSlider from './PlayerRangeSlider';
 import PracticeFocusSlider from './PracticeFocusSlider';
 import { applyChoirAutoPanToProject } from '../utils/choirAutoPan';
-import { DawSettingsPanel, PlaybackDevicesSettingsPanel, ProjectSettingsPanel } from './SettingsPanels';
+import { DawSettingsPanel, OfflineStorageSettingsPanel, PlaybackDevicesSettingsPanel, ProjectSettingsPanel } from './SettingsPanels';
+import { isOfflinePersistenceEnabled, recordProjectMediaUsage, registerActiveOfflineProject } from '../lib/offlineStorage';
 import { useDawViewSettings } from '../hooks/useDawViewSettings';
 import { measureRecordingRoundTrip } from '../lib/recordingLatencyCalibration';
 import {
@@ -327,6 +335,7 @@ function waitForOpenedWaveforms(isCancelled, expectNodes) {
 function Editor({
   onBackToDashboard,
   onSwitchToPlayerMode = null,
+  onSwitchToNormalSession = null,
   remoteSession = null,
   advancedMixSession = null,
   onSaveAdvancedMix = null,
@@ -358,6 +367,7 @@ function Editor({
   const pendingRecordAfterLatencyRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState('playback');
+  const [accessModal, setAccessModal] = useState(null);
   const [mobileTrackListCompact, setMobileTrackListCompact] = useState(true);
   const [mobileMasterVolumeOpen, setMobileMasterVolumeOpen] = useState(false);
   const mobileMasterVolumeRef = useRef(null);
@@ -416,7 +426,16 @@ function Editor({
   const lockByTrackIdRef = useRef({});
   const onSaveAdvancedMixRef = useRef(onSaveAdvancedMix);
   const [localRecordingSession, setLocalRecordingSession] = useState(null);
+  const [localSessionMenuOpen, setLocalSessionMenuOpen] = useState(false);
+  const [localCommitStatus, setLocalCommitStatus] = useState('synced');
+  const [localCommitError, setLocalCommitError] = useState('');
+  const [localSwitchConfirmMode, setLocalSwitchConfirmMode] = useState(null);
+  const [switchingToNormal, setSwitchingToNormal] = useState(false);
+  const localSessionMenuRef = useRef(null);
   const localRecordingCommitRef = useRef({ signature: '', requestId: 0 });
+  const localCommitTimerRef = useRef(null);
+  const localCommitInFlightRef = useRef(null);
+  const pendingRecordingPersistsRef = useRef(0);
   const isLocalRecordingSession = Boolean(localRecordingSession?.id);
   const isAdvancedMixEditorSession = Boolean(advancedMixSession?.mix?.id);
   const isAdvancedMixSession = isAdvancedMixEditorSession && !isLocalRecordingSession;
@@ -767,6 +786,10 @@ function Editor({
     setShowExportDialog(false);
     setSettingsOpen(false);
     setShowFileImport(false);
+    setLocalCommitStatus('synced');
+    setLocalCommitError('');
+    setLocalSessionMenuOpen(false);
+    setLocalSwitchConfirmMode(null);
     setLocalRecordingSession({
       id: sessionId,
       sourceProjectId,
@@ -860,7 +883,11 @@ function Editor({
       blobId = uploaded.mediaId;
     }
 
-    await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId);
+    if (!canPersistRemoteMedia || isOfflinePersistenceEnabled()) {
+      await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId, {
+        remoteBacked: canPersistRemoteMedia,
+      });
+    }
     audioManager.mediaCache.set(blobId, audioBuffer);
 
     return {
@@ -870,28 +897,37 @@ function Editor({
   }, [canPersistRemoteMedia, remoteMediaProjectId, remoteSession?.session]);
 
   const persistRecordedMedia = useCallback(async (audioBuffer, fileNameBase) => {
-    const prepared = await prepareRecordedMedia({ audioBuffer, fileNameBase });
+    pendingRecordingPersistsRef.current += 1;
+    try {
+      const prepared = await prepareRecordedMedia({ audioBuffer, fileNameBase });
 
-    let blobId = createId();
-    if (canPersistRemoteMedia) {
-      const uploaded = await registerAndUploadMediaBlob({
-        mediaId: blobId,
-        blob: prepared.serverUploadBlob,
-        fileName: prepared.serverUploadFileName,
-        mimeType: prepared.serverUploadMimeType,
-        session: remoteSession.session,
-        projectId: remoteMediaProjectId,
-      });
-      blobId = uploaded.mediaId;
+      let blobId = createId();
+      if (canPersistRemoteMedia) {
+        const uploaded = await registerAndUploadMediaBlob({
+          mediaId: blobId,
+          blob: prepared.serverUploadBlob,
+          fileName: prepared.serverUploadFileName,
+          mimeType: prepared.serverUploadMimeType,
+          session: remoteSession.session,
+          projectId: remoteMediaProjectId,
+        });
+        blobId = uploaded.mediaId;
+      }
+
+      if (!canPersistRemoteMedia || isOfflinePersistenceEnabled()) {
+        await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId, {
+          remoteBacked: canPersistRemoteMedia,
+        });
+      }
+      audioManager.mediaCache.set(blobId, audioBuffer);
+
+      return {
+        blobId,
+        durationMs: audioBuffer.duration * 1000,
+      };
+    } finally {
+      pendingRecordingPersistsRef.current = Math.max(0, pendingRecordingPersistsRef.current - 1);
     }
-
-    await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId);
-    audioManager.mediaCache.set(blobId, audioBuffer);
-
-    return {
-      blobId,
-      durationMs: audioBuffer.duration * 1000,
-    };
   }, [canPersistRemoteMedia, remoteMediaProjectId, remoteSession?.session]);
 
   const {
@@ -922,6 +958,152 @@ function Editor({
   }, [isHostedSession, syncError]);
   const viewProject = localProject || project;
 
+  const runLocalRecordingCommit = useCallback(async ({ sessionSnapshot = null, force = false } = {}) => {
+    if (!localRecordingSession?.id || !localRecordingSession?.sourceProjectId || !remoteSession?.session) {
+      return { ok: true, skipped: true };
+    }
+    const baseSnapshot = localRecordingSession.baseSnapshot;
+    const currentSnapshot = sessionSnapshot || projectRef.current;
+    if (!baseSnapshot || !currentSnapshot) return { ok: true, skipped: true };
+
+    const projectedSnapshot = buildLocalRecordingSaveSnapshot(baseSnapshot, currentSnapshot);
+    const signature = getLocalRecordingSaveSignature(projectedSnapshot);
+    if (!projectedSnapshot || (!force && signature === localRecordingCommitRef.current.signature)) {
+      setLocalCommitStatus('synced');
+      setLocalCommitError('');
+      return { ok: true, skipped: true };
+    }
+
+    const requestId = localRecordingCommitRef.current.requestId + 1;
+    localRecordingCommitRef.current.requestId = requestId;
+    setLocalCommitStatus('saving');
+    setLocalCommitError('');
+
+    const promise = (async () => {
+      try {
+        const result = await commitLocalProjectSession(
+          localRecordingSession.sourceProjectId,
+          projectedSnapshot,
+          remoteSession.session
+        );
+        if (localRecordingCommitRef.current.requestId === requestId) {
+          localRecordingCommitRef.current.signature = signature;
+          setLocalCommitStatus('synced');
+          setLocalCommitError('');
+          if (result?.snapshot) {
+            setLocalRecordingSession((previous) => (
+              previous?.id === localRecordingSession.id
+                ? { ...previous, baseSnapshot: result.snapshot }
+                : previous
+            ));
+          }
+        }
+        return { ok: true };
+      } catch (error) {
+        const message = error?.message || 'Failed to save local recording session changes.';
+        if (localRecordingCommitRef.current.requestId === requestId) {
+          setLocalCommitStatus('error');
+          setLocalCommitError(message);
+        }
+        reportUserError(
+          'Failed to save local recording session changes.',
+          error,
+          { onceKey: `local-recording-session-save:${localRecordingSession.sourceProjectId}` }
+        );
+        return { ok: false, error: message };
+      } finally {
+        if (localCommitInFlightRef.current === promise) {
+          localCommitInFlightRef.current = null;
+        }
+      }
+    })();
+
+    localCommitInFlightRef.current = promise;
+    return promise;
+  }, [
+    localRecordingSession?.baseSnapshot,
+    localRecordingSession?.id,
+    localRecordingSession?.sourceProjectId,
+    remoteSession?.session,
+  ]);
+
+  const flushLocalRecordingSession = useCallback(async () => {
+    if (localCommitTimerRef.current) {
+      clearTimeout(localCommitTimerRef.current);
+      localCommitTimerRef.current = null;
+    }
+    const deadline = Date.now() + 15000;
+    while (pendingRecordingPersistsRef.current > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    if (pendingRecordingPersistsRef.current > 0) {
+      return { ok: false, error: 'Recordings are still uploading. Please wait a moment and try again.' };
+    }
+    if (localCommitInFlightRef.current) {
+      const prior = await localCommitInFlightRef.current;
+      if (!prior?.ok) return prior;
+    }
+    return runLocalRecordingCommit({ sessionSnapshot: projectRef.current });
+  }, [runLocalRecordingCommit]);
+
+  const handleRequestSwitchToNormalSession = useCallback(async ({ forceDiscard = false, targetAction = 'normal' } = {}) => {
+    if (!isLocalRecordingSession || switchingToNormal) return;
+    if (isRecording) {
+      reportUserError('Stop recording before switching sessions.', null, { onceKey: 'editor:stop-rec-before-switch' });
+      return;
+    }
+
+    setLocalSessionMenuOpen(false);
+    setSwitchingToNormal(true);
+    try {
+      audioManager.stop();
+      stop();
+
+      if (!forceDiscard) {
+        const flushed = await flushLocalRecordingSession();
+        if (!flushed?.ok) {
+          setLocalSwitchConfirmMode(targetAction);
+          return;
+        }
+      }
+
+      setLocalSwitchConfirmMode(null);
+      setSettingsOpen(false);
+      setShowExportDialog(false);
+      setShowFileImport(false);
+
+      if (targetAction === 'back') {
+        onBackToDashboard?.();
+        return;
+      }
+
+      if (typeof onSwitchToNormalSession === 'function') {
+        await onSwitchToNormalSession(localRecordingSession.sourceProjectId);
+      } else {
+        setLocalRecordingSession(null);
+      }
+    } catch (error) {
+      reportUserError('Failed to switch to Normal session.', error, { onceKey: 'editor:switch-normal-failed' });
+    } finally {
+      setSwitchingToNormal(false);
+    }
+  }, [
+    flushLocalRecordingSession,
+    isLocalRecordingSession,
+    isRecording,
+    localRecordingSession?.sourceProjectId,
+    onBackToDashboard,
+    onSwitchToNormalSession,
+    stop,
+    switchingToNormal,
+  ]);
+
+  useEffect(() => {
+    const activeId = remoteMediaProjectId || project?.projectId;
+    if (!activeId) return undefined;
+    return registerActiveOfflineProject(activeId);
+  }, [remoteMediaProjectId, project?.projectId]);
+
   useEffect(() => {
     if (!isLocalRecordingSession) return undefined;
     if (!project || !localRecordingSession?.baseSnapshot) return undefined;
@@ -931,50 +1113,63 @@ function Editor({
     const projectedSnapshot = buildLocalRecordingSaveSnapshot(localRecordingSession.baseSnapshot, project);
     const signature = getLocalRecordingSaveSignature(projectedSnapshot);
     if (!projectedSnapshot || signature === localRecordingCommitRef.current.signature) {
+      if (localCommitStatus === 'pending') setLocalCommitStatus('synced');
       return undefined;
     }
 
-    const requestId = localRecordingCommitRef.current.requestId + 1;
-    localRecordingCommitRef.current.requestId = requestId;
-    let cancelled = false;
-    const timeoutId = setTimeout(async () => {
-      try {
-        const result = await commitLocalProjectSession(
-          localRecordingSession.sourceProjectId,
-          projectedSnapshot,
-          remoteSession.session
-        );
-        if (cancelled || localRecordingCommitRef.current.requestId !== requestId) return;
-        localRecordingCommitRef.current.signature = signature;
-        if (result?.snapshot) {
-          setLocalRecordingSession((previous) => (
-            previous?.id === localRecordingSession.id
-              ? { ...previous, baseSnapshot: result.snapshot }
-              : previous
-          ));
-        }
-      } catch (error) {
-        reportUserError(
-          'Failed to save local recording session changes.',
-          error,
-          { onceKey: `local-recording-session-save:${localRecordingSession.sourceProjectId}` }
-        );
-      }
+    setLocalCommitStatus('pending');
+    const timeoutId = setTimeout(() => {
+      localCommitTimerRef.current = null;
+      void runLocalRecordingCommit({ sessionSnapshot: project });
     }, 700);
+    localCommitTimerRef.current = timeoutId;
 
     return () => {
-      cancelled = true;
       clearTimeout(timeoutId);
+      if (localCommitTimerRef.current === timeoutId) {
+        localCommitTimerRef.current = null;
+      }
     };
   }, [
     isLocalRecordingSession,
     isRecording,
+    localCommitStatus,
     localRecordingSession?.baseSnapshot,
     localRecordingSession?.id,
     localRecordingSession?.sourceProjectId,
     project,
     remoteSession?.session,
+    runLocalRecordingCommit,
   ]);
+
+  useEffect(() => {
+    if (!localSessionMenuOpen) return undefined;
+    const handleOutsideClick = (event) => {
+      if (localSessionMenuRef.current && !localSessionMenuRef.current.contains(event.target)) {
+        setLocalSessionMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setLocalSessionMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick, true);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick, true);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [localSessionMenuOpen]);
+
+  useEffect(() => {
+    if (!isLocalRecordingSession) return undefined;
+    if (localCommitStatus === 'synced' && pendingRecordingPersistsRef.current === 0) return undefined;
+    const onBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isLocalRecordingSession, localCommitStatus]);
 
   useEffect(() => {
     lockByTrackIdRef.current = lockByTrackId || {};
@@ -1159,6 +1354,16 @@ function Editor({
       }
       return;
     }
+
+    void recordProjectMediaUsage({
+      projectId: remoteMediaProjectId || currentProject.projectId,
+      projectName: remoteSession?.projectName || currentProject.projectName || '',
+      musicalNumber: remoteSession?.musicalNumber || currentProject.musicalNumber || '',
+      showId: remoteSession?.showId || currentProject.showId || null,
+      showName: remoteSession?.showName || currentProject.showName || '',
+      snapshot: currentProject,
+      isLocalOnly: !canUseRemoteMedia,
+    });
 
     const blobIds = requestedBlobIds ? [...requestedBlobIds] : [];
     if (!requestedBlobIds) {
@@ -4410,7 +4615,13 @@ function Editor({
         <div className="flex flex-col gap-2 md:grid md:grid-cols-[384px_minmax(0,1fr)] md:gap-0 items-stretch md:items-center">
           <div className="flex items-center gap-2.5 min-w-0 md:pr-4">
             <button
-              onClick={onBackToDashboard}
+              onClick={() => {
+                if (isLocalRecordingSession) {
+                  void handleRequestSwitchToNormalSession({ targetAction: 'back' });
+                  return;
+                }
+                onBackToDashboard?.();
+              }}
               className="rounded-lg p-1.5 text-[var(--player-text-body)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors flex-shrink-0"
               title="Back to Dashboard"
             >
@@ -4429,16 +4640,113 @@ function Editor({
                 <Settings size={18} />
               </button>
             ) : null}
+            {!isAdvancedMixSession && !isLocalRecordingSession && isHostedSession && caps.canManageAccess ? (
+              <button
+                type="button"
+                onClick={() => setAccessModal({
+                  type: 'project',
+                  id: remoteSession.serverProjectId,
+                  title: headerProjectTitle,
+                })}
+                className="rounded-lg p-1.5 text-[var(--player-text-body)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors flex-shrink-0"
+                title="Manage project access"
+                aria-label="Manage project access"
+              >
+                <Users size={17} />
+              </button>
+            ) : null}
             <h1 className="text-base md:text-lg font-semibold tracking-tight text-[var(--player-text-primary)] truncate" title={headerProjectTitle}>
               {headerProjectTitle}
             </h1>
             {isLocalRecordingSession ? (
-              <span
-                className="rounded-md border border-[var(--player-success-border)] bg-[var(--player-success-soft)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--player-success-text)]"
-                title={LOCAL_RECORDING_BADGE_TOOLTIP}
-              >
-                local
-              </span>
+              <div className="relative flex-shrink-0" ref={localSessionMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setLocalSessionMenuOpen((open) => !open)}
+                  aria-expanded={localSessionMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--player-success-border)] bg-[var(--player-success-soft)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--player-success-text)] hover:brightness-110 transition-all cursor-pointer"
+                  title="Local recording session — click for session options"
+                >
+                  <span
+                    className={`inline-block h-1.5 w-1.5 rounded-full ${
+                      localCommitStatus === 'error'
+                        ? 'bg-[var(--player-danger)]'
+                        : localCommitStatus === 'saving' || localCommitStatus === 'pending'
+                          ? 'bg-[var(--player-accent)] animate-pulse'
+                          : 'bg-[var(--player-success)]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>local</span>
+                  <ChevronDown size={11} className="opacity-80" />
+                </button>
+                {localSessionMenuOpen ? (
+                  <div className="player-menu absolute left-0 top-full z-[130] mt-2 w-80 overflow-hidden rounded-xl">
+                    <div className="border-b border-[var(--player-border-subtle)] px-3.5 py-2.5">
+                      <div className="text-sm font-semibold text-[var(--player-text-primary)]">Local recording session</div>
+                      <div className="mt-0.5 text-xs text-[var(--player-text-muted)]">
+                        Recordings and track order sync to the project. Local mixer tweaks stay on this device.
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                        <span className={`inline-flex items-center gap-1.5 font-medium ${
+                          localCommitStatus === 'error'
+                            ? 'text-[var(--player-danger)]'
+                            : localCommitStatus === 'saving' || localCommitStatus === 'pending'
+                              ? 'text-[var(--player-accent-text)]'
+                              : 'text-[var(--player-success-text)]'
+                        }`}>
+                          {localCommitStatus === 'saving' ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : null}
+                          <span>
+                            {localCommitStatus === 'error'
+                              ? 'Upload failed'
+                              : localCommitStatus === 'saving'
+                                ? 'Saving recordings…'
+                                : localCommitStatus === 'pending'
+                                  ? 'Pending save…'
+                                  : 'All recordings saved'}
+                          </span>
+                        </span>
+                        {localCommitStatus === 'error' ? (
+                          <button
+                            type="button"
+                            onClick={() => { void runLocalRecordingCommit({ force: true }); }}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--player-text-primary)] hover:bg-[var(--player-hover)]"
+                          >
+                            <RefreshCw size={11} />
+                            <span>Retry</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="p-1.5">
+                      <button
+                        type="button"
+                        disabled={isRecording || switchingToNormal || remoteSession?.projectAccess?.canOpenProject === false}
+                        title={
+                          isRecording
+                            ? 'Stop recording before switching sessions'
+                            : 'Reconnect live sync and load the shared project'
+                        }
+                        onClick={() => { void handleRequestSwitchToNormalSession({ targetAction: 'normal' }); }}
+                        className="player-menu-item flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <Radio size={15} className="mt-0.5 shrink-0 text-[var(--player-accent-text)]" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium text-[var(--player-text-primary)]">
+                            {switchingToNormal ? 'Switching to Normal session…' : 'Switch to Normal session'}
+                          </span>
+                          <span className="block text-xs text-[var(--player-text-muted)]">
+                            Reconnect live sync and load the shared project mix.
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
             {isAdvancedMixSession ? (
               <div className="relative flex-shrink-0">
@@ -4454,7 +4762,9 @@ function Editor({
                   <div className="player-menu absolute left-0 top-full z-[130] mt-2 w-80 overflow-hidden rounded-xl">
                     <div className="border-b border-[var(--player-border-subtle)] px-3.5 py-2.5">
                       <div className="text-sm font-semibold text-[var(--player-text-primary)]">Mix deviations</div>
-                      <div className="text-xs text-[var(--player-text-muted)]">{advancedDeviationItems.length} change{advancedDeviationItems.length === 1 ? '' : 's'}</div>
+                      <div className="text-xs text-[var(--player-text-muted)]">
+                        {advancedDeviationItems.length} change{advancedDeviationItems.length === 1 ? '' : 's'} · Personal mix overrides stay private to this mix.
+                      </div>
                     </div>
                     <div className="max-h-80 overflow-auto py-1">
                       {advancedDeviationItems.length ? advancedDeviationItems.map((item) => (
@@ -5300,6 +5610,16 @@ function Editor({
         />
       ) : null}
 
+      <ResourceAccessModal
+        isOpen={Boolean(accessModal)}
+        resourceType={accessModal?.type}
+        resourceId={accessModal?.id}
+        resourceTitle={accessModal?.title || ''}
+        session={remoteSession?.session || null}
+        onClose={() => setAccessModal(null)}
+        onSwitchToShowAccess={(show) => setAccessModal({ type: 'show', id: show.id, title: show.name })}
+      />
+
       <LatencyCorrectionDialog
         isOpen={latencyDialogOpen}
         onClose={() => {
@@ -5311,10 +5631,57 @@ function Editor({
         initialOffsetMs={audioSettings.recordingOffsetMs || 65}
       />
 
+      {localSwitchConfirmMode ? (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm p-4">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--player-border-strong)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]">
+            <div className="flex items-start gap-3 border-b border-[var(--player-border-subtle)] px-5 py-4">
+              <AlertTriangle size={20} className="mt-0.5 shrink-0 text-[var(--player-warning-text)]" />
+              <div>
+                <h3 className="text-base font-semibold tracking-tight">Unuploaded local changes</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--player-text-secondary)]">
+                  {localCommitError || 'Your latest local recording session changes could not be saved to the server yet.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setLocalSwitchConfirmMode(null)}
+                className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors"
+              >
+                Stay in Local
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = localSwitchConfirmMode;
+                  setLocalSwitchConfirmMode(null);
+                  void handleRequestSwitchToNormalSession({ forceDiscard: true, targetAction: target });
+                }}
+                className="rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--player-danger)] hover:bg-[var(--player-danger-surface)] transition-colors"
+              >
+                Discard &amp; switch
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = localSwitchConfirmMode;
+                  setLocalSwitchConfirmMode(null);
+                  void handleRequestSwitchToNormalSession({ forceDiscard: false, targetAction: target });
+                }}
+                className="player-play-cta rounded-lg px-3.5 py-2 text-xs font-semibold"
+              >
+                Retry upload
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {settingsOpen && !isAdvancedMixSession && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-[var(--player-border-strong)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)] overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[var(--player-border-subtle)] px-5 py-3.5">
+        <div className="fixed inset-0 z-[80] flex items-start justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm px-4 pt-4 sm:pt-[min(10vh,72px)] pb-4">
+          <div className="flex flex-col w-full max-w-xl h-[min(640px,calc(100dvh-2rem))] sm:h-[min(640px,calc(100dvh-min(20vh,144px)))] rounded-2xl border border-[var(--player-border-strong)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)] overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between border-b border-[var(--player-border-subtle)] px-5 py-3.5">
               <div className="text-xl font-semibold tracking-tight">Settings</div>
               <button
                 className="rounded-lg p-1 text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
@@ -5323,12 +5690,12 @@ function Editor({
                 ✕
               </button>
             </div>
-            <div className="px-5 py-4">
-              <div className="mb-4 flex items-center gap-1 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-1">
+            <div className="shrink-0 border-b border-[var(--player-border-subtle)] px-5 pt-3.5 pb-3">
+              <div className="flex items-center gap-1 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-1 overflow-x-auto scrollbar-hidden">
                 <button
                   type="button"
                   onClick={() => setSettingsTab('playback')}
-                  className={`flex-[1.55] whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
+                  className={`flex-[1.55] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'playback'
                       ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
                       : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
@@ -5339,7 +5706,7 @@ function Editor({
                 <button
                   type="button"
                   onClick={() => setSettingsTab('daw')}
-                  className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
+                  className={`flex-1 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'daw'
                       ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
                       : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
@@ -5351,7 +5718,7 @@ function Editor({
                   <button
                     type="button"
                     onClick={() => setSettingsTab('project')}
-                    className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
+                    className={`flex-1 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                       settingsTab === 'project'
                         ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
                         : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
@@ -5360,10 +5727,24 @@ function Editor({
                     Project
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  onClick={() => setSettingsTab('storage')}
+                  className={`flex-1 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
+                    settingsTab === 'storage'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                  }`}
+                >
+                  Storage
+                </button>
               </div>
-
+            </div>
+            <div key={settingsTab} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 [scrollbar-gutter:stable]">
               {settingsTab === 'daw' ? (
                 <DawSettingsPanel settings={dawView} setSettings={setDawView} />
+              ) : settingsTab === 'storage' ? (
+                <OfflineStorageSettingsPanel />
               ) : settingsTab === 'project' && caps.canEditProjectSettings && !isLocalRecordingSession ? (
                 <ProjectSettingsPanel
                   project={project}
@@ -5374,6 +5755,14 @@ function Editor({
                     'Update inverted auto-pan'
                   )}
                   onSetAutoPanManualChoirParts={handleSetAutoPanManualChoirParts}
+                  onManageAccess={isHostedSession && caps.canManageAccess ? () => {
+                    setSettingsOpen(false);
+                    setAccessModal({
+                      type: 'project',
+                      id: remoteSession.serverProjectId,
+                      title: headerProjectTitle,
+                    });
+                  } : null}
                 />
               ) : (
                 <PlaybackDevicesSettingsPanel
@@ -5391,7 +5780,7 @@ function Editor({
                 />
               )}
             </div>
-            <div className="border-t border-[var(--player-border-subtle)] px-5 py-3 flex justify-end">
+            <div className="shrink-0 border-t border-[var(--player-border-subtle)] px-5 py-3 flex justify-end">
               <button
                 className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] px-3.5 py-1.5 text-sm font-medium transition-colors"
                 onClick={() => setSettingsOpen(false)}

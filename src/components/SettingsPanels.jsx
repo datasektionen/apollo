@@ -1,9 +1,23 @@
-import { useEffect, useState } from 'react';
-import { Info } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { HardDrive, Info, Loader2, Trash2 } from 'lucide-react';
 import { AUTO_PAN_STRATEGIES } from '../utils/choirAutoPan';
 import PlayerRangeSlider from './PlayerRangeSlider';
 import { PAN_LAW_OPTIONS_DB } from '../utils/audio';
 import { audioManager } from '../lib/audioManager';
+import {
+  OFFLINE_STORAGE_RETENTION_PRESETS,
+  clearAllOfflineStorage,
+  clearUnassignedOfflineStorage,
+  evictProjectOfflineStorage,
+  formatRelativeStorageTime,
+  formatStorageBytes,
+  formatTimeUntilExpiry,
+  getOfflineStorageBreakdown,
+  getOfflineStorageSettings,
+  setOfflineStorageRetention,
+  subscribeOfflineStorageChanges,
+  subscribeOfflineStorageSettings,
+} from '../lib/offlineStorage';
 import {
   DEFAULT_PLAYBACK_SPEED_SETTINGS,
   RECORDING_OFFSET_MODES,
@@ -561,6 +575,7 @@ export function ProjectSettingsPanel({
   onSetAutoPanStrategy,
   onToggleAutoPanInverted,
   onSetAutoPanManualChoirParts,
+  onManageAccess = null,
 }) {
   return (
     <div className="space-y-4">
@@ -611,6 +626,323 @@ export function ProjectSettingsPanel({
         />
         <span>Manually select choir parts</span>
       </label>
+
+      {typeof onManageAccess === 'function' ? (
+        <div className="pt-2 border-t border-[var(--player-border-subtle)]">
+          <button
+            type="button"
+            onClick={onManageAccess}
+            className="inline-flex items-center gap-2 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors"
+          >
+            <span>Manage project access…</span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function OfflineStorageSettingsPanel({
+  onClearProjectSnapshotCache = null,
+  onClearAllSnapshotCache = null,
+} = {}) {
+  const [settings, setSettings] = useState(() => getOfflineStorageSettings());
+  const [breakdown, setBreakdown] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState('');
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [error, setError] = useState('');
+
+  const refreshBreakdown = useCallback(async () => {
+    try {
+      const next = await getOfflineStorageBreakdown();
+      setBreakdown(next);
+      setError('');
+    } catch (err) {
+      setError(err?.message || 'Could not inspect device storage.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBreakdown();
+    const unsubSettings = subscribeOfflineStorageSettings((next) => {
+      setSettings(next);
+      void refreshBreakdown();
+    });
+    const unsubChanges = subscribeOfflineStorageChanges(() => {
+      void refreshBreakdown();
+    });
+    return () => {
+      unsubSettings();
+      unsubChanges();
+    };
+  }, [refreshBreakdown]);
+
+  const handleRetentionChange = (presetId) => {
+    const next = setOfflineStorageRetention(presetId);
+    setSettings(next);
+    setConfirmClearAll(false);
+    setTimeout(() => { void refreshBreakdown(); }, 150);
+  };
+
+  const handleRemoveProject = async (projectId) => {
+    setBusyKey(`project:${projectId}`);
+    setError('');
+    try {
+      await evictProjectOfflineStorage(projectId, {
+        onClearSnapshotCache: onClearProjectSnapshotCache,
+      });
+      await refreshBreakdown();
+    } catch (err) {
+      setError(err?.message || 'Failed to remove project cache.');
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const handleClearUnassigned = async () => {
+    setBusyKey('unassigned');
+    setError('');
+    try {
+      await clearUnassignedOfflineStorage();
+      await refreshBreakdown();
+    } catch (err) {
+      setError(err?.message || 'Failed to remove cached files.');
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const handleClearAll = async () => {
+    setBusyKey('all');
+    setError('');
+    try {
+      await clearAllOfflineStorage({
+        onClearAllSnapshots: onClearAllSnapshotCache,
+      });
+      setConfirmClearAll(false);
+      await refreshBreakdown();
+    } catch (err) {
+      setError(err?.message || 'Failed to clear offline storage.');
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const totalBytes = breakdown?.totalBytes || 0;
+  const totalMediaBytes = breakdown?.totalMediaBytes || 0;
+  const totalWaveformBytes = breakdown?.totalWaveformBytes || 0;
+  const unassignedBytes = breakdown?.unassignedBytes || 0;
+  const projects = breakdown?.projects || [];
+  const hasAnyStored = totalBytes > 0 || projects.length > 0;
+
+  return (
+    <div className="daw-theme space-y-4">
+      <div className="rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-4 space-y-2.5">
+        <label
+          htmlFor="offline-storage-retention-select"
+          className="block text-xs font-medium text-[var(--player-text-secondary)]"
+        >
+          Keep cached audio on this device
+        </label>
+        <select
+          id="offline-storage-retention-select"
+          value={settings.presetId}
+          onChange={(event) => handleRetentionChange(event.target.value)}
+          disabled={Boolean(busyKey)}
+          className="w-full rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none disabled:opacity-50"
+        >
+          {OFFLINE_STORAGE_RETENTION_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.label}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-[var(--player-text-muted)] leading-relaxed">
+          {settings.retentionMode === 'none'
+            ? 'New audio stays in memory only and is not saved to this device.'
+            : settings.retentionMode === 'forever'
+              ? 'Cached clips and waveforms stay on this device until you remove them.'
+              : 'Each time a clip is played or opened, its timer resets automatically.'}
+        </p>
+        {settings.retentionMode === 'none' && totalBytes > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3 py-2 text-xs text-[var(--player-text-secondary)]">
+            <span>{formatStorageBytes(totalBytes)} currently cached from earlier sessions.</span>
+            <button
+              type="button"
+              onClick={handleClearAll}
+              disabled={Boolean(busyKey)}
+              className="rounded-md border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-2.5 py-1 font-semibold text-[var(--player-danger)] hover:bg-[var(--player-danger-surface)] transition-colors disabled:opacity-50"
+            >
+              {busyKey === 'all' ? 'Clearing…' : 'Clear now'}
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--player-border-subtle)] px-4 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--player-text-primary)]">
+              <HardDrive size={15} className="shrink-0 text-[var(--player-text-secondary)]" />
+              <span className="tabular-nums">{loading ? 'Calculating…' : formatStorageBytes(totalBytes)}</span>
+              {!loading && breakdown?.browserQuotaBytes ? (
+                <span className="text-xs font-normal text-[var(--player-text-muted)] tabular-nums">
+                  of {formatStorageBytes(breakdown.browserQuotaBytes)} quota
+                </span>
+              ) : null}
+            </div>
+            {!loading ? (
+              <div className="mt-0.5 text-[11px] text-[var(--player-text-muted)] tabular-nums">
+                Audio {formatStorageBytes(totalMediaBytes)} · Waveforms {formatStorageBytes(totalWaveformBytes)}
+              </div>
+            ) : null}
+          </div>
+
+          {hasAnyStored ? (
+            confirmClearAll ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  disabled={busyKey === 'all'}
+                  className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  disabled={busyKey === 'all'}
+                  className="rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--player-danger)] hover:bg-[var(--player-danger-surface)] transition-colors disabled:opacity-50"
+                >
+                  {busyKey === 'all' ? 'Clearing…' : 'Confirm clear'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                disabled={Boolean(busyKey)}
+                className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:border-[var(--player-danger-border)] hover:bg-[var(--player-danger-soft)] hover:text-[var(--player-danger)] transition-colors disabled:opacity-45"
+              >
+                Clear all
+              </button>
+            )
+          ) : null}
+        </div>
+
+        {error ? (
+          <div className="border-b border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-4 py-2 text-xs text-[var(--player-danger-text)]">
+            {error}
+          </div>
+        ) : null}
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 px-4 py-6 text-xs text-[var(--player-text-muted)]">
+            <Loader2 size={14} className="animate-spin" />
+            <span>Reading cached projects…</span>
+          </div>
+        ) : !hasAnyStored ? (
+          <div className="px-4 py-6 text-center text-xs text-[var(--player-text-muted)]">
+            Nothing stored on this device.
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--player-border-subtle)]">
+            {projects.map((item) => {
+              const title = `${item.musicalNumber ? `${item.musicalNumber} - ` : ''}${item.projectName}`;
+              const isBusy = busyKey === `project:${item.projectId}`;
+              const removeBlocked = item.hasPendingSync || Boolean(busyKey);
+              return (
+                <div
+                  key={item.projectId}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--player-hover)] transition-colors"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="truncate text-sm font-medium text-[var(--player-text-primary)]" title={title}>
+                        {title}
+                      </span>
+                      {item.hasPendingSync ? (
+                        <span className="shrink-0 rounded-full border border-[var(--player-warning-border)] bg-[var(--player-warning-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--player-warning-text)]">
+                          Unsynced
+                        </span>
+                      ) : null}
+                      {item.isLocalOnly ? (
+                        <span className="shrink-0 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--player-text-secondary)]">
+                          Local
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--player-text-muted)] tabular-nums">
+                      {item.showName ? <span className="truncate max-w-[160px]">{item.showName}</span> : null}
+                      <span>Used {formatRelativeStorageTime(item.lastUsedAt)}</span>
+                      <span>·</span>
+                      <span>{formatTimeUntilExpiry(item.expiresAt)}</span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <div className="text-right tabular-nums">
+                      <div className="text-xs font-semibold text-[var(--player-text-primary)]">
+                        {formatStorageBytes(item.totalBytes)}
+                      </div>
+                      {item.sharedBytes > 0 ? (
+                        <div className="text-[10px] text-[var(--player-text-muted)]">
+                          {formatStorageBytes(item.sharedBytes)} shared
+                        </div>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={removeBlocked}
+                      onClick={() => handleRemoveProject(item.projectId)}
+                      title={
+                        item.hasPendingSync
+                          ? 'Wait for local changes to sync before removing'
+                          : `Remove cached storage for ${title}`
+                      }
+                      aria-label={`Remove ${title} from device storage`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:border-[var(--player-danger-border)] hover:bg-[var(--player-danger-soft)] hover:text-[var(--player-danger)] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {isBusy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {unassignedBytes > 0 ? (
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--player-hover)] transition-colors">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium text-[var(--player-text-secondary)]">
+                    Other cached audio &amp; waveforms
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[var(--player-text-muted)]">
+                    Shared or unattributed offline cache entries
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="text-xs font-semibold tabular-nums text-[var(--player-text-secondary)]">
+                    {formatStorageBytes(unassignedBytes)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyKey)}
+                    onClick={handleClearUnassigned}
+                    title="Remove other cached media and waveforms"
+                    aria-label="Remove other cached audio and waveforms"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:border-[var(--player-danger-border)] hover:bg-[var(--player-danger-soft)] hover:text-[var(--player-danger)] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {busyKey === 'unassigned' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

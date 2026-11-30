@@ -627,4 +627,79 @@ describe('Timeline gesture completion', () => {
     });
     expect(onToggleGroupCollapse).toHaveBeenCalledWith('group-1');
   });
+
+  it('uses thin neutral white styling without gold ring-2 on selected clips', async () => {
+    current = project([makeTrack('track', [makeClip('clip', 0, 4000)])]);
+    await render();
+    const clip = clipElement();
+    await event(clip, 'click', { button: 0 });
+    expect(clip.dataset.selected).toBe('true');
+    expect(clip.className).not.toContain('ring-2');
+    expect(clip.className).not.toContain('--player-accent');
+    expect(clip.style.border).toContain('--daw-clip-sel-border');
+  });
+
+  it('selects overlapping descendant child clips when clicking a group preview segment', async () => {
+    const t1 = makeTrack('t1', [makeClip('c1-early', 0, 2000), makeClip('c1-late', 8000, 2000)]);
+    const t2 = makeTrack('t2', [{ ...makeClip('c2-muted', 500, 1500), muted: true }]);
+    current = project([t1, t2]);
+    current.trackTree = [
+      { id: 'g', kind: 'group', name: 'Choir', parentId: null, order: 0 },
+      { id: 'n1', kind: 'track', trackId: 't1', parentId: 'g', order: 0 },
+      { id: 'n2', kind: 'track', trackId: 't2', parentId: 'g', order: 1 },
+    ];
+    const rows = [
+      { kind: 'group', nodeId: 'g', name: 'Choir', height: 80 },
+      { kind: 'track', trackId: 't1', track: t1, height: 80 },
+      { kind: 'track', trackId: 't2', track: t2, height: 80 },
+    ];
+    await render({ rows });
+    const segments = [...host.querySelectorAll('[data-group-segment="g"]')];
+    expect(segments.length).toBe(2);
+
+    // Clicking the first segment (0..2000ms) selects both c1-early and overlapping muted c2-muted, not c1-late
+    await event(segments[0], 'mousedown', { button: 0, clientX: 20, clientY: 20 });
+    await event(window, 'mouseup', { button: 0, clientX: 20, clientY: 20 });
+    expect(host.querySelector('[data-clip-id="c1-early"]').dataset.selected).toBe('true');
+    expect(host.querySelector('[data-clip-id="c2-muted"]').dataset.selected).toBe('true');
+    expect(host.querySelector('[data-clip-id="c1-late"]').dataset.selected).toBe('false');
+    expect(segments[0].dataset.selected).toBe('true');
+
+    // Shift-clicking the second segment (8000..10000ms) adds c1-late to the selection
+    await event(segments[1], 'mousedown', { button: 0, clientX: 200, clientY: 20, shiftKey: true });
+    await event(window, 'mouseup', { button: 0, clientX: 200, clientY: 20, shiftKey: true });
+    expect(host.querySelector('[data-clip-id="c1-early"]').dataset.selected).toBe('true');
+    expect(host.querySelector('[data-clip-id="c1-late"]').dataset.selected).toBe('true');
+  });
+
+  it('auto-scrolls the vertical scroll host when marquee-dragging near the bottom and top edges', async () => {
+    current = project(Array.from({ length: 12 }, (_, i) => makeTrack(`track${i}`, [makeClip(`clip${i}`)])));
+    const rows = current.tracks.map((track) => ({ kind: 'track', trackId: track.id, track, height: 80 }));
+    await render({
+      sharedVerticalScroll: true,
+      rows,
+      children: ({ header, tracks }) => (
+        <>{header}<div data-shared-scroller style={{ overflowY: 'auto', height: 240 }}>{tracks}</div></>
+      ),
+    });
+    const shared = host.querySelector('[data-shared-scroller]');
+    Object.defineProperty(shared, 'clientHeight', { value: 240, configurable: true });
+    Object.defineProperty(shared, 'scrollHeight', { value: 960, configurable: true });
+    shared.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 240, width: 800, height: 240 });
+
+    const laneHost = tracksElement().parentElement;
+    await event(laneHost, 'mousedown', { button: 0, clientX: 40, clientY: 100 });
+    // Drag to bottom edge zone (y = 235) -> auto-scrolls down
+    await event(window, 'mousemove', { clientX: 80, clientY: 235 });
+    await flush();
+    expect(shared.scrollTop).toBeGreaterThan(0);
+
+    // Drag to top edge zone (y = 4) -> auto-scrolls back up
+    const scrolledDown = shared.scrollTop;
+    await event(window, 'mousemove', { clientX: 80, clientY: 4 });
+    await flush();
+    expect(shared.scrollTop).toBeLessThan(scrolledDown);
+
+    await event(window, 'mouseup', { button: 0, clientX: 80, clientY: 4 });
+  });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import {
+  AudioLines,
   ChevronLeft,
   ChevronRight,
   ChevronsLeftRightEllipsis,
@@ -10,6 +11,7 @@ import {
   Download,
   Folder,
   FolderInput,
+  FolderOpen,
   FolderPlus,
   HeadphoneOff,
   Headphones,
@@ -68,7 +70,8 @@ import {
   writeControlsSidebarSettings,
 } from '../utils/playerControlsSidebar';
 import PlayerLyricsView from './PlayerLyricsView';
-import { PlaybackDevicesSettingsPanel } from './SettingsPanels';
+import { OfflineStorageSettingsPanel, PlaybackDevicesSettingsPanel } from './SettingsPanels';
+import { recordProjectMediaUsage, registerActiveOfflineProject } from '../lib/offlineStorage';
 import {
   PLAYER_SEARCH_TYPES,
   buildPlayerSearchItems,
@@ -631,6 +634,7 @@ function PlayerDashboard({
   session,
   onLogout,
   onSwitchToDawDashboard,
+  onOpenDawProject = null,
   onOpenAdvancedMix = null,
   onOpenAdmin = null,
   onOpenProfile = null,
@@ -834,8 +838,9 @@ function PlayerDashboard({
   const [focusedSearchCreditId, setFocusedSearchCreditId] = useState(null);
   const [libraryScopeFolderId, setLibraryScopeFolderId] = useState(() => (inRouter && routeFolderId ? routeFolderId : null));
   const [libraryContextMenu, setLibraryContextMenu] = useState(null);
-  const [libraryMoveSubmenuOpen, setLibraryMoveSubmenuOpen] = useState(false);
+  const [activeLibrarySubmenu, setActiveLibrarySubmenu] = useState(null);
   const [projectContextMenu, setProjectContextMenu] = useState(null);
+  const [playerSettingsTab, setPlayerSettingsTab] = useState('playback');
   const [creditsDialog, setCreditsDialog] = useState(null);
   const [sliderDragTooltip, setSliderDragTooltip] = useState(null);
   const [sliderEditTooltip, setSliderEditTooltip] = useState(null);
@@ -1349,13 +1354,19 @@ function PlayerDashboard({
   }, [metronomeVolume, practiceFocusControl, practicePanRange]);
 
   useEffect(() => {
+    const activeProjectId = currentPlaybackItem?.projectId;
+    if (!activeProjectId) return undefined;
+    return registerActiveOfflineProject(activeProjectId);
+  }, [currentPlaybackItem?.projectId]);
+
+  useEffect(() => {
     const handleDocumentClick = (event) => {
       if (!profileMenuRef.current?.contains(event.target)) {
         setProfileMenuOpen(false);
       }
       if (!libraryContextMenuRef.current?.contains(event.target)) {
         setLibraryContextMenu(null);
-        setLibraryMoveSubmenuOpen(false);
+        setActiveLibrarySubmenu(null);
       }
       if (!projectContextMenuRef.current?.contains(event.target)) {
         setProjectContextMenu(null);
@@ -1792,6 +1803,15 @@ function PlayerDashboard({
       }
       if (isCancelled()) throw createStaleAudioLoadError();
       summarizeProjectForLoadLog(snapshot, 'Project snapshot');
+      void recordProjectMediaUsage({
+        projectId: item.projectId,
+        projectName: item.projectName || snapshot?.projectName || item.name || '',
+        musicalNumber: item.musicalNumber || snapshot?.musicalNumber || '',
+        showId: item.showId || snapshot?.showId || null,
+        showName: item.showName || snapshot?.showName || '',
+        snapshot,
+        isLocalOnly: false,
+      });
       const songHasMetronome = hasSnapshotMetronome(snapshot);
       audioManager.stop();
       realtimePlaybackRef.current = { project: null, item: null, durationMs: 0 };
@@ -3874,10 +3894,37 @@ function PlayerDashboard({
     }
   }, [playlistItemsByPlaylistId, refreshPlayerData, session]);
 
+  const canOpenTargetInDaw = useCallback((mixLike) => {
+    if (!mixLike?.projectId) return false;
+    if (session?.user?.isAdmin) return true;
+    return Boolean(mixLike?.canOpenProject || mixLike?.access?.canOpenProject);
+  }, [session?.user?.isAdmin]);
+
+  const canEditMixInDaw = useCallback((mixLike) => {
+    if (!canOpenTargetInDaw(mixLike)) return false;
+    if (session?.user?.isAdmin) return true;
+    if (!mixLike?.ownerUserId) return true;
+    return String(mixLike.ownerUserId) === String(session?.user?.id || '');
+  }, [canOpenTargetInDaw, session?.user?.id, session?.user?.isAdmin]);
+
+  const openProjectInDawFromPlayer = useCallback(async (target) => {
+    const projectId = String(target?.projectId || '').trim();
+    if (!projectId || typeof onOpenDawProject !== 'function') return;
+    audioManager.stop();
+    setIsPlaying(false);
+    await onOpenDawProject({
+      id: projectId,
+      name: target?.projectName || target?.name || '',
+      musicalNumber: target?.musicalNumber || '',
+      showId: target?.showId || null,
+      showName: target?.showName || '',
+    }, { returnTo: 'player' });
+  }, [onOpenDawProject]);
+
   const handleLibraryContextAction = useCallback(async (action, payload) => {
     const entry = libraryContextMenu?.entry || null;
     setLibraryContextMenu(null);
-    setLibraryMoveSubmenuOpen(false);
+    setActiveLibrarySubmenu(null);
     try {
       if (action === 'create_folder') {
         await handleCreateFolder();
@@ -3974,8 +4021,16 @@ function PlayerDashboard({
           return;
         }
         if (action === 'edit_mix') {
-          if (typeof onOpenAdvancedMix === 'function') {
+          if (typeof onOpenAdvancedMix === 'function' && canEditMixInDaw(entry.mix)) {
+            audioManager.stop();
+            setIsPlaying(false);
             await onOpenAdvancedMix(entry.mix);
+          }
+          return;
+        }
+        if (action === 'edit_project') {
+          if (canOpenTargetInDaw(entry.mix)) {
+            await openProjectInDawFromPlayer(entry.mix);
           }
           return;
         }
@@ -3987,6 +4042,8 @@ function PlayerDashboard({
       setError(contextError.message || 'Library action failed');
     }
   }, [
+    canEditMixInDaw,
+    canOpenTargetInDaw,
     handleCreateFolder,
     handleCreatePlaylist,
     handleDeleteFolder,
@@ -3999,6 +4056,7 @@ function PlayerDashboard({
     libraryContextMenu,
     libraryScopeFolderId,
     openCreditsForMix,
+    openProjectInDawFromPlayer,
     onOpenAdvancedMix,
     promptCreateMixFromProject,
     refreshPlayerData,
@@ -4009,8 +4067,8 @@ function PlayerDashboard({
     if (!projectContextMenu) return null;
     const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 720;
-    const x = Math.max(8, Math.min(projectContextMenu.x, viewportWidth - 172));
-    const y = Math.max(8, Math.min(projectContextMenu.y, viewportHeight - 96));
+    const x = Math.max(8, Math.min(projectContextMenu.x, viewportWidth - 188));
+    const y = Math.max(8, Math.min(projectContextMenu.y, viewportHeight - 148));
     return { left: `${x}px`, top: `${y}px` };
   }, [projectContextMenu]);
 
@@ -4050,6 +4108,17 @@ function PlayerDashboard({
     const target = projectContextMenu?.mix;
     await openCreditsForMix(target);
   }, [openCreditsForMix, projectContextMenu]);
+
+  const handleEditInDawFromContextMenu = useCallback(async () => {
+    const target = projectContextMenu?.mix;
+    setProjectContextMenu(null);
+    if (!target || !canOpenTargetInDaw(target)) return;
+    try {
+      await openProjectInDawFromPlayer(target);
+    } catch (openError) {
+      setError(openError.message || 'Failed to open project in DAW');
+    }
+  }, [canOpenTargetInDaw, openProjectInDawFromPlayer, projectContextMenu]);
 
   const activePlaylistRows = useMemo(() => {
     if (!selectedPlaylist) return [];
@@ -4681,11 +4750,11 @@ function PlayerDashboard({
               onMoveEntry={handleMoveLibraryEntry}
               onEntryDragStart={() => {
                 setLibraryContextMenu(null);
-                setLibraryMoveSubmenuOpen(false);
+                setActiveLibrarySubmenu(null);
                 setProjectContextMenu(null);
               }}
               onContextMenu={(entry, event) => {
-                setLibraryMoveSubmenuOpen(false);
+                setActiveLibrarySubmenu(null);
                 setLibraryContextMenu({ entry, x: event.clientX, y: event.clientY });
               }}
               onWidthChangingChange={setLibraryWidthChanging}
@@ -4702,10 +4771,14 @@ function PlayerDashboard({
                   <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--player-border-subtle)]">
                     <div>
                       <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
-                        Audio &amp; Devices
+                        {playerSettingsTab === 'storage' ? 'Device Storage' : 'Audio & Devices'}
                       </div>
                       <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[var(--player-text-primary)]">Settings</h2>
-                      <p className="text-xs text-[var(--player-text-secondary)] mt-0.5">Playback and device options for the player.</p>
+                      <p className="text-xs text-[var(--player-text-secondary)] mt-0.5">
+                        {playerSettingsTab === 'storage'
+                          ? 'Manage offline audio retention and per-project cache on this device.'
+                          : 'Playback and device options for the player.'}
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -4715,18 +4788,57 @@ function PlayerDashboard({
                       Close
                     </button>
                   </div>
+                  <div className="shrink-0 border-b border-[var(--player-border-subtle)] px-6 py-3">
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setPlayerSettingsTab('playback')}
+                        className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                          playerSettingsTab === 'playback'
+                            ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                            : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                        }`}
+                      >
+                        Playback &amp; Devices
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlayerSettingsTab('storage')}
+                        className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                          playerSettingsTab === 'storage'
+                            ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                            : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                        }`}
+                      >
+                        Storage
+                      </button>
+                    </div>
+                  </div>
                   <div className="player-settings-host flex-1 overflow-y-auto overflow-x-hidden p-6">
-                    <PlaybackDevicesSettingsPanel
-                      audioSettings={audioSettings}
-                      setAudioSettings={setAudioSettings}
-                      audioInputs={audioInputs}
-                      audioOutputs={audioOutputs}
-                      monoOutputActive={monoOutputActive}
-                      outputChannelCount={outputChannelCount}
-                      playbackPanLawDb={playbackPanLawDb}
-                      showPlaybackSpeedSettings={true}
-                      usePlayerSliders={true}
-                    />
+                    {playerSettingsTab === 'storage' ? (
+                      <div className="max-w-2xl">
+                        <OfflineStorageSettingsPanel
+                          onClearProjectSnapshotCache={(pid) => {
+                            projectSnapshotCacheRef.current?.delete?.(String(pid));
+                          }}
+                          onClearAllSnapshotCache={() => {
+                            projectSnapshotCacheRef.current?.clear?.();
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <PlaybackDevicesSettingsPanel
+                        audioSettings={audioSettings}
+                        setAudioSettings={setAudioSettings}
+                        audioInputs={audioInputs}
+                        audioOutputs={audioOutputs}
+                        monoOutputActive={monoOutputActive}
+                        outputChannelCount={outputChannelCount}
+                        playbackPanLawDb={playbackPanLawDb}
+                        showPlaybackSpeedSettings={true}
+                        usePlayerSliders={true}
+                      />
+                    )}
                   </div>
                 </>
               ) : lyricsViewOpen ? (
@@ -4947,7 +5059,7 @@ function PlayerDashboard({
                                 onContextMenu={(event) => {
                                   if (row.unavailable || !row.mix) return;
                                   event.preventDefault();
-                                  setLibraryMoveSubmenuOpen(false);
+                                  setActiveLibrarySubmenu(null);
                                   setLibraryContextMenu({
                                     entry: {
                                       kind: 'mix',
@@ -5046,7 +5158,7 @@ function PlayerDashboard({
                                       onClick={(event) => {
                                         event.stopPropagation();
                                         const rect = event.currentTarget.getBoundingClientRect();
-                                        setLibraryMoveSubmenuOpen(false);
+                                        setActiveLibrarySubmenu(null);
                                         setLibraryContextMenu({
                                           entry: {
                                             kind: 'mix',
@@ -5251,12 +5363,12 @@ function PlayerDashboard({
         }) => (
           <div
             className="relative"
-            onMouseEnter={() => setLibraryMoveSubmenuOpen(true)}
-            onMouseLeave={() => setLibraryMoveSubmenuOpen(false)}
+            onMouseEnter={() => setActiveLibrarySubmenu('move')}
+            onMouseLeave={() => setActiveLibrarySubmenu((current) => (current === 'move' ? null : current))}
           >
             <button
               type="button"
-              onClick={() => setLibraryMoveSubmenuOpen((previous) => !previous)}
+              onClick={() => setActiveLibrarySubmenu((current) => (current === 'move' ? null : 'move'))}
               className="player-menu-item flex w-full items-center justify-between gap-3 px-2.5 py-2 text-left text-sm"
             >
               <span className="flex items-center gap-2.5">
@@ -5265,7 +5377,7 @@ function PlayerDashboard({
               </span>
               <ChevronRight size={14} className="shrink-0 text-[var(--player-text-secondary)]" />
             </button>
-            {libraryMoveSubmenuOpen ? (
+            {activeLibrarySubmenu === 'move' ? (
               <div
                 className={`absolute -top-1.5 z-[60] ${
                   flipSubmenuLeft ? 'right-full pr-2' : 'left-full pl-2'
@@ -5371,14 +5483,53 @@ function PlayerDashboard({
                   <Copy size={15} className="shrink-0 text-[var(--player-text-muted)]" />
                   <span>Create duplicate</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={async () => handleLibraryContextAction('edit_mix')}
-                  className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
-                >
-                  <SlidersHorizontal size={15} className="shrink-0 text-[var(--player-text-muted)]" />
-                  <span>Edit mix</span>
-                </button>
+                {canOpenTargetInDaw(contextEntry.mix) ? (
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setActiveLibrarySubmenu('daw')}
+                    onMouseLeave={() => setActiveLibrarySubmenu((current) => (current === 'daw' ? null : current))}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveLibrarySubmenu((current) => (current === 'daw' ? null : 'daw'))}
+                      className="player-menu-item flex w-full items-center justify-between gap-3 px-2.5 py-2 text-left text-sm"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <AudioLines size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                        <span>Open in DAW</span>
+                      </span>
+                      <ChevronRight size={14} className="shrink-0 text-[var(--player-text-secondary)]" />
+                    </button>
+                    {activeLibrarySubmenu === 'daw' ? (
+                      <div
+                        className={`absolute -top-1.5 z-[60] ${
+                          flipSubmenuLeft ? 'right-full pr-2' : 'left-full pl-2'
+                        }`}
+                      >
+                        <div className="player-menu min-w-[172px] overflow-hidden rounded-xl p-1.5">
+                          <button
+                            type="button"
+                            disabled={!canEditMixInDaw(contextEntry.mix)}
+                            title={canEditMixInDaw(contextEntry.mix) ? 'Edit mix in DAW' : 'Only the mix creator can edit this mix'}
+                            onClick={async () => handleLibraryContextAction('edit_mix')}
+                            className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            <SlidersHorizontal size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                            <span>Edit mix</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => handleLibraryContextAction('edit_project')}
+                            className="player-menu-item flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-sm"
+                          >
+                            <FolderOpen size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                            <span>Edit project</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <button
                   type="button"
                   onClick={async () => handleLibraryContextAction('new_from_project')}
@@ -5440,7 +5591,7 @@ function PlayerDashboard({
       {projectContextMenu ? (
         <div
           ref={projectContextMenuRef}
-          className="player-menu fixed z-50 min-w-[176px] rounded-xl py-1 overflow-hidden"
+          className="player-menu fixed z-50 min-w-[184px] rounded-xl py-1 overflow-hidden"
           style={projectContextMenuStyle || undefined}
         >
           <button
@@ -5458,6 +5609,18 @@ function PlayerDashboard({
               <SlidersHorizontal size={15} className="shrink-0 text-[var(--player-text-muted)]" />
               <span>Create mix</span>
             </button>
+          ) : null}
+          {canOpenTargetInDaw(projectContextMenu.mix) && typeof onOpenDawProject === 'function' ? (
+            <>
+              <div className="my-1 border-t border-[var(--player-border-subtle)]" />
+              <button
+                onClick={handleEditInDawFromContextMenu}
+                className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+              >
+                <AudioLines size={15} className="shrink-0 text-[var(--player-text-muted)]" />
+                <span>Edit in DAW</span>
+              </button>
+            </>
           ) : null}
         </div>
       ) : null}

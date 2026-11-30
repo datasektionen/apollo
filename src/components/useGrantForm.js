@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ALL_SCOPE_VALUE, PERMISSION_SCOPE_FLOW } from './grantAccess';
 import { LYRICS_TRACK_SCOPE_ID } from '../../shared/accessRules.js';
 
-function draftFromGrant(grant) {
+function draftFromGrant(grant, lockedScope = null) {
   return {
     permissionKey: grant?.permissionKey || '',
-    scopeShowId: grant?.scopeShowId || ALL_SCOPE_VALUE,
-    scopeProjectId: grant?.scopeProjectId || ALL_SCOPE_VALUE,
+    scopeShowId: lockedScope?.showId || grant?.scopeShowId || ALL_SCOPE_VALUE,
+    scopeProjectId: lockedScope?.projectId || grant?.scopeProjectId || ALL_SCOPE_VALUE,
     groupScopeValue: grant?.scopeGroupNameValue || ALL_SCOPE_VALUE,
     partScopeValue: grant?.scopePartNameValue || ALL_SCOPE_VALUE,
     scopeTrackId: grant?.scopeTrackId || ALL_SCOPE_VALUE,
@@ -17,14 +17,17 @@ export function useGrantForm({
   catalog,
   excludedPermissions = [],
   initialGrant = null,
+  lockedScope = null,
 }) {
+  const lockedShowId = lockedScope?.showId ? String(lockedScope.showId) : null;
+  const lockedProjectId = lockedScope?.projectId ? String(lockedScope.projectId) : null;
   const excludedKey = excludedPermissions.join('|');
   const permissionOptions = useMemo(() => {
     const excluded = new Set(excludedKey ? excludedKey.split('|') : []);
     return (catalog?.permissions || []).filter((option) => !excluded.has(option.value));
   }, [catalog, excludedKey]);
 
-  const initialDraft = draftFromGrant(initialGrant);
+  const initialDraft = draftFromGrant(initialGrant, lockedScope);
   const initialDraftRef = useRef(initialDraft);
   const scopeTouchedRef = useRef(false);
   const [permissionKey, setPermissionKey] = useState(
@@ -56,9 +59,10 @@ export function useGrantForm({
 
   const applyPermissionDefaults = (nextPermissionKey) => {
     scopeTouchedRef.current = true;
+    const nextFlow = PERMISSION_SCOPE_FLOW[nextPermissionKey] || [];
     setPermissionKey(nextPermissionKey);
-    setScopeShowId(ALL_SCOPE_VALUE);
-    setScopeProjectId(ALL_SCOPE_VALUE);
+    setScopeShowId(lockedShowId && nextFlow.includes('show') ? lockedShowId : ALL_SCOPE_VALUE);
+    setScopeProjectId(lockedProjectId && nextFlow.includes('project') ? lockedProjectId : ALL_SCOPE_VALUE);
     setGroupScopeValue(ALL_SCOPE_VALUE);
     setPartScopeValue(ALL_SCOPE_VALUE);
     setScopeTrackId(ALL_SCOPE_VALUE);
@@ -116,11 +120,13 @@ export function useGrantForm({
 
   useEffect(() => {
     if (!hasShowScope) setScopeShowId(ALL_SCOPE_VALUE);
-  }, [hasShowScope]);
+    else if (lockedShowId && scopeShowId !== lockedShowId) setScopeShowId(lockedShowId);
+  }, [hasShowScope, lockedShowId, scopeShowId]);
 
   useEffect(() => {
     if (!hasProjectScope) setScopeProjectId(ALL_SCOPE_VALUE);
-  }, [hasProjectScope]);
+    else if (lockedProjectId && scopeProjectId !== lockedProjectId) setScopeProjectId(lockedProjectId);
+  }, [hasProjectScope, lockedProjectId, scopeProjectId]);
 
   useEffect(() => {
     if (!hasGroupScope) setGroupScopeValue(ALL_SCOPE_VALUE);

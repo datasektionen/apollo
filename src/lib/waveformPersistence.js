@@ -1,6 +1,7 @@
 import {
   getWaveformCache, putWaveformCache, deleteWaveformCache, touchWaveformCache,
 } from './db';
+import { isOfflinePersistenceEnabled } from './offlineStorage';
 import { WAVEFORM_SCHEMA_VERSION, validateWaveformPyramid, waveformByteLength, yieldWaveformTask } from './waveformData';
 
 const DEFAULT_WAVEFORM_DISK_BYTES = 128 * 1024 * 1024;
@@ -109,7 +110,7 @@ export function createWaveformPersistence({
       } catch { if (!signal?.aborted) failed(); return undefined; }
   }
   async function write(key, identity, pyramid, { signal } = {}) {
-      if (disabled || signal?.aborted || !validateWaveformPyramid(pyramid)) return false;
+      if (disabled || !isOfflinePersistenceEnabled() || signal?.aborted || !validateWaveformPyramid(pyramid)) return false;
       const byteLength = waveformByteLength(pyramid);
       if (byteLength > maxBytes) return false;
       await yieldControl();
@@ -160,7 +161,7 @@ export function createWaveformPersistence({
     saveRevision(blobId, revision, pyramid, options) {
       const identity = revisionIdentity(blobId, revision, pyramid);
       if (!identity) return Promise.resolve(false);
-      return write(`waveform-revision:${WAVEFORM_SCHEMA_VERSION}:${identity}`, { revisionIdentity: identity }, pyramid, options);
+      return write(`waveform-revision:${WAVEFORM_SCHEMA_VERSION}:${identity}`, { revisionIdentity: identity, blobId: String(blobId) }, pyramid, options);
     },
     getStats: () => ({ ...stats, disabled }),
     reset() { disabled = false; },

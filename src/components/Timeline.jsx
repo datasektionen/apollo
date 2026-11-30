@@ -190,6 +190,8 @@ function Timeline({
   const timelineSelectionPointRef = useRef(null);
   const timelineSelectionSuppressClickRef = useRef(false);
   const selectionClickResetRafRef = useRef(null);
+  const preserveClipsForGroupNodeRef = useRef(null);
+  const timelineSelectionEnvRef = useRef(null);
   const prevProjectDurationRef = useRef(null);
   const pendingZoomAnchorRef = useRef(null);
   const [containerWidth, setContainerWidth] = useState(TIMELINE_VIEWPORT_WIDTH);
@@ -580,14 +582,15 @@ function Timeline({
 
   const getSelectedClipEntries = (clipIds = selectedClipIds) => {
     const entries = [];
-    project.tracks.forEach((track) => {
-      const rowIndex = visibleTrackIndexByTrackId.get(track.id);
-      if (rowIndex === undefined) return;
+    project.tracks.forEach((track, projectTrackIndex) => {
+      const visibleRowIndex = visibleTrackIndexByTrackId.get(track.id);
+      const rowIndex = visibleRowIndex !== undefined ? visibleRowIndex : (10000 + projectTrackIndex);
       track.clips.forEach((clip) => {
         if (!clipIds.includes(clip.id)) return;
         entries.push({
           trackId: track.id,
           trackRowIndex: rowIndex,
+          isVisibleRow: visibleRowIndex !== undefined,
           clip,
         });
       });
@@ -702,6 +705,7 @@ function Timeline({
       byGroupNodeId.set(groupNodeId, {
         clips,
         activeSegments,
+        descendantTrackIds: trackIds,
       });
     }
 
@@ -1677,20 +1681,87 @@ function Timeline({
     const point = getTimelineContentPoint(e.clientX, e.clientY);
     if (!point) return;
 
+    const segEl = e.target?.closest?.('[data-group-segment]');
+    const originGroupSegment = segEl
+      ? {
+          nodeId: segEl.dataset.groupSegment,
+          startMs: Number(segEl.dataset.startMs),
+          endMs: Number(segEl.dataset.endMs),
+        }
+      : null;
+
+    const clampedX = Math.max(0, Math.min(timelineWidthPx, point.x));
+    const clampedY = Math.max(0, Math.min(totalTimelineHeight, point.y));
+
     cancelledGestureRef.current = false;
     const nextState = {
       startClientX: e.clientX,
       startClientY: e.clientY,
       currentClientX: e.clientX,
       currentClientY: e.clientY,
-      startX: point.x,
-      startY: point.y,
-      currentX: point.x,
-      currentY: point.y,
+      startX: clampedX,
+      startY: clampedY,
+      currentX: clampedX,
+      currentY: clampedY,
+      originGroupSegment,
       moved: false,
     };
+    timelineSelectionPointRef.current = { clientX: e.clientX, clientY: e.clientY };
     timelineSelectionRef.current = nextState;
     setTimelineSelectionState(nextState);
+  };
+
+  const getGroupSegmentClipIds = (groupNodeId, startMs, endMs) => {
+    const preview = groupTimelinePreviewByNodeId.get(groupNodeId);
+    const descendantTrackIds = preview?.descendantTrackIds;
+    if (!descendantTrackIds?.length) return [];
+    const trackById = new Map(project.tracks.map((track) => [track.id, track]));
+    const EPSILON_MS = 0.001;
+    const matching = [];
+    for (const trackId of descendantTrackIds) {
+      const track = trackById.get(trackId);
+      if (!track) continue;
+      const trackClips = renderedClipsByTrackId.get(trackId) || track.clips || [];
+      for (const clip of trackClips) {
+        const clipStartMs = clip.timelineStartMs;
+        const clipEndMs = clipStartMs + Math.max(0, getClipDurationMs(clip));
+        if (clipEndMs > startMs + EPSILON_MS && clipStartMs < endMs - EPSILON_MS) {
+          matching.push(clip.id);
+        }
+      }
+    }
+    return Array.from(new Set(matching));
+  };
+
+  const selectGroupSegmentClips = (row, segment, eventLike = {}) => {
+    const segmentClipIds = getGroupSegmentClipIds(row.nodeId, segment.startMs, segment.endMs);
+    clearSelectedLyrics();
+    preserveClipsForGroupNodeRef.current = row.nodeId;
+    selectRow(row);
+    if (!segmentClipIds.length) return;
+
+    const isToggleSelect = isPrimaryModifierPressed(eventLike) && !eventLike.shiftKey;
+    const isAdditiveSelect = Boolean(eventLike.shiftKey);
+
+    let nextSelected;
+    if (isToggleSelect) {
+      const allAlreadySelected = segmentClipIds.every((id) => selectedClipIdSet.has(id));
+      nextSelected = allAlreadySelected
+        ? selectedClipIds.filter((id) => !segmentClipIds.includes(id))
+        : Array.from(new Set([...selectedClipIds, ...segmentClipIds]));
+    } else if (isAdditiveSelect) {
+      nextSelected = Array.from(new Set([...selectedClipIds, ...segmentClipIds]));
+    } else {
+      nextSelected = segmentClipIds;
+    }
+
+    const nextHistory = [
+      ...selectedClipHistory.filter((id) => nextSelected.includes(id) && !segmentClipIds.includes(id)),
+      ...segmentClipIds.filter((id) => nextSelected.includes(id)),
+    ];
+    setSelectedClipIds(nextSelected);
+    setSelectedClipHistory(nextHistory);
+    setSelectedClipId(nextSelected[nextSelected.length - 1] || null);
   };
 
   const handleClipClick = (e, clip, trackId) => {
@@ -2295,29 +2366,48 @@ function Timeline({
     project.projectId,
   ]);
 
+  timelineSelectionEnvRef.current = {
+    timelineRows,
+    rowTops,
+    pixelsPerMs,
+    timelineWidthPx,
+    totalTimelineHeight,
+    projectDurationMs,
+    minZoomDurationMs,
+    containerWidth,
+    onSeek,
+    getTimelineContentPoint,
+    getClipIdsInSelectionRect,
+    selectGroupSegmentClips,
+  };
+
+  const isTimelineSelecting = Boolean(timelineSelectionState);
+
   useEffect(() => {
-    if (!timelineSelectionState) return;
+    if (!isTimelineSelecting) return;
 
-    const processSelectionPointerMove = () => {
-      timelineSelectionRafRef.current = null;
-      const pointer = timelineSelectionPointRef.current;
-      if (!pointer) return;
+    let lastFrameTime = null;
+    let pausedFollowForHorizontal = false;
 
+    const updateSelectionFromPointer = (pointer) => {
+      const env = timelineSelectionEnvRef.current;
       const current = timelineSelectionRef.current;
-      if (!current) return;
-      const point = getTimelineContentPoint(pointer.clientX, pointer.clientY);
-      if (!point) return;
+      if (!env || !current || !pointer) return null;
+      const rawPoint = env.getTimelineContentPoint(pointer.clientX, pointer.clientY);
+      if (!rawPoint) return null;
 
+      const clampedX = Math.max(0, Math.min(env.timelineWidthPx, rawPoint.x));
+      const clampedY = Math.max(0, Math.min(env.totalTimelineHeight, rawPoint.y));
       const movedNow = (
-        pointer.clientX !== current.startClientX ||
-        pointer.clientY !== current.startClientY
+        Math.abs(pointer.clientX - current.startClientX) >= 3 ||
+        Math.abs(pointer.clientY - current.startClientY) >= 3
       );
       const next = {
         ...current,
         currentClientX: pointer.clientX,
         currentClientY: pointer.clientY,
-        currentX: point.x,
-        currentY: point.y,
+        currentX: clampedX,
+        currentY: clampedY,
         moved: current.moved || movedNow,
       };
       if (next.moved) {
@@ -2326,49 +2416,146 @@ function Timeline({
       timelineSelectionRef.current = next;
       setTimelineSelectionState(next);
 
-      if (!next.moved) return;
-      const selectionRect = getSelectionRect(next);
-      const selectedIds = getClipIdsInSelectionRect(selectionRect);
-      setSelectedClipIds(selectedIds);
-      setSelectedClipHistory(selectedIds);
-      setSelectedClipId(selectedIds[selectedIds.length - 1] || null);
+      if (next.moved) {
+        const selectionRect = getSelectionRect(next);
+        const selectedIds = env.getClipIdsInSelectionRect(selectionRect);
+        setSelectedClipIds(selectedIds);
+        setSelectedClipHistory(selectedIds);
+        setSelectedClipId(selectedIds[selectedIds.length - 1] || null);
+      }
+      return next;
+    };
+
+    const stepSelectionFrame = (now) => {
+      timelineSelectionRafRef.current = null;
+      const env = timelineSelectionEnvRef.current;
+      const pointer = timelineSelectionPointRef.current;
+      const current = timelineSelectionRef.current;
+      if (!env || !pointer || !current) {
+        lastFrameTime = null;
+        return;
+      }
+
+      const deltaMs = lastFrameTime == null ? 0 : (now - lastFrameTime);
+      const dtSec = deltaMs > 0 ? Math.min(0.05, deltaMs / 1000) : (1 / 60);
+      lastFrameTime = now;
+
+      let scrolledThisFrame = false;
+      const isMoved = current.moved
+        || Math.abs(pointer.clientX - current.startClientX) >= 3
+        || Math.abs(pointer.clientY - current.startClientY) >= 3;
+
+      if (isMoved) {
+        // 1. Vertical edge auto-scroll (targets actual shared vertical scroll host)
+        const vHost = verticalScrollRef.current || tracksScrollRef.current;
+        if (vHost && vHost.scrollHeight > vHost.clientHeight + 1) {
+          const vRect = vHost.getBoundingClientRect();
+          const edgeV = Math.min(36, Math.max(16, vRect.height * 0.2));
+          const maxV = Math.max(0, vHost.scrollHeight - vHost.clientHeight);
+          let dy = 0;
+          if (pointer.clientY < vRect.top + edgeV && vHost.scrollTop > 0) {
+            const t = Math.min(1.4, (vRect.top + edgeV - pointer.clientY) / edgeV);
+            dy = -(100 + 1000 * t * t) * dtSec;
+          } else if (pointer.clientY > vRect.bottom - edgeV && vHost.scrollTop < maxV) {
+            const t = Math.min(1.4, (pointer.clientY - (vRect.bottom - edgeV)) / edgeV);
+            dy = (100 + 1000 * t * t) * dtSec;
+          }
+          if (dy !== 0) {
+            const prevTop = vHost.scrollTop;
+            vHost.scrollTop = Math.max(0, Math.min(maxV, prevTop + dy));
+            if (Math.abs(vHost.scrollTop - prevTop) > 0.01) {
+              scrolledThisFrame = true;
+            }
+          }
+        }
+
+        // 2. Horizontal edge auto-scroll (goes through virtual setLogicalScrollRef)
+        const hHost = tracksScrollRef.current;
+        const maxH = Math.max(0, env.timelineWidthPx - env.containerWidth);
+        if (hHost && maxH > 1) {
+          const hRect = hHost.getBoundingClientRect();
+          const edgeH = Math.min(44, Math.max(20, hRect.width * 0.2));
+          const curLeft = logicalScrollLeft();
+          let dx = 0;
+          if (pointer.clientX < hRect.left + edgeH && curLeft > 0) {
+            const t = Math.min(1.4, (hRect.left + edgeH - pointer.clientX) / edgeH);
+            dx = -(120 + 1300 * t * t) * dtSec;
+          } else if (pointer.clientX > hRect.right - edgeH && curLeft < maxH) {
+            const t = Math.min(1.4, (pointer.clientX - (hRect.right - edgeH)) / edgeH);
+            dx = (120 + 1300 * t * t) * dtSec;
+          }
+          if (dx !== 0) {
+            if (!pausedFollowForHorizontal) {
+              pausedFollowForHorizontal = true;
+              noteUserScrollRef.current?.();
+            }
+            const nextLeft = Math.max(0, Math.min(maxH, curLeft + dx));
+            if (Math.abs(nextLeft - curLeft) > 0.01) {
+              setLogicalScrollRef.current(nextLeft);
+              scrolledThisFrame = true;
+            }
+          }
+        }
+      }
+
+      updateSelectionFromPointer(pointer);
+
+      if (scrolledThisFrame) {
+        timelineSelectionRafRef.current = window.requestAnimationFrame(stepSelectionFrame);
+      } else {
+        lastFrameTime = null;
+      }
     };
 
     const handleMouseMove = (e) => {
       timelineSelectionPointRef.current = { clientX: e.clientX, clientY: e.clientY };
       if (timelineSelectionRafRef.current !== null) return;
-      timelineSelectionRafRef.current = window.requestAnimationFrame(processSelectionPointerMove);
+      timelineSelectionRafRef.current = window.requestAnimationFrame(stepSelectionFrame);
     };
 
     const handleMouseUp = (e) => {
       if (cancelledGestureRef.current) return;
-      if (timelineSelectionRafRef.current !== null) cancelAnimationFrame(timelineSelectionRafRef.current);
+      if (timelineSelectionRafRef.current !== null) {
+        window.cancelAnimationFrame(timelineSelectionRafRef.current);
+        timelineSelectionRafRef.current = null;
+      }
+      lastFrameTime = null;
       timelineSelectionPointRef.current = { clientX: e.clientX, clientY: e.clientY };
-      processSelectionPointerMove();
+      updateSelectionFromPointer(timelineSelectionPointRef.current);
+      const env = timelineSelectionEnvRef.current;
       const current = timelineSelectionRef.current;
-      if (!current) return;
+      if (!current || !env) return;
 
-      const noMovement = (
-        !current.moved &&
-        e.clientX === current.startClientX &&
-        e.clientY === current.startClientY
-      );
+      const noMovement = !current.moved;
 
       if (noMovement) {
-        const point = getTimelineContentPoint(e.clientX, e.clientY);
-        if (point) {
-          const timeMs = point.x / pixelsPerMs;
-          if (timeMs >= 0 && timeMs <= (projectDurationMs || minZoomDurationMs)) {
-            onSeek(timeMs);
+        if (current.originGroupSegment) {
+          const groupRow = env.timelineRows.find(
+            (candidate) => candidate.kind === 'group' && candidate.nodeId === current.originGroupSegment.nodeId
+          );
+          if (groupRow) {
+            env.selectGroupSegmentClips(groupRow, current.originGroupSegment, e);
+            timelineSelectionSuppressClickRef.current = true;
           }
+        } else {
+          const point = env.getTimelineContentPoint(e.clientX, e.clientY);
+          if (point) {
+            const timeMs = point.x / env.pixelsPerMs;
+            if (timeMs >= 0 && timeMs <= (env.projectDurationMs || env.minZoomDurationMs)) {
+              env.onSeek(timeMs);
+            }
+          }
+          clearSelectedClips();
         }
-        clearSelectedClips();
       } else {
         timelineSelectionSuppressClickRef.current = true;
       }
 
       timelineSelectionRef.current = null;
       setTimelineSelectionState(null);
+      if (selectionClickResetRafRef.current !== null) {
+        window.cancelAnimationFrame(selectionClickResetRafRef.current);
+      }
       selectionClickResetRafRef.current = window.requestAnimationFrame(() => {
         selectionClickResetRafRef.current = null;
         timelineSelectionSuppressClickRef.current = false;
@@ -2386,20 +2573,20 @@ function Timeline({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [
-    timelineSelectionState,
-    timelineRows,
-    pixelsPerMs,
-    projectDurationMs,
-    minZoomDurationMs,
-    onSeek,
-  ]);
+  }, [isTimelineSelecting]);
 
   useEffect(() => {
     if (selectedRowKind === 'group') {
+      if (preserveClipsForGroupNodeRef.current && preserveClipsForGroupNodeRef.current === selectedNodeId) {
+        preserveClipsForGroupNodeRef.current = null;
+        return;
+      }
+      preserveClipsForGroupNodeRef.current = null;
       clearSelectedClips();
+    } else {
+      preserveClipsForGroupNodeRef.current = null;
     }
-  }, [selectedRowKind]);
+  }, [selectedRowKind, selectedNodeId]);
 
   useEffect(() => {
     if (!dragState && dragPreviewRef.current) {
@@ -2486,14 +2673,33 @@ function Timeline({
       if (!advancedMixLocked && deleteClipShortcutEnabled && (e.code === 'Delete' || e.code === 'Backspace') && hasSelectedClips) {
         e.preventDefault();
         const selectedIdSet = new Set(selectedClipIds);
+        const removableIds = new Set();
+        project.tracks.forEach((candidateTrack) => {
+          if (!isTrackEditable(candidateTrack.id)) return;
+          candidateTrack.clips.forEach((candidateClip) => {
+            if (selectedIdSet.has(candidateClip.id)) removableIds.add(candidateClip.id);
+          });
+        });
+        if (!removableIds.size) return;
         updateProject((proj) => ({
           ...proj,
-          tracks: proj.tracks.map((candidateTrack) => ({
-            ...candidateTrack,
-            clips: candidateTrack.clips.filter((candidateClip) => !selectedIdSet.has(candidateClip.id)),
-          })),
+          tracks: proj.tracks.map((candidateTrack) => (
+            isTrackEditable(candidateTrack.id)
+              ? {
+                  ...candidateTrack,
+                  clips: candidateTrack.clips.filter((candidateClip) => !removableIds.has(candidateClip.id)),
+                }
+              : candidateTrack
+          )),
         }), 'Delete clips');
-        clearSelectedClips();
+        const remaining = selectedClipIds.filter((id) => !removableIds.has(id));
+        if (remaining.length) {
+          setSelectedClipIds(remaining);
+          setSelectedClipHistory((prev) => prev.filter((id) => remaining.includes(id)));
+          setSelectedClipId(remaining[remaining.length - 1] || null);
+        } else {
+          clearSelectedClips();
+        }
         return;
       }
 
@@ -3603,25 +3809,60 @@ function Timeline({
                         const leftPx = range.left;
                         const widthPx = range.width;
                         if (!widthPx) return null;
+                        const segClipIds = getGroupSegmentClipIds(row.nodeId, segment.startMs, segment.endMs);
+                        const selectedInSegCount = segClipIds.reduce((count, id) => count + (selectedClipIdSet.has(id) ? 1 : 0), 0);
+                        const segAllSelected = segClipIds.length > 0 && selectedInSegCount === segClipIds.length;
+                        const segPartSelected = selectedInSegCount > 0 && !segAllSelected;
                         return (
                           <div
                             key={`group-segment-${row.nodeId}-${idx}`}
-                            className="absolute z-[2] rounded pointer-events-none"
+                            data-group-segment={row.nodeId}
+                            data-start-ms={segment.startMs}
+                            data-end-ms={segment.endMs}
+                            data-selected={segAllSelected ? 'true' : (segPartSelected ? 'partial' : 'false')}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`Select ${segClipIds.length} child clip${segClipIds.length === 1 ? '' : 's'} in ${row.name || 'group'}`}
+                            aria-pressed={segAllSelected}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                selectGroupSegmentClips(row, segment, event);
+                              }
+                            }}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                            }}
+                            className={`absolute z-[2] rounded pointer-events-auto cursor-pointer transition-shadow focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-white/55 ${
+                              segAllSelected ? '' : 'hover:ring-1 hover:ring-white/30'
+                            }`}
                             style={{
                               left: `${leftPx}px`,
                               top: `${rowPadding}px`,
                               width: `${widthPx}px`,
                               height: `${rowInternalHeight}px`,
                               backgroundColor: groupLaneBg,
-                              backgroundImage: `linear-gradient(${groupPalette.groupBg}, ${groupPalette.groupBg})`,
-                              border: `1px solid ${groupPalette.clipBorder}`,
+                              backgroundImage: segAllSelected
+                                ? `linear-gradient(var(--daw-clip-sel-lift), var(--daw-clip-sel-lift)), linear-gradient(${groupPalette.groupBg}, ${groupPalette.groupBg})`
+                                : `linear-gradient(${groupPalette.groupBg}, ${groupPalette.groupBg})`,
+                              border: `1px solid ${
+                                segAllSelected
+                                  ? 'rgba(244, 244, 242, 0.78)'
+                                  : segPartSelected
+                                    ? 'rgba(244, 244, 242, 0.38)'
+                                    : groupPalette.clipBorder
+                              }`,
+                              ...(segAllSelected
+                                ? { boxShadow: '0 0 0 1px var(--daw-clip-sel-halo)' }
+                                : {}),
                             }}
                           />
                         );
                       })}
 
                       {measuredRows && (rowOnScreen || rowNear) && (
-                        <div className="absolute inset-x-0 z-[2] pointer-events-none" style={{ top: rowPadding }}>
+                        <div className="absolute inset-x-0 z-[3] pointer-events-none" style={{ top: rowPadding }}>
                           <GroupWaveform clips={groupSurfaceClipsByNodeId.get(row.nodeId)} pixelsPerMs={pixelsPerMs}
                             bitmapKey={`group:${row.nodeId}`}
                             viewportLeftPx={scrollLeft - originPx} viewportWidthPx={containerWidth} height={rowInternalHeight}
@@ -3746,12 +3987,10 @@ function Timeline({
                               ? 'Missing media — click to reload'
                               : (!advancedMixLocked && !isTrackEditable(track.id) ? trackAccessTitle(track.id) : undefined)
                           }
-                          className={`absolute rounded-md overflow-clip transition-shadow ${
-                            clipAttenuated || missingMedia ? '' : 'shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                          } ${
+                          className={`absolute rounded-md overflow-clip transition-shadow focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-white/55 ${
                             isClipSelected
-                              ? (missingMedia ? 'z-[15] ring-2 ring-[var(--player-danger)]' : 'z-[15] ring-2 ring-[var(--player-accent)]')
-                              : (missingMedia ? 'z-[2] hover:ring-1 hover:ring-[var(--player-danger)]' : 'z-[2] hover:ring-1 hover:ring-white/30')
+                              ? 'z-[15]'
+                              : (missingMedia ? 'z-[2] hover:ring-1 hover:ring-[var(--player-danger)]/70' : 'z-[2] hover:ring-1 hover:ring-white/25')
                           }`}
                           style={{
                             display: shell.width > 0 ? undefined : 'none',
@@ -3760,8 +3999,27 @@ function Timeline({
                             width: `${shell.width}px`,
                             height: `${clipInternalHeight}px`,
                             backgroundColor: trackLaneBg,
-                            backgroundImage: `linear-gradient(${clipBgColor}, ${clipBgColor})`,
-                            border: `1px solid ${isClipSelected && !missingMedia ? 'var(--player-accent-hover)' : clipBorderColor}`,
+                            backgroundImage: isClipSelected && !clipAttenuated && !missingMedia
+                              ? `linear-gradient(var(--daw-clip-sel-lift), var(--daw-clip-sel-lift)), linear-gradient(${clipBgColor}, ${clipBgColor})`
+                              : `linear-gradient(${clipBgColor}, ${clipBgColor})`,
+                            border: `1px solid ${
+                              isClipSelected
+                                ? (missingMedia
+                                  ? 'var(--daw-clip-sel-border-missing)'
+                                  : clipAttenuated
+                                    ? 'var(--daw-clip-sel-border-muted)'
+                                    : 'var(--daw-clip-sel-border)')
+                                : clipBorderColor
+                            }`,
+                            boxShadow: isClipSelected
+                              ? (missingMedia
+                                ? '0 0 0 1px var(--daw-clip-sel-halo), inset 0 0 0 1px rgba(248, 113, 113, 0.45)'
+                                : clipAttenuated
+                                  ? '0 0 0 1px var(--daw-clip-sel-halo)'
+                                  : '0 0 0 1px var(--daw-clip-sel-halo), inset 0 1px 0 rgba(255, 255, 255, 0.12)')
+                              : (clipAttenuated || missingMedia
+                                ? undefined
+                                : 'inset 0 1px 0 rgba(255, 255, 255, 0.08)'),
                           }}
                           onClick={(e) => handleClipClick(e, clip, track.id)}
                           onMouseDown={(e) => handleClipMouseDown(e, clip, track)}

@@ -3304,3 +3304,958 @@ export async function getUserAccessSummary(userId, db = pool) {
     canManageShows,
   };
 }
+
+// ---------------------------------------------------------------------------
+// DAW Resource-Scoped Access Management (Show & Project — No Admin Required)
+// ---------------------------------------------------------------------------
+
+const SHOW_MANAGED_PERMISSIONS = new Set([
+  PERMISSION_SHOW_MANAGER,
+  PERMISSION_SHOW_READER,
+  PERMISSION_PROJECT_CREATOR,
+  PERMISSION_PROJECT_MANAGER,
+  PERMISSION_PROJECT_READER,
+  PERMISSION_TRACK_MANAGER,
+  PERMISSION_TRACK_CREATOR,
+  PERMISSION_TRACK_READER,
+]);
+
+const PROJECT_MANAGED_PERMISSIONS = new Set([
+  PERMISSION_PROJECT_MANAGER,
+  PERMISSION_PROJECT_READER,
+  PERMISSION_TRACK_MANAGER,
+  PERMISSION_TRACK_CREATOR,
+  PERMISSION_TRACK_READER,
+]);
+
+const READER_ONLY_PERMISSIONS = new Set([
+  PERMISSION_SHOW_READER,
+  PERMISSION_PROJECT_READER,
+  PERMISSION_TRACK_READER,
+]);
+
+export function assertGrantWithinManagedScope({
+  actorIsAdmin = false,
+  resourceType,
+  showId,
+  projectId = null,
+  projectIdsInShow = new Set(),
+  validTrackIdsByProjectId = new Map(),
+  grantShape,
+  principal = null,
+}) {
+  if (!grantShape) {
+    return { allowed: false, reason: 'Invalid grant shape' };
+  }
+  if (principal?.roleId === SYSTEM_ROLE_ADMIN_ID) {
+    return { allowed: false, reason: 'Admin role grants cannot be modified' };
+  }
+  const permissionKey = grantShape.permissionKey;
+  if (permissionKey === PERMISSION_SHOW_CREATOR) {
+    return { allowed: false, reason: 'Show creator grants can only be managed in Admin' };
+  }
+
+  const scopeType = grantShape.scopeType;
+  if (
+    scopeType === RBAC_SCOPE_ALL
+    || scopeType === RBAC_SCOPE_GROUP_NAME
+    || scopeType === RBAC_SCOPE_PART_NAME
+  ) {
+    return { allowed: false, reason: 'Global or cross-show rules can only be managed in Admin' };
+  }
+
+  if (principal?.roleId === SYSTEM_ROLE_DEFAULT_USER_ID && !actorIsAdmin && !READER_ONLY_PERMISSIONS.has(permissionKey)) {
+    return { allowed: false, reason: 'Only reader permissions can be granted to All users outside Admin' };
+  }
+
+  if (resourceType === 'show') {
+    if (!SHOW_MANAGED_PERMISSIONS.has(permissionKey)) {
+      return { allowed: false, reason: 'Permission cannot be managed from Show access' };
+    }
+    if (scopeType !== RBAC_SCOPE_SHOW && scopeType !== RBAC_SCOPE_PROJECT && scopeType !== RBAC_SCOPE_TRACK) {
+      return { allowed: false, reason: 'Scope must stay within this show' };
+    }
+    if (String(grantShape.scopeShowId || '') !== String(showId || '')) {
+      return { allowed: false, reason: 'Rule targets a different show' };
+    }
+    if (grantShape.scopeProjectId && !projectIdsInShow.has(String(grantShape.scopeProjectId))) {
+      return { allowed: false, reason: 'Musical number does not belong to this show' };
+    }
+  } else if (resourceType === 'project') {
+    if (!PROJECT_MANAGED_PERMISSIONS.has(permissionKey)) {
+      return { allowed: false, reason: 'Show-level permissions must be managed from Show access' };
+    }
+    if (scopeType !== RBAC_SCOPE_PROJECT && scopeType !== RBAC_SCOPE_TRACK) {
+      return { allowed: false, reason: 'Show-level rules must be managed from Show access' };
+    }
+    if (String(grantShape.scopeProjectId || '') !== String(projectId || '')) {
+      return { allowed: false, reason: 'Rule targets a different project' };
+    }
+    if (showId && String(grantShape.scopeShowId || '') !== String(showId)) {
+      return { allowed: false, reason: 'Rule targets a different show' };
+    }
+  } else {
+    return { allowed: false, reason: 'Unsupported resource type' };
+  }
+
+  if (scopeType === RBAC_SCOPE_TRACK) {
+    const targetProjectId = String(grantShape.scopeProjectId || '');
+    const targetTrackId = String(grantShape.scopeTrackId || '');
+    if (!targetProjectId || !targetTrackId) {
+      return { allowed: false, reason: 'Track-scoped rule must identify a project and track' };
+    }
+    if (targetTrackId !== LYRICS_TRACK_SCOPE_ID) {
+      const validIds = validTrackIdsByProjectId.get(targetProjectId);
+      if (validIds && !validIds.has(targetTrackId)) {
+        return { allowed: false, reason: 'Track does not belong to this project' };
+      }
+    }
+  }
+
+  return { allowed: true, reason: null };
+}
+
+function buildValidTrackIdsFromSnapshot(snapshot = {}) {
+  const validIds = new Set([LYRICS_TRACK_SCOPE_ID]);
+  const tracks = Array.isArray(snapshot?.tracks) ? snapshot.tracks : [];
+  for (const track of tracks) {
+    if (track?.id) validIds.add(String(track.id));
+  }
+  const nodes = buildNormalizedTrackTree(snapshot);
+  for (const node of nodes) {
+    if (node?.id) validIds.add(String(node.id));
+    if (node?.trackId) validIds.add(String(node.trackId));
+  }
+  return validIds;
+}
+
+function buildCatalogTracksForProjects(projects, snapshotByProjectId) {
+  const tracks = [];
+  for (const project of projects) {
+    const snapshot = snapshotByProjectId.get(project.id) || {};
+    const snapshotTracks = Array.isArray(snapshot?.tracks) ? snapshot.tracks : [];
+    const snapshotTrackById = new Map(snapshotTracks.map((track) => [track.id, track]));
+    const normalizedNodes = buildNormalizedTrackTree(snapshot);
+    const childrenByParent = buildChildrenMap(normalizedNodes);
+    const trackBindings = collectTrackBindingInfo(snapshot);
+
+    const pushCatalogTrack = (entry) => {
+      tracks.push({
+        ...entry,
+        projectId: project.id,
+        projectName: project.name || '',
+        musicalNumber: project.musicalNumber || '',
+        showId: project.showId || null,
+        showName: project.showName || '',
+      });
+    };
+
+    const walk = (parentId, inherited) => {
+      const key = parentId || '__root__';
+      const children = childrenByParent.get(key) || [];
+      for (const node of children) {
+        if (node.kind === 'group') {
+          const groupValue = normalizeScopeValue(node.name);
+          const groupValues = groupValue
+            ? Array.from(new Set([...inherited.groupValues, groupValue]))
+            : inherited.groupValues;
+          const partValue = node.part ? normalizeScopeValue(node.name) : null;
+          const partValues = partValue
+            ? Array.from(new Set([...inherited.partValues, partValue]))
+            : inherited.partValues;
+          pushCatalogTrack({
+            id: String(node.id),
+            nodeId: String(node.id),
+            type: TRACK_NODE_TYPE_GROUP,
+            kind: 'group',
+            name: String(node.name || 'Untitled group'),
+            part: Boolean(node.part),
+            groupValues: [...groupValues].sort(),
+            partValues: [...partValues].sort(),
+          });
+          walk(node.id, { groupValues, partValues });
+          continue;
+        }
+        const track = snapshotTrackById.get(node.trackId);
+        if (!track) continue;
+        const binding = trackBindings.get(track.id);
+        pushCatalogTrack({
+          id: String(track.id),
+          nodeId: String(node.id),
+          type: TRACK_NODE_TYPE_AUDIO,
+          kind: 'track',
+          name: String(track.name || 'Untitled track'),
+          part: Boolean(node.part || track.part),
+          groupValues: Array.from(binding?.derivedGroupValues || []).sort(),
+          partValues: Array.from(binding?.derivedPartValues || []).sort(),
+        });
+        const trackPartValue = node.part || track.part ? normalizeScopeValue(track.name) : null;
+        walk(node.id, {
+          groupValues: inherited.groupValues,
+          partValues: trackPartValue
+            ? Array.from(new Set([...inherited.partValues, trackPartValue]))
+            : inherited.partValues,
+        });
+      }
+    };
+    walk(null, { groupValues: [], partValues: [] });
+    tracks.push({
+      id: LYRICS_TRACK_SCOPE_ID,
+      nodeId: LYRICS_TRACK_SCOPE_ID,
+      type: 'virtual',
+      kind: 'lyrics',
+      name: 'Lyrics',
+      isVirtual: true,
+      groupValues: [],
+      partValues: [],
+      projectId: project.id,
+      projectName: project.name || '',
+      musicalNumber: project.musicalNumber || '',
+      showId: project.showId || null,
+      showName: project.showName || '',
+    });
+  }
+  return tracks;
+}
+
+async function loadResourceAccessContext(actorUserId, resourceType, resourceId, db = pool) {
+  if (resourceType !== 'show' && resourceType !== 'project') {
+    const err = new Error('Resource type must be "show" or "project"');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  let showRow = null;
+  let targetProjectRow = null;
+  let projectsInShow = [];
+
+  if (resourceType === 'show') {
+    const showRes = await db.query(
+      `SELECT id, name, order_index AS "orderIndex", created_by AS "createdByUserId"
+       FROM shows
+       WHERE id = $1`,
+      [resourceId]
+    );
+    if (showRes.rowCount === 0) {
+      const err = new Error('Show not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    showRow = showRes.rows[0];
+    const projRes = await db.query(
+      `SELECT p.id, p.name, p.published, p.musical_number AS "musicalNumber", p.scene_order AS "sceneOrder",
+              p.show_id AS "showId", $2::text AS "showName", p.created_by AS "createdByUserId",
+              $3::text AS "showCreatedByUserId"
+       FROM projects p
+       WHERE p.show_id = $1
+       ORDER BY p.musical_number ASC, p.scene_order ASC NULLS LAST, p.name ASC`,
+      [showRow.id, showRow.name, showRow.createdByUserId]
+    );
+    projectsInShow = projRes.rows;
+  } else {
+    const projRes = await db.query(
+      `SELECT p.id, p.name, p.published, p.musical_number AS "musicalNumber", p.scene_order AS "sceneOrder",
+              p.show_id AS "showId", s.name AS "showName", p.created_by AS "createdByUserId",
+              s.created_by AS "showCreatedByUserId", s.order_index AS "showOrderIndex"
+       FROM projects p
+       LEFT JOIN shows s ON s.id = p.show_id
+       WHERE p.id = $1`,
+      [resourceId]
+    );
+    if (projRes.rowCount === 0) {
+      const err = new Error('Project not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    targetProjectRow = projRes.rows[0];
+    if (targetProjectRow.showId) {
+      showRow = {
+        id: targetProjectRow.showId,
+        name: targetProjectRow.showName || 'Show',
+        orderIndex: targetProjectRow.showOrderIndex ?? 0,
+        createdByUserId: targetProjectRow.showCreatedByUserId || null,
+      };
+    }
+    projectsInShow = [targetProjectRow];
+  }
+
+  const showId = showRow?.id || null;
+  const projectIds = projectsInShow.map((p) => String(p.id));
+  const projectIdsInShow = new Set(projectIds);
+
+  const [actorIsAdmin, showAccessMap, projectAccessMap] = await Promise.all([
+    userHasAdminRole(actorUserId, db),
+    showRow ? getShowAccessMap(actorUserId, [showRow], db) : Promise.resolve(new Map()),
+    targetProjectRow ? getProjectAccessMap(actorUserId, [targetProjectRow], db) : Promise.resolve(new Map()),
+  ]);
+
+  const actorShowAccess = showId ? showAccessMap.get(String(showId)) || null : null;
+  const actorProjectAccess = targetProjectRow ? projectAccessMap.get(String(targetProjectRow.id)) || null : null;
+  const canManageShow = Boolean(actorIsAdmin || actorShowAccess?.canManageShow);
+  const canManageProject = Boolean(actorIsAdmin || actorProjectAccess?.canManageProjectUnconditionally);
+  const canManage = resourceType === 'show' ? canManageShow : canManageProject;
+
+  if (!canManage) {
+    const err = new Error(`You do not have permission to manage access for this ${resourceType}`);
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const [headsRes, tagsRes] = await Promise.all([
+    projectIds.length
+      ? db.query(
+          `SELECT project_id AS "projectId", latest_snapshot_json AS snapshot
+           FROM project_heads
+           WHERE project_id = ANY($1::text[])`,
+          [projectIds]
+        )
+      : Promise.resolve({ rows: [] }),
+    projectIds.length
+      ? db.query(
+          `SELECT project_id AS "projectId", tag_type AS "tagType", tag_value AS "tagValue",
+                  MIN(display_name) AS label
+           FROM project_access_tags
+           WHERE project_id = ANY($1::text[])
+           GROUP BY project_id, tag_type, tag_value`,
+          [projectIds]
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
+
+  const snapshotByProjectId = new Map();
+  const validTrackIdsByProjectId = new Map();
+  for (const row of headsRes.rows) {
+    const snapshot = row.snapshot || {};
+    snapshotByProjectId.set(String(row.projectId), snapshot);
+    validTrackIdsByProjectId.set(String(row.projectId), buildValidTrackIdsFromSnapshot(snapshot));
+  }
+
+  const tagMapByProjectId = new Map();
+  const groupLabelMap = new Map();
+  const partLabelMap = new Map();
+  for (const row of tagsRes.rows) {
+    const pid = String(row.projectId);
+    if (!tagMapByProjectId.has(pid)) {
+      tagMapByProjectId.set(pid, { groupNames: new Set(), partNames: new Set() });
+    }
+    const bucket = tagMapByProjectId.get(pid);
+    if (row.tagType === PROJECT_TARGET_GROUP_NAME) {
+      bucket.groupNames.add(row.tagValue);
+      if (!groupLabelMap.has(row.tagValue)) groupLabelMap.set(row.tagValue, row.label || row.tagValue);
+    } else if (row.tagType === PROJECT_TARGET_PART_NAME) {
+      bucket.partNames.add(row.tagValue);
+      if (!partLabelMap.has(row.tagValue)) partLabelMap.set(row.tagValue, row.label || row.tagValue);
+    }
+  }
+
+  return {
+    resourceType,
+    resourceId: String(resourceId),
+    showRow,
+    showId,
+    targetProjectRow,
+    projectsInShow,
+    projectIds,
+    projectIdsInShow,
+    actorIsAdmin,
+    canManageShow,
+    canManageProject,
+    snapshotByProjectId,
+    validTrackIdsByProjectId,
+    tagMapByProjectId,
+    groupLabelMap,
+    partLabelMap,
+  };
+}
+
+function grantAppliesToResource(grant, resourceType, showId, projectIdsInShow, tagMapByProjectId) {
+  const shape = normalizeGrantShape(grant);
+  const { permissionKey, scopeType, scopeShowId, scopeProjectId } = shape;
+  if (permissionKey === PERMISSION_SHOW_CREATOR) return false;
+  if (scopeType === RBAC_SCOPE_ALL) return true;
+  if (scopeType === RBAC_SCOPE_SHOW) {
+    return Boolean(showId && String(scopeShowId || '') === String(showId));
+  }
+  if (scopeType === RBAC_SCOPE_PROJECT || scopeType === RBAC_SCOPE_TRACK) {
+    if (scopeProjectId && projectIdsInShow.has(String(scopeProjectId))) return true;
+    return false;
+  }
+  if (scopeType === RBAC_SCOPE_GROUP_NAME || scopeType === RBAC_SCOPE_PART_NAME) {
+    const val = shape.scopeGroupNameValue || shape.scopePartNameValue || shape.scopeNameValue;
+    if (!val) return false;
+    for (const pid of projectIdsInShow) {
+      const tags = tagMapByProjectId.get(pid);
+      if (scopeType === RBAC_SCOPE_GROUP_NAME && tags?.groupNames?.has(val)) return true;
+      if (scopeType === RBAC_SCOPE_PART_NAME && tags?.partNames?.has(val)) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+function highestAccessLevelLabel(resourceType, summary, isAdmin) {
+  if (isAdmin) return { key: 'admin', label: 'Admin', rank: 100 };
+  if (resourceType === 'show') {
+    if (summary?.canManageShow) return { key: 'show_manager', label: 'Show manager', rank: 90 };
+    if (summary?.canCreateProjects) return { key: 'project_creator', label: 'Project creator', rank: 70 };
+    if (summary?.canSeeShow) return { key: 'show_reader', label: 'Viewer', rank: 40 };
+    return { key: 'project_scoped', label: 'Project access', rank: 30 };
+  }
+  if (summary?.canManageShow) return { key: 'show_manager', label: 'Show manager', rank: 95 };
+  if (summary?.canManageProjectUnconditionally) return { key: 'project_manager', label: 'Project manager', rank: 85 };
+  if (summary?.canManageProject) return { key: 'project_manager_scoped', label: 'Scoped manager', rank: 75 };
+  if (summary?.canManageTracks || summary?.canCreateTracks || summary?.canManageLyrics) {
+    return { key: 'track_editor', label: 'Track editor', rank: 60 };
+  }
+  if (summary?.canOpenProject) return { key: 'track_reader', label: 'DAW reader', rank: 45 };
+  if (summary?.canListenTutti) return { key: 'project_reader', label: 'Player listener', rank: 30 };
+  return { key: 'none', label: 'No access', rank: 0 };
+}
+
+export async function getResourceAccessListing(actorUserId, resourceType, resourceId, db = pool) {
+  const ctx = await loadResourceAccessContext(actorUserId, resourceType, resourceId, db);
+  const {
+    showRow,
+    showId,
+    targetProjectRow,
+    projectsInShow,
+    projectIds,
+    projectIdsInShow,
+    actorIsAdmin,
+    canManageShow,
+    canManageProject,
+    snapshotByProjectId,
+    validTrackIdsByProjectId,
+    tagMapByProjectId,
+    groupLabelMap,
+    partLabelMap,
+  } = ctx;
+
+  const [usersRes, rolesRes, roleMembersRes, roleInheritRes, grantsRes] = await Promise.all([
+    db.query(
+      `SELECT id, username, oidc_display_name AS "displayName", is_active AS "isActive"
+       FROM users
+       WHERE is_active = TRUE
+       ORDER BY LOWER(COALESCE(NULLIF(oidc_display_name, ''), username)) ASC`
+    ),
+    db.query(
+      `SELECT id, name, system_key AS "systemKey", is_system AS "isSystem"
+       FROM rbac_roles
+       ORDER BY is_system DESC, LOWER(name) ASC`
+    ),
+    db.query(`SELECT role_id AS "roleId", user_id AS "userId" FROM rbac_role_memberships`),
+    db.query(`SELECT role_id AS "childRoleId", parent_role_id AS "parentRoleId" FROM rbac_role_inheritance`),
+    db.query(
+      `${GRANT_ROW_SQL}
+       WHERE scope_type IN ('all', 'group_name', 'part_name')
+          OR ($1::text IS NOT NULL AND scope_show_id = $1)
+          OR (cardinality($2::text[]) > 0 AND scope_project_id = ANY($2::text[]))`,
+      [showId, projectIds]
+    ),
+  ]);
+
+  const users = usersRes.rows;
+  const userById = new Map(users.map((u) => [String(u.id), u]));
+  const roles = rolesRes.rows;
+  const roleById = new Map(roles.map((r) => [String(r.id), r]));
+  const adminRoleIds = new Set(
+    roles
+      .filter((r) => String(r.id) === SYSTEM_ROLE_ADMIN_ID || r.systemKey === SYSTEM_ROLE_ADMIN_KEY)
+      .map((r) => String(r.id))
+  );
+  const defaultRoleIds = new Set(
+    roles
+      .filter((r) => String(r.id) === SYSTEM_ROLE_DEFAULT_USER_ID || r.systemKey === SYSTEM_ROLE_DEFAULT_USER_KEY)
+      .map((r) => String(r.id))
+  );
+
+  // Build inheritance graph: childRoleId -> Set<parentRoleId> (if user has childRole, user inherits parentRole's grants!)
+  const parentsByChild = new Map();
+  for (const edge of roleInheritRes.rows) {
+    const child = String(edge.childRoleId);
+    const parent = String(edge.parentRoleId);
+    if (!parentsByChild.has(child)) parentsByChild.set(child, new Set());
+    parentsByChild.get(child).add(parent);
+  }
+
+  const expandRoles = (directRoleIds) => {
+    const expanded = new Set(directRoleIds);
+    const queue = Array.from(directRoleIds);
+    while (queue.length) {
+      const current = queue.shift();
+      const parents = parentsByChild.get(current);
+      if (!parents) continue;
+      for (const p of parents) {
+        if (!expanded.has(p)) {
+          expanded.add(p);
+          queue.push(p);
+        }
+      }
+    }
+    return expanded;
+  };
+
+  // Direct memberships
+  const directRolesByUserId = new Map();
+  for (const user of users) {
+    directRolesByUserId.set(String(user.id), new Set(defaultRoleIds));
+  }
+  for (const row of roleMembersRes.rows) {
+    const uid = String(row.userId);
+    const rid = String(row.roleId);
+    if (directRolesByUserId.has(uid)) {
+      directRolesByUserId.get(uid).add(rid);
+    }
+  }
+
+  // Expanded roles per user & member counts per role
+  const effectiveRolesByUserId = new Map();
+  const effectiveMembersByRoleId = new Map(roles.map((r) => [String(r.id), new Set()]));
+  const adminUserIds = new Set();
+  for (const user of users) {
+    const uid = String(user.id);
+    const expanded = expandRoles(directRolesByUserId.get(uid) || new Set());
+    effectiveRolesByUserId.set(uid, expanded);
+    if (Array.from(expanded).some((rid) => adminRoleIds.has(rid))) {
+      adminUserIds.add(uid);
+    }
+    for (const rid of expanded) {
+      if (effectiveMembersByRoleId.has(rid)) {
+        effectiveMembersByRoleId.get(rid).add(uid);
+      }
+    }
+  }
+
+  // Filter grants to those that actually apply to this show/project
+  const relevantGrants = grantsRes.rows
+    .map(serializeGrantRow)
+    .filter((grant) => grantAppliesToResource(grant, resourceType, showId, projectIdsInShow, tagMapByProjectId));
+
+  const grantsByRoleId = new Map();
+  const grantsByUserId = new Map();
+  for (const grant of relevantGrants) {
+    const shape = normalizeGrantShape(grant);
+    const principal = grant.roleId ? { roleId: grant.roleId } : { userId: grant.userId };
+    const check = assertGrantWithinManagedScope({
+      actorIsAdmin,
+      resourceType,
+      showId,
+      projectId: targetProjectRow?.id || null,
+      projectIdsInShow,
+      validTrackIdsByProjectId,
+      grantShape: shape,
+      principal,
+    });
+    const annotated = {
+      ...grant,
+      editable: check.allowed,
+      lockReason: check.allowed ? null : check.reason,
+      sourceType: check.allowed ? 'direct' : 'inherited',
+      sourceRoleName: check.allowed ? null : (check.reason || 'Broader scope'),
+    };
+    if (grant.roleId) {
+      const rid = String(grant.roleId);
+      if (!grantsByRoleId.has(rid)) grantsByRoleId.set(rid, []);
+      grantsByRoleId.get(rid).push(annotated);
+    } else if (grant.userId) {
+      const uid = String(grant.userId);
+      if (!grantsByUserId.has(uid)) grantsByUserId.set(uid, []);
+      grantsByUserId.get(uid).push(annotated);
+    }
+  }
+
+  // Build roleAccess list (roles that have >= 1 relevant grant, plus Admin system role)
+  const roleAccess = [];
+  for (const role of roles) {
+    const rid = String(role.id);
+    const roleGrants = grantsByRoleId.get(rid) || [];
+    const isAdminRole = rid === SYSTEM_ROLE_ADMIN_ID || role.systemKey === SYSTEM_ROLE_ADMIN_KEY;
+    if (!isAdminRole && roleGrants.length === 0) continue;
+    const memberIds = effectiveMembersByRoleId.get(rid) || new Set();
+    roleAccess.push({
+      roleId: rid,
+      name: role.name,
+      systemKey: role.systemKey || null,
+      isSystem: Boolean(role.isSystem),
+      isAdminRole,
+      memberCount: memberIds.size,
+      canAddGrants: !isAdminRole,
+      grants: roleGrants,
+    });
+  }
+
+  // Build effectiveUsers & directUserAccess
+  const effectiveUsers = [];
+  const directUserAccess = [];
+  const showProjectsForEval = projectsInShow;
+
+  for (const user of users) {
+    const uid = String(user.id);
+    const isUserAdmin = adminUserIds.has(uid);
+    const userRoleIds = effectiveRolesByUserId.get(uid) || new Set();
+    const userDirectGrants = grantsByUserId.get(uid) || [];
+
+    // Assemble all grants applying to this user for this resource
+    const combinedGrants = [...userDirectGrants];
+    const contributingRoles = [];
+    for (const rid of userRoleIds) {
+      const rGrants = grantsByRoleId.get(rid);
+      if (rGrants && rGrants.length > 0) {
+        const r = roleById.get(rid);
+        contributingRoles.push({ roleId: rid, roleName: r?.name || 'Role', grants: rGrants });
+        for (const rg of rGrants) {
+          combinedGrants.push({
+            ...rg,
+            sourceType: 'inherited',
+            sourceRoleId: rid,
+            sourceRoleName: r?.name || 'Role',
+            editable: false,
+            lockReason: `Inherited from role ${r?.name || 'Role'}`,
+          });
+        }
+      }
+    }
+
+    // Evaluate authoritative access summary in memory
+    let hasAccess = false;
+    let level = { key: 'none', label: 'No access', rank: 0 };
+    const sources = [];
+
+    if (isUserAdmin) {
+      hasAccess = true;
+      sources.push({ kind: 'admin', label: 'Admin' });
+    }
+
+    if (resourceType === 'show') {
+      const perProjMap = new Map();
+      let anyProjAccess = false;
+      for (const proj of showProjectsForEval) {
+        // Ignore published flag when determining explicit user access so published songs don't spam every user
+        const projForEval = { ...proj, published: false };
+        const pSummary = buildProjectAccessSummary(
+          uid,
+          projForEval,
+          combinedGrants,
+          tagMapByProjectId.get(String(proj.id)) || null,
+          isUserAdmin,
+          snapshotByProjectId.get(String(proj.id)) || {}
+        );
+        perProjMap.set(String(proj.id), pSummary);
+        if (pSummary.canSeeProject || pSummary.canListenTutti || pSummary.canManageProject || pSummary.canOpenProject) {
+          anyProjAccess = true;
+        }
+      }
+      const showSummary = buildShowAccessSummary(uid, showRow, combinedGrants, showProjectsForEval, perProjMap, isUserAdmin);
+      if (String(showRow?.createdByUserId || '') === uid) {
+        sources.push({ kind: 'owner', label: 'Show owner' });
+      }
+      if (showSummary.canSeeShow || showSummary.canManageShow || showSummary.canCreateProjects || anyProjAccess) {
+        hasAccess = true;
+        level = highestAccessLevelLabel('show', showSummary, isUserAdmin);
+      }
+    } else {
+      // Evaluate without `published` so we list explicitly granted/owning/artist users cleanly (published banner covers everyone else)
+      const projForEval = { ...targetProjectRow, published: false };
+      const snapshot = snapshotByProjectId.get(String(targetProjectRow.id)) || {};
+      const pSummary = buildProjectAccessSummary(
+        uid,
+        projForEval,
+        combinedGrants,
+        tagMapByProjectId.get(String(targetProjectRow.id)) || null,
+        isUserAdmin,
+        snapshot
+      );
+      if (String(targetProjectRow.showCreatedByUserId || '') === uid) {
+        sources.push({ kind: 'owner', label: 'Show owner' });
+      }
+      if (String(targetProjectRow.createdByUserId || '') === uid) {
+        sources.push({ kind: 'owner', label: 'Project owner' });
+      }
+      // Check track artist/creator ownership
+      const trackInfo = collectTrackBindingInfo(snapshot);
+      let isArtistOrCreator = false;
+      for (const info of trackInfo.values()) {
+        if (info.createdByUserId === uid || info.artistUserIds?.has(uid)) {
+          isArtistOrCreator = true;
+          break;
+        }
+      }
+      if (isArtistOrCreator) {
+        sources.push({ kind: 'artist', label: 'Track artist' });
+      }
+      if (
+        pSummary.canSeeProject
+        || pSummary.canOpenProject
+        || pSummary.canListenTutti
+        || pSummary.canManageProject
+        || pSummary.canManageTracks
+        || pSummary.canCreateTracks
+        || pSummary.canManageLyrics
+        || isArtistOrCreator
+      ) {
+        hasAccess = true;
+        level = highestAccessLevelLabel('project', pSummary, isUserAdmin);
+      }
+    }
+
+    for (const cr of contributingRoles) {
+      sources.push({ kind: 'role', roleId: cr.roleId, label: cr.roleName });
+    }
+    if (userDirectGrants.length > 0) {
+      sources.push({ kind: 'direct', label: `Direct (${userDirectGrants.length})` });
+    }
+
+    if (userDirectGrants.length > 0) {
+      directUserAccess.push({
+        userId: uid,
+        username: user.username,
+        displayName: user.displayName || user.username,
+        grants: userDirectGrants,
+      });
+    }
+
+    if (hasAccess || userDirectGrants.length > 0) {
+      if (level.key === 'none' && userDirectGrants.length > 0) {
+        const firstPerm = userDirectGrants[0]?.permissionLabel || 'Scoped access';
+        level = { key: 'scoped', label: firstPerm, rank: 25 };
+      }
+      effectiveUsers.push({
+        userId: uid,
+        username: user.username,
+        displayName: user.displayName || user.username,
+        isAdmin: isUserAdmin,
+        levelKey: level.key,
+        levelLabel: level.label,
+        levelRank: level.rank,
+        sources,
+        directGrants: userDirectGrants,
+        allGrants: combinedGrants,
+      });
+    }
+  }
+
+  effectiveUsers.sort((a, b) => (
+    b.levelRank - a.levelRank
+    || (a.displayName || a.username).localeCompare(b.displayName || b.username, undefined, { sensitivity: 'base' })
+  ));
+
+  const allowedPermissions = resourceType === 'show' ? SHOW_MANAGED_PERMISSIONS : PROJECT_MANAGED_PERMISSIONS;
+  const catalogPermissions = getPermissionCatalog().filter((p) => allowedPermissions.has(p.value));
+  const catalogTracks = buildCatalogTracksForProjects(projectsInShow, snapshotByProjectId);
+
+  return {
+    resource: resourceType === 'show'
+      ? {
+          kind: 'show',
+          id: String(showRow.id),
+          name: showRow.name,
+          showId: String(showRow.id),
+          showName: showRow.name,
+          published: false,
+        }
+      : {
+          kind: 'project',
+          id: String(targetProjectRow.id),
+          name: targetProjectRow.name,
+          musicalNumber: targetProjectRow.musicalNumber || '',
+          showId: showId ? String(showId) : null,
+          showName: showRow?.name || '',
+          published: Boolean(targetProjectRow.published),
+        },
+    actor: {
+      userId: String(actorUserId),
+      isAdmin: actorIsAdmin,
+      canManageShow,
+      canManageProject,
+    },
+    roleAccess,
+    directUserAccess,
+    effectiveUsers,
+    catalog: {
+      permissions: catalogPermissions,
+      shows: showRow ? [{ id: String(showRow.id), name: showRow.name }] : [],
+      projects: projectsInShow.map((p) => ({
+        id: String(p.id),
+        name: p.name,
+        musicalNumber: p.musicalNumber || '',
+        showId: p.showId ? String(p.showId) : null,
+        showName: p.showName || showRow?.name || '',
+      })),
+      tracks: catalogTracks,
+      groupNames: Array.from(groupLabelMap.entries())
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
+      partNames: Array.from(partLabelMap.entries())
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
+      roles: roles
+        .filter((r) => String(r.id) !== SYSTEM_ROLE_ADMIN_ID && r.systemKey !== SYSTEM_ROLE_ADMIN_KEY)
+        .map((r) => ({
+          id: String(r.id),
+          name: r.name,
+          isSystem: Boolean(r.isSystem),
+          systemKey: r.systemKey || null,
+          memberCount: (effectiveMembersByRoleId.get(String(r.id)) || new Set()).size,
+        })),
+      users: users.map((u) => ({
+        id: String(u.id),
+        username: u.username,
+        displayName: u.displayName || u.username,
+      })),
+    },
+  };
+}
+
+export async function applyResourceAccessMutations(actorUserId, resourceType, resourceId, mutations = {}, db = pool) {
+  const ownsClient = db === pool;
+  const client = ownsClient ? await pool.connect() : db;
+  try {
+    if (ownsClient) await client.query('BEGIN');
+    const ctx = await loadResourceAccessContext(actorUserId, resourceType, resourceId, client);
+    const {
+      showRow,
+      showId,
+      targetProjectRow,
+      projectIdsInShow,
+      actorIsAdmin,
+      validTrackIdsByProjectId,
+    } = ctx;
+
+    const removeIds = Array.isArray(mutations?.remove) ? mutations.remove.filter(Boolean).map(String) : [];
+    const updates = Array.isArray(mutations?.update) ? mutations.update : [];
+    const adds = Array.isArray(mutations?.add) ? mutations.add : [];
+
+    // 1. Validate & delete removed grants
+    for (const grantId of removeIds) {
+      const existingRow = await loadGrantRow(grantId, client);
+      if (!existingRow) continue;
+      const existing = serializeGrantRow(existingRow);
+      const existingCheck = assertGrantWithinManagedScope({
+        actorIsAdmin,
+        resourceType,
+        showId,
+        projectId: targetProjectRow?.id || null,
+        projectIdsInShow,
+        validTrackIdsByProjectId,
+        grantShape: normalizeGrantShape(existing),
+        principal: existing.roleId ? { roleId: existing.roleId } : { userId: existing.userId },
+      });
+      if (!existingCheck.allowed) {
+        const err = new Error(existingCheck.reason || 'Cannot delete this rule from here');
+        err.statusCode = 403;
+        throw err;
+      }
+      await deleteGrant(grantId, client);
+    }
+
+    // 2. Validate & apply updated grants
+    for (const item of updates) {
+      const grantId = String(item?.grantId || '').trim();
+      if (!grantId) continue;
+      const existingRow = await loadGrantRow(grantId, client);
+      if (!existingRow) {
+        const err = new Error('Grant not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const existing = serializeGrantRow(existingRow);
+      const principal = existing.roleId ? { roleId: existing.roleId } : { userId: existing.userId };
+      const existingCheck = assertGrantWithinManagedScope({
+        actorIsAdmin,
+        resourceType,
+        showId,
+        projectId: targetProjectRow?.id || null,
+        projectIdsInShow,
+        validTrackIdsByProjectId,
+        grantShape: normalizeGrantShape(existing),
+        principal,
+      });
+      if (!existingCheck.allowed) {
+        const err = new Error(existingCheck.reason || 'Cannot modify this rule from here');
+        err.statusCode = 403;
+        throw err;
+      }
+      const fields = grantFieldsFromBody(item);
+      const resolved = await resolveGrantPayload(fields, client);
+      const nextCheck = assertGrantWithinManagedScope({
+        actorIsAdmin,
+        resourceType,
+        showId,
+        projectId: targetProjectRow?.id || null,
+        projectIdsInShow,
+        validTrackIdsByProjectId,
+        grantShape: resolved,
+        principal,
+      });
+      if (!nextCheck.allowed) {
+        const err = new Error(nextCheck.reason || 'Updated rule exceeds allowed scope');
+        err.statusCode = 403;
+        throw err;
+      }
+      await replaceGrant(grantId, fields, actorUserId, {}, client);
+    }
+
+    // 3. Validate & insert added grants
+    for (const item of adds) {
+      const principalType = String(item?.principalType || item?.principal?.type || '').trim();
+      const principalId = String(item?.principalId || item?.principal?.id || '').trim();
+      if ((principalType !== 'user' && principalType !== 'role') || !principalId) {
+        const err = new Error('Each new rule requires a valid user or role');
+        err.statusCode = 400;
+        throw err;
+      }
+      const principal = principalType === 'role' ? { roleId: principalId } : { userId: principalId };
+      const fields = grantFieldsFromBody(item);
+      const resolved = await resolveGrantPayload(fields, client);
+      const nextCheck = assertGrantWithinManagedScope({
+        actorIsAdmin,
+        resourceType,
+        showId,
+        projectId: targetProjectRow?.id || null,
+        projectIdsInShow,
+        validTrackIdsByProjectId,
+        grantShape: resolved,
+        principal,
+      });
+      if (!nextCheck.allowed) {
+        const err = new Error(nextCheck.reason || 'Rule exceeds allowed scope');
+        err.statusCode = 403;
+        throw err;
+      }
+      if (principalType === 'role') {
+        await upsertRoleGrant(principalId, fields, actorUserId, client);
+      } else {
+        await upsertUserGrant(principalId, fields, actorUserId, client);
+      }
+    }
+
+    // 4. Self-lockout guard: verify actor still retains manage permission after applying mutations
+    if (!actorIsAdmin) {
+      if (resourceType === 'show') {
+        const postShowMap = await getShowAccessMap(actorUserId, [showRow], client);
+        if (!postShowMap.get(String(showId))?.canManageShow) {
+          const err = new Error('Cannot save: this change would remove your own ability to manage access for this show.');
+          err.statusCode = 409;
+          throw err;
+        }
+      } else {
+        const postProjMap = await getProjectAccessMap(actorUserId, [targetProjectRow], client);
+        if (!postProjMap.get(String(targetProjectRow.id))?.canManageProjectUnconditionally) {
+          const err = new Error('Cannot save: this change would remove your own ability to manage access for this project.');
+          err.statusCode = 409;
+          throw err;
+        }
+      }
+    }
+
+    if (ownsClient) await client.query('COMMIT');
+    return await getResourceAccessListing(actorUserId, resourceType, resourceId, db);
+  } catch (error) {
+    if (ownsClient) {
+      try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    }
+    throw error;
+  } finally {
+    if (ownsClient) client.release();
+  }
+}

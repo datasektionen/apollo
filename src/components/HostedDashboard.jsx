@@ -17,11 +17,13 @@ import {
   SlidersHorizontal,
   Trash2,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import '../styles/player-theme.css';
 import { dismissNotification, notifyError, notifyWarning } from '../lib/notifications';
 import { CornerNotificationDock } from './LoadProgressDialog';
+import ResourceAccessModal from './ResourceAccessModal';
 import {
   formatMusicalNumberForDisplay,
   isValidMusicalNumber,
@@ -30,7 +32,7 @@ import {
   normalizeProjectName,
   suggestNextUniqueMusicalNumber,
 } from '../utils/naming';
-import { PlaybackDevicesSettingsPanel } from './SettingsPanels';
+import { OfflineStorageSettingsPanel, PlaybackDevicesSettingsPanel } from './SettingsPanels';
 import { usePlaybackDeviceSettings } from '../hooks/usePlaybackDeviceSettings';
 import { useIsStandalone } from '../hooks/useIsStandalone';
 import { BrandMark } from './BrandLogo';
@@ -85,10 +87,12 @@ function HostedDashboard({
   const canCreateShows = Boolean(session?.accessSummary?.canCreateShows && onCreateShow);
   const [contextMenu, setContextMenu] = useState(null);
   const [creditsEditor, setCreditsEditor] = useState(null);
+  const [accessModal, setAccessModal] = useState(null);
   const [editingProjectId, setEditingProjectId] = useState(null);
   const [editingProjectName, setEditingProjectName] = useState('');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState('playback');
   const profileMenuRef = useRef(null);
   const showSelectorRef = useRef(null);
   const createMenuRef = useRef(null);
@@ -501,7 +505,7 @@ function HostedDashboard({
                     }
                   }}
                   onContextMenu={(event) => {
-                    if (!canRenameSelectedShow || !selectedShow) return;
+                    if (!selectedShow?.canManageShow) return;
                     event.preventDefault();
                     setContextMenu({
                       type: 'show',
@@ -546,7 +550,7 @@ function HostedDashboard({
                             setShowDropdownOpen(false);
                           }}
                           onContextMenu={(event) => {
-                            if (!show?.canManageShow || !onRenameShow) return;
+                            if (!show?.canManageShow) return;
                             event.preventDefault();
                             setContextMenu({
                               type: 'show',
@@ -662,6 +666,18 @@ function HostedDashboard({
                   }}
                 />
               </label>
+
+              {selectedShow?.canManageShow ? (
+                <button
+                  type="button"
+                  onClick={() => setAccessModal({ type: 'show', id: selectedShow.id, title: selectedShow.name })}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-sm font-semibold text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)] cursor-pointer sm:w-auto"
+                  title="Manage show access"
+                >
+                  <Users size={15} className="text-[var(--player-text-secondary)]" />
+                  <span>Access</span>
+                </button>
+              ) : null}
             </div>
           </section>
 
@@ -801,7 +817,7 @@ function HostedDashboard({
                     onOpenProject(project);
                   };
                   const rowContextMenu = (e) => {
-                    if (!project?.canManageProject) return;
+                    if (!project?.canManageProject && !project?.canManageAccess) return;
                     e.preventDefault();
                     setContextMenu({
                       type: 'project',
@@ -924,18 +940,20 @@ function HostedDashboard({
           className="player-menu fixed z-50 min-w-[180px] rounded-xl py-1"
           style={{ left: contextMenu.x, top: contextMenu.y }}
         >
-          <button
-            type="button"
-            className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
-            onClick={() => {
-              const show = contextMenu.show;
-              setContextMenu(null);
-              promptRenameShow(show);
-            }}
-          >
-            <Pencil size={14} className="shrink-0 text-[var(--player-text-muted)]" />
-            <span>Rename show</span>
-          </button>
+          {onRenameShow ? (
+            <button
+              type="button"
+              className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+              onClick={() => {
+                const show = contextMenu.show;
+                setContextMenu(null);
+                promptRenameShow(show);
+              }}
+            >
+              <Pencil size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+              <span>Rename show</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
@@ -944,6 +962,20 @@ function HostedDashboard({
             <SlidersHorizontal size={14} className="shrink-0 text-[var(--player-text-muted)]" />
             <span>Edit show credits</span>
           </button>
+          {contextMenu.show?.canManageShow ? (
+            <button
+              type="button"
+              className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+              onClick={() => {
+                const show = contextMenu.show;
+                setContextMenu(null);
+                setAccessModal({ type: 'show', id: show.id, title: show.name });
+              }}
+            >
+              <Users size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+              <span>Manage access</span>
+            </button>
+          ) : null}
         </div>
       )}
 
@@ -1002,6 +1034,24 @@ function HostedDashboard({
             <SlidersHorizontal size={14} className="shrink-0 text-[var(--player-text-muted)]" />
             <span>Edit credits</span>
           </button>
+          {(contextMenu.project?.canManageAccess || contextMenu.project?.canManageProjectUnconditionally || session?.user?.isAdmin) ? (
+            <button
+              type="button"
+              className="player-menu-item flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm"
+              onClick={() => {
+                const project = contextMenu.project;
+                setContextMenu(null);
+                setAccessModal({
+                  type: 'project',
+                  id: project.id,
+                  title: `${project.musicalNumber ? `${formatMusicalNumberForDisplay(project.musicalNumber)} - ` : ''}${project.name}`,
+                });
+              }}
+            >
+              <Users size={14} className="shrink-0 text-[var(--player-text-muted)]" />
+              <span>Manage access</span>
+            </button>
+          ) : null}
           <div className="my-1 border-t border-[var(--player-border-subtle)]" />
           <button
             type="button"
@@ -1045,14 +1095,14 @@ function HostedDashboard({
 
       {settingsOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm px-4"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm px-4 pt-4 sm:pt-[min(10vh,72px)] pb-4"
           onClick={() => setSettingsOpen(false)}
         >
           <div
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] shadow-[var(--player-shadow-popover)]"
+            className="flex flex-col w-full max-w-lg h-[min(600px,calc(100dvh-2rem))] sm:h-[min(600px,calc(100dvh-min(20vh,144px)))] overflow-hidden rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] shadow-[var(--player-shadow-popover)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[var(--player-border-subtle)] px-5 py-3.5">
+            <div className="shrink-0 flex items-center justify-between border-b border-[var(--player-border-subtle)] px-5 py-3.5">
               <div className="text-sm font-bold tracking-tight text-[var(--player-text-primary)]">Settings</div>
               <button
                 type="button"
@@ -1063,18 +1113,48 @@ function HostedDashboard({
                 <X size={16} />
               </button>
             </div>
-            <div className="px-5 py-4">
-              <PlaybackDevicesSettingsPanel
-                audioSettings={audioSettings}
-                setAudioSettings={setAudioSettings}
-                audioInputs={audioInputs}
-                audioOutputs={audioOutputs}
-                monoOutputActive={audioSettings.forceMonoOutput === true || outputChannelCount <= 1}
-                outputChannelCount={outputChannelCount}
-                playbackPanLawDb={playbackPanLawDb}
-              />
+            <div className="shrink-0 border-b border-[var(--player-border-subtle)] px-5 pt-3.5 pb-3">
+              <div className="flex items-center gap-1 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-1">
+                <button
+                  type="button"
+                  onClick={() => setSettingsTab('playback')}
+                  className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
+                    settingsTab === 'playback'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                  }`}
+                >
+                  Playback &amp; Devices
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsTab('storage')}
+                  className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
+                    settingsTab === 'storage'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                  }`}
+                >
+                  Storage
+                </button>
+              </div>
             </div>
-            <div className="flex justify-end border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-5 py-3">
+            <div key={settingsTab} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 [scrollbar-gutter:stable]">
+              {settingsTab === 'storage' ? (
+                <OfflineStorageSettingsPanel />
+              ) : (
+                <PlaybackDevicesSettingsPanel
+                  audioSettings={audioSettings}
+                  setAudioSettings={setAudioSettings}
+                  audioInputs={audioInputs}
+                  audioOutputs={audioOutputs}
+                  monoOutputActive={audioSettings.forceMonoOutput === true || outputChannelCount <= 1}
+                  outputChannelCount={outputChannelCount}
+                  playbackPanLawDb={playbackPanLawDb}
+                />
+              )}
+            </div>
+            <div className="shrink-0 flex justify-end border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-5 py-3">
               <button
                 type="button"
                 className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors"
@@ -1086,6 +1166,16 @@ function HostedDashboard({
           </div>
         </div>
       ) : null}
+      <ResourceAccessModal
+        isOpen={Boolean(accessModal)}
+        resourceType={accessModal?.type}
+        resourceId={accessModal?.id}
+        resourceTitle={accessModal?.title || ''}
+        session={session}
+        onClose={() => setAccessModal(null)}
+        onSwitchToShowAccess={(show) => setAccessModal({ type: 'show', id: show.id, title: show.name })}
+      />
+
       <CornerNotificationDock fallback />
     </div>
   );

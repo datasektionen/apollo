@@ -57,6 +57,7 @@ import {
   updateLoadProgress,
   withLoadStep,
 } from './lib/loadProgress';
+import { sweepExpiredOfflineStorage } from './lib/offlineStorage';
 
 function collectBlobIds(project) {
   const ids = new Set();
@@ -163,6 +164,7 @@ function DawProjectRoute({
   advancedMixSession,
   handleOpenServerProject,
   handleOpenAdvancedMix,
+  handleSwitchToNormalSession,
   handleBackToDashboard,
   handleSwitchToPlayerMode,
   handleSaveAdvancedMix,
@@ -247,8 +249,10 @@ function DawProjectRoute({
 
   return (
     <Editor
+      key={remoteEditorSession?.openId || remoteEditorSession?.serverProjectId || 'editor'}
       onBackToDashboard={handleBackToDashboard}
       onSwitchToPlayerMode={handleSwitchToPlayerMode}
+      onSwitchToNormalSession={handleSwitchToNormalSession}
       remoteSession={
         remoteEditorSession
           ? {
@@ -359,6 +363,25 @@ function App() {
   }, []);
 
   useEffect(() => {
+    let lastSweepAt = 0;
+    const triggerSweep = () => {
+      const now = Date.now();
+      if (now - lastSweepAt < 6 * 60 * 60 * 1000) return;
+      lastSweepAt = now;
+      void sweepExpiredOfflineStorage(now).catch(() => {});
+    };
+    const timerId = window.setTimeout(triggerSweep, 5000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') triggerSweep();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
     const handleSessionUpdated = () => {
       setServerSession(loadServerSession());
     };
@@ -403,11 +426,11 @@ function App() {
     navigate(openReturnViewRef.current === 'player' ? '/player' : '/daw');
   };
 
-  const handleOpenServerProject = async (projectMeta, { skipNavigate = false } = {}) => {
+  const handleOpenServerProject = async (projectMeta, { skipNavigate = false, returnTo = 'daw' } = {}) => {
     setServerError('');
     setServerLoading(true);
     const attempt = ++openAttemptRef.current;
-    openReturnViewRef.current = 'daw';
+    openReturnViewRef.current = returnTo === 'player' ? 'player' : 'daw';
     const progressId = startLoadProgress({
       kind: 'open',
       title: projectMeta?.name || '',
@@ -440,6 +463,7 @@ function App() {
         })
       );
       setRemoteEditorSession({
+        openId: attempt,
         session: serverSession,
         serverProjectId: projectMeta.id,
         latestSeq: Number(payload.latestSeq || 0),
@@ -513,6 +537,7 @@ function App() {
       );
       summarizeProjectForLoadLog(mixWithAdvancedState.editorProject, 'Mix editor snapshot');
       setRemoteEditorSession({
+        openId: attempt,
         session: serverSession,
         serverProjectId: projectId,
         latestSeq: Number(payload.latestSeq || 0),
@@ -548,6 +573,13 @@ function App() {
     } finally {
       setServerLoading(false);
     }
+  };
+
+  const handleSwitchToNormalSession = async (projectId) => {
+    const targetProjectId = String(projectId || remoteEditorSession?.serverProjectId || '').trim();
+    if (!targetProjectId) return;
+    const preservedReturnView = openReturnViewRef.current === 'player' ? 'player' : 'daw';
+    await handleOpenServerProject({ id: targetProjectId }, { skipNavigate: false, returnTo: preservedReturnView });
   };
 
   const handleSaveAdvancedMix = useCallback(async ({ snapshot, focus }) => {
@@ -892,6 +924,7 @@ function App() {
                 advancedMixSession={advancedMixSession}
                 handleOpenServerProject={handleOpenServerProject}
                 handleOpenAdvancedMix={handleOpenAdvancedMix}
+                handleSwitchToNormalSession={handleSwitchToNormalSession}
                 handleBackToDashboard={handleBackToDashboard}
                 handleSwitchToPlayerMode={handleSwitchToPlayerMode}
                 handleSaveAdvancedMix={handleSaveAdvancedMix}
@@ -910,6 +943,7 @@ function App() {
                 advancedMixSession={advancedMixSession}
                 handleOpenServerProject={handleOpenServerProject}
                 handleOpenAdvancedMix={handleOpenAdvancedMix}
+                handleSwitchToNormalSession={handleSwitchToNormalSession}
                 handleBackToDashboard={handleBackToDashboard}
                 handleSwitchToPlayerMode={handleSwitchToPlayerMode}
                 handleSaveAdvancedMix={handleSaveAdvancedMix}

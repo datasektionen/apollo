@@ -74,6 +74,7 @@ import {
 } from './userAccounts.js';
 import {
   addRoleMember,
+  applyResourceAccessMutations,
   buildTrackAccessInfoMap,
   canCreateProjectsInShow,
   canUserMutateTrack,
@@ -87,6 +88,7 @@ import {
   getProjectAccess,
   getProjectAccessCatalog,
   getProjectAccessMap,
+  getResourceAccessListing,
   getShowAccessMap,
   getRoleById,
   getUserAccessSummary,
@@ -356,6 +358,8 @@ function attachProjectAccess(row, permissionMap) {
     canWriteScopedTracks: Boolean(access?.canWriteScopedTracks),
     canManageOwnProject: Boolean(access?.canManageOwnProject),
     canManageProject: Boolean(access?.canManageProject),
+    canManageProjectUnconditionally: Boolean(access?.canManageProjectUnconditionally),
+    canManageAccess: Boolean(access?.canManageProjectUnconditionally),
   };
 }
 
@@ -367,6 +371,7 @@ function attachShowAccess(row, accessMap) {
     access,
     canSeeShow: Boolean(access?.canSeeShow),
     canManageShow: Boolean(access?.canManageShow),
+    canManageAccess: Boolean(access?.canManageShow),
     canCreateProjects: Boolean(access?.canCreateProjects),
     canCreateShows: Boolean(access?.canCreateShows),
   };
@@ -2630,6 +2635,34 @@ app.delete('/api/admin/roles/:roleId/members/:userId', requireAuth, requireAdmin
   }
 });
 
+app.get('/api/access/:resourceType/:resourceId', requireAuth, async (req, res) => {
+  try {
+    const listing = await getResourceAccessListing(req.user.id, req.params.resourceType, req.params.resourceId);
+    res.json(listing);
+  } catch (error) {
+    const status = Number(error?.statusCode) || (/not found/i.test(String(error?.message)) ? 404 : /permission|cannot/i.test(String(error?.message)) ? 403 : 500);
+    if (status >= 500) console.error(error);
+    res.status(status).json({ error: error?.message || 'Failed to load access details' });
+  }
+});
+
+app.patch('/api/access/:resourceType/:resourceId', requireAuth, async (req, res) => {
+  try {
+    const listing = await applyResourceAccessMutations(req.user.id, req.params.resourceType, req.params.resourceId, req.body || {});
+    res.json(listing);
+  } catch (error) {
+    const status = Number(error?.statusCode) || (
+      /not found/i.test(String(error?.message)) ? 404
+        : /cannot save|lock|remove your own/i.test(String(error?.message)) ? 409
+          : /invalid|required|selected|belongs/i.test(String(error?.message)) ? 400
+            : /permission|cannot|only be managed|exceeds|different/i.test(String(error?.message)) ? 403
+              : 500
+    );
+    if (status >= 500) console.error(error);
+    res.status(status).json({ error: error?.message || 'Failed to save access changes' });
+  }
+});
+
 app.post('/api/admin/roles/:id/grants', requireAuth, requireAdmin, async (req, res) => {
   try {
     const grant = await upsertRoleGrant(req.params.id, grantFieldsFromBody(req.body), req.user.id);
@@ -4031,6 +4064,7 @@ app.get('/api/player/my-device', requireAuth, async (req, res) => {
           canRead: true,
           canWrite: Boolean(isAdmin || permission?.compatibility?.canWrite),
           canCreateMixes: Boolean(isAdmin || canCreateProjectMixes(permission)),
+          canOpenProject: Boolean(isAdmin || permission?.canOpenProject),
         }
         : null;
       const item = {
@@ -4059,6 +4093,7 @@ app.get('/api/player/my-device', requireAuth, async (req, res) => {
           canRead: Boolean(isAdmin || permission?.compatibility?.canRead),
           canWrite: Boolean(isAdmin || permission?.compatibility?.canWrite),
           canCreateMixes: Boolean(isAdmin || canCreateProjectMixes(permission)),
+          canOpenProject: Boolean(isAdmin || permission?.canOpenProject),
         };
       }),
       playlists: playlistResult.rows,
@@ -4110,6 +4145,7 @@ app.get('/api/player/tutti', requireAuth, async (req, res) => {
         canWrite: Boolean(project.canWrite),
         canCreateMixes: Boolean(project.canCreateMixes),
         canListenTutti: Boolean(project.canListenTutti),
+        canOpenProject: Boolean(project.canOpenProject),
       })),
     });
   } catch (error) {
@@ -4220,6 +4256,7 @@ app.get('/api/player/mixes/global', requireAuth, async (req, res) => {
           canWrite: Boolean((permissionMap.get(String(row.projectId)) || {}).compatibility?.canWrite),
           canRead: Boolean((permissionMap.get(String(row.projectId)) || {}).compatibility?.canRead),
           canCreateMixes: Boolean(canCreateProjectMixes(permissionMap.get(String(row.projectId)) || null)),
+          canOpenProject: Boolean(Boolean(req.user?.isAdmin) || (permissionMap.get(String(row.projectId)) || {}).canOpenProject),
         }))
         .filter((row) => row.canCreateMixes),
     });

@@ -769,6 +769,25 @@ export async function commitLocalProjectSession(projectId, snapshot, session) {
   }, session);
 }
 
+export async function fetchResourceAccess(resourceType, resourceId, session) {
+  return await apiFetch(
+    `/api/access/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`,
+    {},
+    session
+  );
+}
+
+export async function patchResourceAccess(resourceType, resourceId, mutations, session) {
+  return await apiFetch(
+    `/api/access/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`,
+    {
+      method: 'PATCH',
+      body: mutations || {},
+    },
+    session
+  );
+}
+
 export async function fetchPlayerMyDevice(session) {
   return await apiFetch('/api/player/my-device', {}, session);
 }

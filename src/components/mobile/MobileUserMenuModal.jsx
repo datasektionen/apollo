@@ -11,7 +11,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { isStandaloneApp } from '../../utils/platform';
-import { PlaybackDevicesSettingsPanel } from '../SettingsPanels';
+import { OfflineStorageSettingsPanel, PlaybackDevicesSettingsPanel } from '../SettingsPanels';
 
 export function MobileUserMenuModal({
   isOpen,
@@ -34,6 +34,7 @@ export function MobileUserMenuModal({
   onRefreshAudioDevices,
 }) {
   const [localShowSettingsView, setLocalShowSettingsView] = useState(false);
+  const [settingsTab, setSettingsTab] = useState('playback');
   const showSettingsView = controlledShowSettings !== undefined ? controlledShowSettings : localShowSettingsView;
   const setShowSettingsView = (next) => {
     if (onShowSettingsViewChange) {
@@ -85,7 +86,7 @@ export function MobileUserMenuModal({
 
         {/* Content: Settings view or Menu options */}
         {showSettingsView ? (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div className="flex items-center justify-between">
               <button
                 type="button"
@@ -95,21 +96,50 @@ export function MobileUserMenuModal({
                 ← Back to Menu
               </button>
               <span className="text-xs font-bold text-[var(--player-text-primary)]">
-                Audio Settings
+                {settingsTab === 'storage' ? 'Device Storage' : 'Audio Settings'}
               </span>
             </div>
 
+            <div className="flex items-center gap-1 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-1">
+              <button
+                type="button"
+                onClick={() => setSettingsTab('playback')}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-center text-xs font-medium transition-colors ${
+                  settingsTab === 'playback'
+                    ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                    : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                }`}
+              >
+                Playback &amp; Devices
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsTab('storage')}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-center text-xs font-medium transition-colors ${
+                  settingsTab === 'storage'
+                    ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                    : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                }`}
+              >
+                Storage
+              </button>
+            </div>
+
             <div className="player-settings-host rounded-xl bg-[var(--player-bg-elevated)] border border-[var(--player-border-subtle)] p-3 max-h-[55dvh] overflow-y-auto">
-              <PlaybackDevicesSettingsPanel
-                audioSettings={audioSettings}
-                setAudioSettings={setAudioSettings}
-                audioInputs={audioInputs}
-                audioOutputs={audioOutputs}
-                monoOutputActive={monoOutputActive}
-                outputChannelCount={outputChannelCount}
-                showPlaybackSpeedSettings={true}
-                usePlayerSliders={true}
-              />
+              {settingsTab === 'storage' ? (
+                <OfflineStorageSettingsPanel />
+              ) : (
+                <PlaybackDevicesSettingsPanel
+                  audioSettings={audioSettings}
+                  setAudioSettings={setAudioSettings}
+                  audioInputs={audioInputs}
+                  audioOutputs={audioOutputs}
+                  monoOutputActive={monoOutputActive}
+                  outputChannelCount={outputChannelCount}
+                  showPlaybackSpeedSettings={true}
+                  usePlayerSliders={true}
+                />
+              )}
             </div>
           </div>
         ) : (

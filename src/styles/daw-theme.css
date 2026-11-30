@@ -42,6 +42,14 @@
   --daw-marquee-border: rgba(217, 183, 109, 0.85);
   --daw-marquee-bg: rgba(198, 155, 57, 0.14);
 
+  /* Selected Clip Indicators (thin crisp warm-white edge, never gold) */
+  --daw-clip-sel-border: rgba(244, 244, 242, 0.88);
+  --daw-clip-sel-border-muted: rgba(244, 244, 242, 0.54);
+  --daw-clip-sel-border-missing: rgba(254, 202, 202, 0.88);
+  --daw-clip-sel-halo: rgba(8, 8, 10, 0.85);
+  --daw-clip-sel-lift: rgba(255, 255, 255, 0.045);
+  --daw-clip-hover-ring: rgba(255, 255, 255, 0.24);
+
   /* Recording Red & Mute / Solo / Lyric Pills (opaque track control tokens prevent seam bleed in joined Mute/Solo pairs) */
   --daw-control-bg: #141416;
   --daw-control-border: #353537;

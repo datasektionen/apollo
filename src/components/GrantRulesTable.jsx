@@ -109,11 +109,24 @@ function GrantEditRow({
   grant = null,
   catalog,
   disabled,
+  lockedScope = null,
+  excludedPermissions = [],
   onChange,
   onRemove,
 }) {
-  const form = useGrantForm({ catalog, initialGrant: grant });
+  const form = useGrantForm({ catalog, initialGrant: grant, lockedScope, excludedPermissions });
   const showNumberSelect = form.hasProjectScope && form.scopeShowId !== ALL_SCOPE_VALUE;
+  const lockedShowLabel = lockedScope?.showId
+    ? ((form.showOptions.find((show) => String(show.id) === String(lockedScope.showId))?.name) || lockedScope.showName || 'Show')
+    : null;
+  const lockedProjectObj = lockedScope?.projectId
+    ? form.projectOptions.find((project) => String(project.id) === String(lockedScope.projectId))
+    : null;
+  const lockedProjectLabel = lockedScope?.projectId
+    ? (lockedProjectObj
+      ? `${lockedProjectObj.musicalNumber ? `${lockedProjectObj.musicalNumber} - ` : ''}${lockedProjectObj.name}`
+      : (lockedScope.projectName || 'Musical number'))
+    : null;
   const onChangeRef = useRef(onChange);
   const skipEmitRef = useRef(true);
   onChangeRef.current = onChange;
@@ -146,18 +159,24 @@ function GrantEditRow({
       </td>
       <td className="min-w-0 px-2 py-2 align-top">
         {form.hasShowScope ? (
-          <ScopeSelect
-            value={form.scopeShowId}
-            onChange={form.setScopeShowId}
-            disabled={disabled}
-            options={form.showOptions}
-            labelForOption={(show) => show.name}
-          />
+          lockedShowLabel ? (
+            <LockedSelect label={lockedShowLabel} />
+          ) : (
+            <ScopeSelect
+              value={form.scopeShowId}
+              onChange={form.setScopeShowId}
+              disabled={disabled}
+              options={form.showOptions}
+              labelForOption={(show) => show.name}
+            />
+          )
         ) : <LockedSelect label="—" />}
       </td>
       <td className="min-w-0 px-2 py-2 align-top">
         {form.hasProjectScope ? (
-          showNumberSelect ? (
+          lockedProjectLabel ? (
+            <LockedSelect label={lockedProjectLabel} />
+          ) : showNumberSelect ? (
             <ScopeSelect
               value={form.scopeProjectId}
               onChange={form.setScopeProjectId}
@@ -218,6 +237,8 @@ export function GrantRulesTable({
   catalog = null,
   canEdit = false,
   disabled = false,
+  lockedScope = null,
+  excludedPermissions = [],
   onChange,
   onAdd,
   onRemove,
@@ -278,7 +299,7 @@ export function GrantRulesTable({
         </thead>
         <tbody>
           {grants.map((grant) => {
-            const inherited = grant.sourceType === 'inherited';
+            const inherited = grant.sourceType === 'inherited' || grant.editable === false;
             const editable = canEdit && !inherited;
             if (editingId && editingId === grant.id) {
               return (
@@ -287,6 +308,8 @@ export function GrantRulesTable({
                   grant={grant}
                   catalog={catalog}
                   disabled={disabled}
+                  lockedScope={lockedScope}
+                  excludedPermissions={excludedPermissions}
                   onChange={onChange}
                   onRemove={onRemove}
                 />
@@ -299,10 +322,15 @@ export function GrantRulesTable({
                   <div className="truncate text-sm font-semibold text-[var(--player-text-primary)]" title={grant.permissionLabel || grant.permissionKey}>
                     {grant.permissionLabel || grant.permissionKey}
                   </div>
-                  {inherited && grant.sourceRoleName ? (
+                  {inherited && (grant.sourceRoleName || grant.lockReason) ? (
                     <div className="mt-1">
-                      <span className="inline-block max-w-full truncate rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-[11px] font-medium leading-tight text-[var(--player-text-body)]">
-                        Inherited from {grant.sourceRoleName}
+                      <span
+                        title={grant.lockReason || undefined}
+                        className="inline-block max-w-full truncate rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-[11px] font-medium leading-tight text-[var(--player-text-body)]"
+                      >
+                        {grant.sourceRoleName && !grant.lockReason
+                          ? `Inherited from ${grant.sourceRoleName}`
+                          : (grant.lockReason || grant.sourceRoleName)}
                       </span>
                     </div>
                   ) : null}
