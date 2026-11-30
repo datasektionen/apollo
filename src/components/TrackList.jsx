@@ -1775,9 +1775,11 @@ function TrackList({
                     if (!canEditTrackType) return;
                     cycleTrackType(track, row);
                   }}
-                  className={`w-14 h-14 rounded-xl ${getRoleColor(displayTrackRole)} ${trackPalette.badgeClass} flex items-center justify-center overflow-hidden ${track.muted ? 'opacity-60' : ''} ${
-                    (canEditStemIcon || canEditTrackType) ? '' : 'opacity-75 cursor-not-allowed'
-                  }`}
+                  className={`w-14 h-14 rounded-xl ${getRoleColor(displayTrackRole)} ${trackPalette.badgeClass} flex items-center justify-center overflow-hidden ${
+                    (track.muted || isSoloSilenced)
+                      ? 'opacity-60'
+                      : ((canEditStemIcon || canEditTrackType) ? '' : 'opacity-75')
+                  } ${(canEditStemIcon || canEditTrackType) ? '' : 'cursor-not-allowed'}`}
                   title={
                     metadataLocked
                       ? 'Track icon locked in this session'
@@ -1840,7 +1842,7 @@ function TrackList({
                         setEditingName(track.id);
                       }}
                       className={`flex-1 text-base font-semibold truncate min-w-0 h-[28px] flex items-center select-none ${
-                        track.muted ? 'text-[var(--player-text-secondary)]' : 'text-[var(--player-text-primary)]'
+                        (track.muted || isSoloSilenced) ? 'text-[var(--player-text-secondary)]' : 'text-[var(--player-text-primary)]'
                       }`}
                       title={trackLocked(track.id) ? (thisTrackEditable ? track.name : trackNoAccessTitle(track.id)) : 'Double-click to edit'}
 	                      >

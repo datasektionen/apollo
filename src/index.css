@@ -284,6 +284,8 @@ input[type="range"].practice-diff-slider::-webkit-slider-thumb {
   background: #f4f4f2;
   border: 1.5px solid #0c0c0e;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 input[type="range"].practice-diff-slider::-moz-range-thumb {
@@ -293,14 +295,26 @@ input[type="range"].practice-diff-slider::-moz-range-thumb {
   background: #f4f4f2;
   border: 1.5px solid #0c0c0e;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-input[type="range"].practice-diff-slider::-webkit-slider-thumb:hover {
-  background: #d9b76d;
+input[type="range"].practice-diff-slider:hover:not(:disabled)::-webkit-slider-thumb,
+input[type="range"].practice-diff-slider:active:not(:disabled)::-webkit-slider-thumb,
+input[type="range"].practice-diff-slider:focus-visible:not(:disabled)::-webkit-slider-thumb,
+input[type="range"].practice-diff-slider:not(:disabled)::-webkit-slider-thumb:hover {
+  opacity: 1;
+  background: #f4f4f2;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
 }
 
-input[type="range"].practice-diff-slider::-moz-range-thumb:hover {
-  background: #d9b76d;
+input[type="range"].practice-diff-slider:hover:not(:disabled)::-moz-range-thumb,
+input[type="range"].practice-diff-slider:active:not(:disabled)::-moz-range-thumb,
+input[type="range"].practice-diff-slider:focus-visible:not(:disabled)::-moz-range-thumb,
+input[type="range"].practice-diff-slider:not(:disabled)::-moz-range-thumb:hover {
+  opacity: 1;
+  background: #f4f4f2;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
 }
 
 /* Timeline zoom overlay (minimal, 3-color style) */

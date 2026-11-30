@@ -92,7 +92,7 @@
   --player-focus-fill-rest: #f4f4f2;
   --player-focus-socket-stroke: #5e6778;
   --player-focus-accent: #cb9e37;
-  --player-lyric-past: rgba(245, 245, 244, 0.28);
+  --player-lyric-past: rgba(245, 245, 244, 0.42);
   --player-lyric-upcoming: rgba(245, 245, 244, 0.60);
 
   /* Status & Feedback */

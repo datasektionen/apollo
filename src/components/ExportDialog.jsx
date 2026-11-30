@@ -1158,7 +1158,7 @@ function ExportDialog({
           <>
           <div className="flex-1 min-h-0 overflow-hidden px-5 pt-4 pb-4 flex flex-col">
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 flex-1 min-h-0 overflow-hidden">
-              <div className="bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl flex flex-col max-h-[260px] lg:max-h-[360px] min-h-[240px] overflow-hidden">
+              <div className={`bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl flex flex-col max-h-[260px] lg:max-h-[360px] overflow-hidden ${isRenderedMixExport ? 'lg:self-start' : 'min-h-[160px] lg:self-stretch'}`}>
                 {isRenderedMixExport ? (() => {
                   const renderNode = (node, depth = 0) => {
                     const preset = node.presetId ? PRESET_BY_ID[node.presetId] : null;
@@ -1331,7 +1331,7 @@ function ExportDialog({
                         <div className="group relative h-6">
                           <div className="absolute z-0 left-0 right-0 top-1/2 -translate-y-1/2 h-2 rounded-full border border-[var(--player-border-default)] bg-[var(--daw-bg-lcd)] overflow-hidden pointer-events-none">
                             <div
-                              className="absolute inset-y-0 bg-[#e8e8ec] transition-colors duration-150 group-hover:bg-[var(--player-accent)] group-focus-within:bg-[var(--player-accent)]"
+                              className="absolute inset-y-0 bg-[#e8e8ec] transition-colors duration-150 group-hover:bg-[var(--player-accent)] group-active:bg-[var(--player-accent)] group-focus-within:bg-[var(--player-accent)]"
                               style={{
                                 left: `${Math.min(50, practiceFocusDiffRatio * 100)}%`,
                                 width: `${Math.abs(practiceFocusDiffRatio * 100 - 50)}%`,

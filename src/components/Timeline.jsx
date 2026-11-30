@@ -3315,7 +3315,7 @@ function Timeline({
   const loopBand = loopRange ? loopBandStyle(loopRange.startMs, loopRange.endMs) : null;
 
   const rulerTools = (
-    <div className="flex h-full w-full items-center justify-between px-1.5 md:pl-4 md:pr-3">
+    <div className="flex h-full w-full items-center justify-between pl-3 pr-1.5 md:pl-4 md:pr-3">
       <button
         type="button"
         aria-label="Add track"
@@ -3534,7 +3534,7 @@ function Timeline({
                   return (
                     <div
                       key={`grid-${timeMs}`}
-                      className="absolute top-0 bottom-0 w-px bg-white/[0.045]"
+                      className="absolute top-0 bottom-0 w-px bg-white/[0.075]"
                       style={{ left: `${gridLeft}px` }}
                     />
                   );
@@ -3569,6 +3569,9 @@ function Timeline({
                   const groupPreview = groupTimelinePreviewByNodeId.get(row.nodeId);
                   const groupPalette = getDawRolePalette(groupEffectiveRoleByNodeId.get(row.nodeId) || row.role);
                   const isSelectedLane = selectedNodeId === row.nodeId;
+                  const groupLaneBg = isSelectedLane
+                    ? `color-mix(in srgb, ${groupPalette.accent} 5.5%, var(--daw-bg-lane-group))`
+                    : 'var(--daw-bg-lane-group)';
                   const rowPadding = 8;
                   const rowInternalHeight = Math.max(0, row.height - (rowPadding * 2));
                   return (
@@ -3588,7 +3591,7 @@ function Timeline({
                         width: '100%',
                         ...(isSelectedLane
                           ? {
-                              backgroundColor: `color-mix(in srgb, ${groupPalette.accent} 5.5%, var(--daw-bg-lane-group))`,
+                              backgroundColor: groupLaneBg,
                               boxShadow: `inset 0 1px 0 color-mix(in srgb, ${groupPalette.accent} 24%, transparent), inset 0 -1px 0 color-mix(in srgb, ${groupPalette.accent} 20%, transparent)`,
                             }
                           : {}),
@@ -3609,7 +3612,8 @@ function Timeline({
                               top: `${rowPadding}px`,
                               width: `${widthPx}px`,
                               height: `${rowInternalHeight}px`,
-                              backgroundColor: groupPalette.groupBg,
+                              backgroundColor: groupLaneBg,
+                              backgroundImage: `linear-gradient(${groupPalette.groupBg}, ${groupPalette.groupBg})`,
                               border: `1px solid ${groupPalette.clipBorder}`,
                             }}
                           />
@@ -3645,6 +3649,12 @@ function Timeline({
                 const isSelectedLane = selectedNodeId
                   ? selectedNodeId === row.nodeId
                   : (selectedRowKind !== 'group' && selectedTrackId === track.id);
+                const baseTrackLaneBg = trackInactive
+                  ? 'color-mix(in srgb, #ffffff 1.5%, var(--daw-bg-lane))'
+                  : 'var(--daw-bg-lane)';
+                const trackLaneBg = isSelectedLane
+                  ? `color-mix(in srgb, ${rolePalette.accent} 5.5%, ${baseTrackLaneBg})`
+                  : baseTrackLaneBg;
 
                 return (
                   <div
@@ -3657,7 +3667,7 @@ function Timeline({
                       width: '100%',
                       ...(isSelectedLane
                         ? {
-                            backgroundColor: `color-mix(in srgb, ${rolePalette.accent} 5.5%, ${trackInactive ? 'var(--daw-bg-lane-inactive)' : 'var(--daw-bg-lane)'})`,
+                            backgroundColor: trackLaneBg,
                             boxShadow: `inset 0 1px 0 color-mix(in srgb, ${rolePalette.accent} 24%, transparent), inset 0 -1px 0 color-mix(in srgb, ${rolePalette.accent} 20%, transparent)`,
                           }
                         : {}),
@@ -3749,7 +3759,8 @@ function Timeline({
                             top: `${clipPadding}px`,
                             width: `${shell.width}px`,
                             height: `${clipInternalHeight}px`,
-                            backgroundColor: clipBgColor,
+                            backgroundColor: trackLaneBg,
+                            backgroundImage: `linear-gradient(${clipBgColor}, ${clipBgColor})`,
                             border: `1px solid ${isClipSelected && !missingMedia ? 'var(--player-accent-hover)' : clipBorderColor}`,
                           }}
                           onClick={(e) => handleClipClick(e, clip, track.id)}
@@ -3860,14 +3871,15 @@ function Timeline({
                       return (
                         <div
                           key="recording-clip"
-                          className="absolute rounded-md overflow-hidden pointer-events-none"
+                          className="absolute z-[2] rounded-md overflow-hidden pointer-events-none"
                           data-recording-overlay="true"
                           style={{
                             left: `${recordingRange.left}px`,
                             top: `${clipPadding}px`,
                             width: `${recordingRange.width}px`,
                             height: `${clipInternalHeight}px`,
-                            backgroundColor: 'rgba(220, 38, 38, 0.28)',
+                            backgroundColor: trackLaneBg,
+                            backgroundImage: 'linear-gradient(rgba(220, 38, 38, 0.28), rgba(220, 38, 38, 0.28))',
                             boxShadow: 'inset 0 0 0 2px rgb(239, 68, 68)',
                         }}
                       >
@@ -3902,7 +3914,7 @@ function Timeline({
               })}
             </div>
           </div>
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
         <div
           ref={tracksPlayheadRef}
           data-playhead="tracks"

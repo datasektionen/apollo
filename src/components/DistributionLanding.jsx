@@ -81,7 +81,7 @@ function PlatformCard({
   const ResolvedTrailingIcon = active && !isDownloadIcon ? Check : TrailingIcon;
   const cardClass = `group flex w-full items-center justify-between rounded-2xl border p-4 text-left transition-all cursor-pointer ${
     active
-      ? 'border-white/35 bg-[#19191e] ring-1 ring-inset ring-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
+      ? 'border-white/30 bg-[#18181b] shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
       : 'border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] hover:border-[var(--player-border-default)] hover:bg-[var(--player-bg-elevated)]'
   }`;
 

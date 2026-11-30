@@ -128,14 +128,14 @@ function ToggleSwitch({
       className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition ${
         checked
           ? 'border-[var(--player-accent-border)] bg-[var(--player-accent)]'
-          : 'border-white/[0.20] bg-[#222229]'
+          : 'border-[#5a5a5e] bg-[#161618]'
       } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-[var(--player-accent-hover)]'}`}
     >
       <span
         className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-transform ${
           checked
             ? 'translate-x-5 bg-[var(--player-accent-foreground)]'
-            : 'translate-x-0.5 bg-[#a0a0ae]'
+            : 'translate-x-0.5 bg-[#8e8e94]'
         }`}
       />
     </button>
