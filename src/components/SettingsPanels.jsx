@@ -5,7 +5,6 @@ import PlayerRangeSlider from './PlayerRangeSlider';
 import { PAN_LAW_OPTIONS_DB } from '../utils/audio';
 import { audioManager } from '../lib/audioManager';
 import {
-  OFFLINE_STORAGE_RETENTION_PRESETS,
   clearAllOfflineStorage,
   clearUnassignedOfflineStorage,
   evictProjectOfflineStorage,
@@ -13,7 +12,9 @@ import {
   formatStorageBytes,
   formatTimeUntilExpiry,
   getOfflineStorageBreakdown,
+  getOfflineStorageCapabilities,
   getOfflineStorageSettings,
+  probeOfflineStorageAvailability,
   setOfflineStorageRetention,
   subscribeOfflineStorageChanges,
   subscribeOfflineStorageSettings,
@@ -646,6 +647,8 @@ export function OfflineStorageSettingsPanel({
   onClearProjectSnapshotCache = null,
   onClearAllSnapshotCache = null,
 } = {}) {
+  const [capabilities, setCapabilities] = useState(() => getOfflineStorageCapabilities());
+  const [storagePersisted, setStoragePersisted] = useState(null);
   const [settings, setSettings] = useState(() => getOfflineStorageSettings());
   const [breakdown, setBreakdown] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -666,15 +669,32 @@ export function OfflineStorageSettingsPanel({
   }, []);
 
   useEffect(() => {
-    void refreshBreakdown();
+    let active = true;
+    void probeOfflineStorageAvailability().then((probe) => {
+      if (!active) return;
+      setCapabilities(probe.capabilities);
+      setStoragePersisted(probe.persisted);
+      setSettings(getOfflineStorageSettings());
+      if (probe.available) {
+        void refreshBreakdown();
+      } else {
+        setLoading(false);
+      }
+    });
     const unsubSettings = subscribeOfflineStorageSettings((next) => {
       setSettings(next);
-      void refreshBreakdown();
+      setCapabilities(getOfflineStorageCapabilities());
+      if (getOfflineStorageCapabilities().canStore) {
+        void refreshBreakdown();
+      }
     });
     const unsubChanges = subscribeOfflineStorageChanges(() => {
-      void refreshBreakdown();
+      if (getOfflineStorageCapabilities().canStore) {
+        void refreshBreakdown();
+      }
     });
     return () => {
+      active = false;
       unsubSettings();
       unsubChanges();
     };
@@ -684,6 +704,11 @@ export function OfflineStorageSettingsPanel({
     const next = setOfflineStorageRetention(presetId);
     setSettings(next);
     setConfirmClearAll(false);
+    if (next.retentionMode === 'forever' && typeof navigator !== 'undefined' && typeof navigator.storage?.persist === 'function') {
+      Promise.resolve(navigator.storage.persist())
+        .then((granted) => setStoragePersisted(Boolean(granted)))
+        .catch(() => {});
+    }
     setTimeout(() => { void refreshBreakdown(); }, 150);
   };
 
@@ -731,12 +756,38 @@ export function OfflineStorageSettingsPanel({
     }
   };
 
+  const canStore = capabilities.canStore;
+  const isInstalledRuntime = capabilities.isNative || capabilities.isStandalone;
   const totalBytes = breakdown?.totalBytes || 0;
   const totalMediaBytes = breakdown?.totalMediaBytes || 0;
   const totalWaveformBytes = breakdown?.totalWaveformBytes || 0;
   const unassignedBytes = breakdown?.unassignedBytes || 0;
   const projects = breakdown?.projects || [];
   const hasAnyStored = totalBytes > 0 || projects.length > 0;
+
+  if (!canStore) {
+    return (
+      <div className="daw-theme space-y-4">
+        <div className="rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-4">
+          <div className="flex items-start gap-3">
+            <Info size={16} className="mt-0.5 shrink-0 text-[var(--player-accent-text)]" />
+            <div className="min-w-0 space-y-1">
+              <div className="text-sm font-semibold text-[var(--player-text-primary)]">
+                {capabilities.limitationTitle || 'Offline storage isn\'t available in this browser'}
+              </div>
+              <p className="text-xs text-[var(--player-text-muted)] leading-relaxed">
+                {capabilities.limitationMessage}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const foreverHelperText = isInstalledRuntime || storagePersisted === true
+    ? 'Cached clips and waveforms stay on this device until you remove them.'
+    : 'Apollo won\'t expire cached audio, though your browser may still clear site data if disk space runs low. Install Apollo as an app for stronger persistence.';
 
   return (
     <div className="daw-theme space-y-4">
@@ -754,7 +805,7 @@ export function OfflineStorageSettingsPanel({
           disabled={Boolean(busyKey)}
           className="w-full rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none disabled:opacity-50"
         >
-          {OFFLINE_STORAGE_RETENTION_PRESETS.map((preset) => (
+          {capabilities.availablePresets.map((preset) => (
             <option key={preset.id} value={preset.id}>
               {preset.label}
             </option>
@@ -764,9 +815,15 @@ export function OfflineStorageSettingsPanel({
           {settings.retentionMode === 'none'
             ? 'New audio stays in memory only and is not saved to this device.'
             : settings.retentionMode === 'forever'
-              ? 'Cached clips and waveforms stay on this device until you remove them.'
+              ? foreverHelperText
               : 'Each time a clip is played or opened, its timer resets automatically.'}
         </p>
+        {capabilities.isSafariWebKitCapped && capabilities.limitationMessage ? (
+          <div className="flex items-start gap-2.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3 py-2.5 text-xs text-[var(--player-text-secondary)] leading-relaxed">
+            <Info size={14} className="mt-0.5 shrink-0 text-[var(--player-accent-text)]" />
+            <span>{capabilities.limitationMessage}</span>
+          </div>
+        ) : null}
         {settings.retentionMode === 'none' && totalBytes > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3 py-2 text-xs text-[var(--player-text-secondary)]">
             <span>{formatStorageBytes(totalBytes)} currently cached from earlier sessions.</span>

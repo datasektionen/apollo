@@ -1,7 +1,9 @@
 import { db, touchMediaBlobs, upsertCachedProjectIndex, deleteCachedProjectIndex } from './db';
+import { detectPlatform, isNativePlatform, isStandaloneApp } from '../utils/platform';
 
 const STORAGE_SETTINGS_KEY = 'apollo.offlineStorage.v1';
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SAFARI_ITP_MAX_RETENTION_MS = 7 * DAY_MS;
 const TOUCH_COOLDOWN_MS = 5 * 60 * 1000;
 
 export const OFFLINE_STORAGE_RETENTION_PRESETS = [
@@ -16,23 +18,175 @@ export const OFFLINE_STORAGE_RETENTION_PRESETS = [
 ];
 
 export const DEFAULT_OFFLINE_RETENTION_PRESET_ID = '14d';
+export const SAFARI_WEB_DEFAULT_RETENTION_PRESET_ID = '7d';
 
 const PRESET_BY_ID = new Map(OFFLINE_STORAGE_RETENTION_PRESETS.map((preset) => [preset.id, preset]));
 const settingsListeners = new Set();
 const changeListeners = new Set();
 const lastBlobTouchById = new Map();
 const activeProjectIds = new Set();
+let runtimeStorageUnavailable = false;
 
-function resolvePreset(presetId) {
-  return PRESET_BY_ID.get(presetId) || PRESET_BY_ID.get(DEFAULT_OFFLINE_RETENTION_PRESET_ID);
+function isJsdomEnvironment() {
+  return typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
 }
 
-export function getOfflineStorageSettings() {
+function isIndexedDbSupportedByBrowser() {
+  if (typeof window === 'undefined') return true;
+  if (isJsdomEnvironment()) return true;
+  return typeof indexedDB !== 'undefined' && indexedDB !== null;
+}
+
+export function getOfflineStorageCapabilities(envOverride = null) {
+  const detected = envOverride?.platform || detectPlatform();
+  const os = envOverride?.os ?? detected.os;
+  const browser = envOverride?.browser ?? detected.browser;
+  const isNative = envOverride?.isNative ?? isNativePlatform();
+  const isStandalone = envOverride?.isStandalone ?? isStandaloneApp();
+  const indexedDBAvailable = envOverride?.indexedDBAvailable ?? (!runtimeStorageUnavailable && isIndexedDbSupportedByBrowser());
+
+  if (!indexedDBAvailable) {
+    return {
+      os,
+      browser,
+      isNative,
+      isStandalone,
+      canStore: false,
+      canConfigure: false,
+      isSafariWebKitCapped: false,
+      maxRetentionMs: 0,
+      defaultPresetId: 'none',
+      availablePresets: [],
+      limitationReason: 'unavailable',
+      limitationTitle: 'Offline storage isn\'t available in this browser',
+      limitationMessage: 'This browser session is blocking persistent site storage (for example, in Private Browsing or with site data disabled). Audio stays in memory while Apollo is open and is cleared when you leave.',
+    };
+  }
+
+  // Non-standalone Safari on macOS and all non-standalone iOS/iPadOS browsers (all use WebKit)
+  // enforce WebKit ITP 7-day script-writable storage eviction.
+  const isSafariWebKitCapped = !isNative && !isStandalone && (os === 'ios' || browser === 'safari');
+  const maxRetentionMs = isSafariWebKitCapped ? SAFARI_ITP_MAX_RETENTION_MS : null;
+  const defaultPresetId = isSafariWebKitCapped
+    ? SAFARI_WEB_DEFAULT_RETENTION_PRESET_ID
+    : DEFAULT_OFFLINE_RETENTION_PRESET_ID;
+
+  const availablePresets = OFFLINE_STORAGE_RETENTION_PRESETS
+    .filter((preset) => {
+      if (maxRetentionMs == null) return true;
+      if (preset.mode === 'none') return true;
+      if (preset.mode === 'forever') return false;
+      return Number(preset.retentionMs) <= maxRetentionMs;
+    })
+    .map((preset) => {
+      const baseLabel = preset.label.replace(/\s*\(Default\)$/i, '');
+      return {
+        ...preset,
+        label: preset.id === defaultPresetId ? `${baseLabel} (Default)` : baseLabel,
+      };
+    });
+
+  let limitationReason = null;
+  let limitationTitle = null;
+  let limitationMessage = null;
+  if (isSafariWebKitCapped) {
+    limitationReason = os === 'ios' ? 'safari-ios-browser' : 'safari-macos-browser';
+    limitationTitle = 'Limited to 7 days in Safari web tabs';
+    limitationMessage = os === 'ios'
+      ? 'Safari and iOS browsers automatically clear website storage after 7 days of inactivity, so longer options aren\'t available here. Add Apollo to your Home Screen to store audio for longer or forever.'
+      : 'Safari automatically clears website storage after 7 days of inactivity, so longer options aren\'t available here. Add Apollo to your Dock or use Chrome/Firefox to store audio for longer or forever.';
+  }
+
+  return {
+    os,
+    browser,
+    isNative,
+    isStandalone,
+    canStore: true,
+    canConfigure: true,
+    isSafariWebKitCapped,
+    maxRetentionMs,
+    defaultPresetId,
+    availablePresets,
+    limitationReason,
+    limitationTitle,
+    limitationMessage,
+  };
+}
+
+export async function probeOfflineStorageAvailability() {
+  let available = isIndexedDbSupportedByBrowser();
+  if (available && typeof db?.open === 'function' && !isJsdomEnvironment()) {
+    try {
+      await db.open();
+    } catch {
+      available = false;
+    }
+  }
+  if (available && typeof localStorage !== 'undefined') {
+    try {
+      const probeKey = 'apollo.offlineStorage.probe';
+      localStorage.setItem(probeKey, '1');
+      localStorage.removeItem(probeKey);
+    } catch {
+      available = false;
+    }
+  }
+
+  const prevUnavailable = runtimeStorageUnavailable;
+  runtimeStorageUnavailable = !available;
+  if (prevUnavailable !== runtimeStorageUnavailable) {
+    notifySettingsChanged(getOfflineStorageSettings());
+  }
+
+  let persisted = false;
+  if (available && typeof navigator !== 'undefined' && typeof navigator.storage?.persisted === 'function') {
+    try {
+      persisted = Boolean(await navigator.storage.persisted());
+    } catch {
+      persisted = false;
+    }
+  }
+
+  return {
+    available,
+    persisted,
+    capabilities: getOfflineStorageCapabilities(),
+  };
+}
+
+function resolvePreset(presetId, capabilities = getOfflineStorageCapabilities()) {
+  if (!capabilities.canStore) {
+    return PRESET_BY_ID.get('none');
+  }
+  const allowedById = new Map(capabilities.availablePresets.map((preset) => [preset.id, preset]));
+  if (allowedById.has(presetId)) {
+    return allowedById.get(presetId);
+  }
+  const requested = PRESET_BY_ID.get(presetId);
+  if (requested && capabilities.maxRetentionMs != null) {
+    // Clamp previously saved longer/forever presets to the maximum honest preset for this browser
+    return allowedById.get(capabilities.defaultPresetId) || capabilities.availablePresets[capabilities.availablePresets.length - 1];
+  }
+  return allowedById.get(capabilities.defaultPresetId) || PRESET_BY_ID.get(DEFAULT_OFFLINE_RETENTION_PRESET_ID);
+}
+
+export function getOfflineStorageSettings(envOverride = null) {
+  const capabilities = getOfflineStorageCapabilities(envOverride);
+  if (!capabilities.canStore) {
+    const none = PRESET_BY_ID.get('none');
+    return {
+      presetId: none.id,
+      retentionMode: none.mode,
+      retentionMs: none.retentionMs,
+      label: none.label,
+    };
+  }
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_SETTINGS_KEY) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
-      const preset = resolvePreset(parsed?.presetId);
+      const preset = resolvePreset(parsed?.presetId, capabilities);
       return {
         presetId: preset.id,
         retentionMode: preset.mode,
@@ -43,7 +197,7 @@ export function getOfflineStorageSettings() {
   } catch {
     // Ignore storage read errors
   }
-  const fallback = resolvePreset(DEFAULT_OFFLINE_RETENTION_PRESET_ID);
+  const fallback = resolvePreset(capabilities.defaultPresetId, capabilities);
   return {
     presetId: fallback.id,
     retentionMode: fallback.mode,
@@ -52,8 +206,10 @@ export function getOfflineStorageSettings() {
   };
 }
 
-export function isOfflinePersistenceEnabled() {
-  return getOfflineStorageSettings().retentionMode !== 'none';
+export function isOfflinePersistenceEnabled(envOverride = null) {
+  const capabilities = getOfflineStorageCapabilities(envOverride);
+  if (!capabilities.canStore) return false;
+  return getOfflineStorageSettings(envOverride).retentionMode !== 'none';
 }
 
 export function subscribeOfflineStorageSettings(listener) {
@@ -80,21 +236,24 @@ function notifyStorageChanged(event = {}) {
   });
 }
 
-export function setOfflineStorageRetention(presetId) {
-  const prev = getOfflineStorageSettings();
-  const preset = resolvePreset(presetId);
+export function setOfflineStorageRetention(presetId, envOverride = null) {
+  const capabilities = getOfflineStorageCapabilities(envOverride);
+  const prev = getOfflineStorageSettings(envOverride);
+  const preset = resolvePreset(presetId, capabilities);
   const next = {
     presetId: preset.id,
     retentionMode: preset.mode,
     retentionMs: preset.retentionMs,
     label: preset.label,
   };
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify({ presetId: preset.id }));
+  if (capabilities.canStore) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify({ presetId: preset.id }));
+      }
+    } catch {
+      // Ignore storage write errors
     }
-  } catch {
-    // Ignore storage write errors
   }
   if (preset.mode === 'forever' && typeof navigator !== 'undefined' && typeof navigator.storage?.persist === 'function') {
     Promise.resolve(navigator.storage.persist()).catch(() => {});
@@ -727,4 +886,5 @@ export async function sweepExpiredOfflineStorage(now = Date.now()) {
 export function resetOfflineStorageTestState() {
   lastBlobTouchById.clear();
   activeProjectIds.clear();
+  runtimeStorageUnavailable = false;
 }

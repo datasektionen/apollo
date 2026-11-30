@@ -89,6 +89,7 @@ import {
   clearAllOfflineStorage,
   evictProjectOfflineStorage,
   getOfflineStorageBreakdown,
+  getOfflineStorageCapabilities,
   getOfflineStorageSettings,
   isOfflinePersistenceEnabled,
   resetOfflineStorageTestState,
@@ -204,5 +205,53 @@ describe('offlineStorage retention, sliding TTL, and per-project eviction', () =
     expect(result.keptProtectedProjects).toBe(1);
     expect(stores.media.has('b-ok')).toBe(false);
     expect(stores.media.has('b-dirty')).toBe(true);
+  });
+
+  it('caps non-standalone Web Safari and iOS browser tabs to 7 days and hides unsupported longer presets', () => {
+    const iosWeb = { os: 'ios', browser: 'safari', isNative: false, isStandalone: false, indexedDBAvailable: true };
+    const iosCaps = getOfflineStorageCapabilities(iosWeb);
+    expect(iosCaps.canStore).toBe(true);
+    expect(iosCaps.isSafariWebKitCapped).toBe(true);
+    expect(iosCaps.availablePresets.map((p) => p.id)).toEqual(['none', '1d', '3d', '7d']);
+    expect(iosCaps.availablePresets.find((p) => p.id === '7d')?.label).toBe('1 week (Default)');
+    expect(iosCaps.limitationMessage).toMatch(/Home Screen/i);
+
+    // Default and clamped longer presets resolve to 7d on Web Safari
+    expect(getOfflineStorageSettings(iosWeb).presetId).toBe('7d');
+    const clamped = setOfflineStorageRetention('forever', iosWeb);
+    expect(clamped.presetId).toBe('7d');
+    expect(clamped.retentionMs).toBe(7 * DAY_MS);
+
+    const macSafari = { os: 'macos', browser: 'safari', isNative: false, isStandalone: false, indexedDBAvailable: true };
+    const macCaps = getOfflineStorageCapabilities(macSafari);
+    expect(macCaps.isSafariWebKitCapped).toBe(true);
+    expect(macCaps.availablePresets.map((p) => p.id)).toEqual(['none', '1d', '3d', '7d']);
+    expect(macCaps.limitationMessage).toMatch(/Dock|Chrome\/Firefox/i);
+  });
+
+  it('unlocks all retention presets on installed iOS PWA and Android APK', () => {
+    const iosPwa = { os: 'ios', browser: 'safari', isNative: false, isStandalone: true, indexedDBAvailable: true };
+    const iosPwaCaps = getOfflineStorageCapabilities(iosPwa);
+    expect(iosPwaCaps.isSafariWebKitCapped).toBe(false);
+    expect(iosPwaCaps.availablePresets.map((p) => p.id)).toEqual(['none', '1d', '3d', '7d', '14d', '30d', '90d', 'forever']);
+    expect(iosPwaCaps.availablePresets.find((p) => p.id === '14d')?.label).toBe('2 weeks (Default)');
+    expect(iosPwaCaps.limitationMessage).toBeNull();
+
+    const androidApk = { os: 'android', browser: 'chrome', isNative: true, isStandalone: true, indexedDBAvailable: true };
+    const apkCaps = getOfflineStorageCapabilities(androidApk);
+    expect(apkCaps.isSafariWebKitCapped).toBe(false);
+    expect(apkCaps.availablePresets.map((p) => p.id)).toContain('forever');
+    expect(getOfflineStorageSettings(androidApk).presetId).toBe('14d');
+  });
+
+  it('disables configuration and forces No storing when device storage is unavailable', () => {
+    const blocked = { os: 'macos', browser: 'safari', isNative: false, isStandalone: false, indexedDBAvailable: false };
+    const caps = getOfflineStorageCapabilities(blocked);
+    expect(caps.canStore).toBe(false);
+    expect(caps.canConfigure).toBe(false);
+    expect(caps.availablePresets).toEqual([]);
+    expect(caps.limitationReason).toBe('unavailable');
+    expect(getOfflineStorageSettings(blocked).retentionMode).toBe('none');
+    expect(isOfflinePersistenceEnabled(blocked)).toBe(false);
   });
 });
