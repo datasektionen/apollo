@@ -339,6 +339,19 @@ function buildDefaultMixName(projectLike, mixLabel) {
   return `${displayNum ? `${displayNum} - ` : ''}${projectLike?.name || projectLike?.projectName || 'Mix'}${mixLabel ? ` - ${mixLabel}` : ''}`;
 }
 
+function stripLeadingMusicalNumber(rawTitle, musicalNumber) {
+  const title = String(rawTitle || '');
+  const rawNum = musicalNumber ? String(musicalNumber).trim() : '';
+  const displayNum = formatMusicalNumberForDisplay(rawNum);
+  if (rawNum && title.startsWith(`${rawNum} - `)) {
+    return title.slice(rawNum.length + 3);
+  }
+  if (displayNum && title.startsWith(`${displayNum} - `)) {
+    return title.slice(displayNum.length + 3);
+  }
+  return title;
+}
+
 function buildMixCategoryOptions(snapshot) {
   const groupMixOptions = buildGroupMixOptions(snapshot);
   const partMixSections = buildPartMixSections(snapshot);
@@ -1751,7 +1764,7 @@ function PlayerDashboard({
     const isCancelled = () => playGenerationRef.current !== generation;
     const progressId = startLoadProgress({
       kind: 'play',
-      title: item.name || item.projectName || 'Mix',
+      title: stripLeadingMusicalNumber(item.name || item.projectName || 'Mix', item.musicalNumber),
       detail: [item.presetId, item.projectId].filter(Boolean).join(' · '),
     });
     let playError = null;
@@ -4722,7 +4735,10 @@ function PlayerDashboard({
                   currentTimeMs={Math.round(currentTimeSec * 1000)}
                   durationMs={Math.round(durationSec * 1000)}
                   isLoading={isRendering}
-                  songTitle={currentPlaybackItem?.name || currentPlaybackItem?.projectName || ''}
+                  songTitle={stripLeadingMusicalNumber(
+                    currentPlaybackItem?.name || currentPlaybackItem?.projectName || '',
+                    currentPlaybackItem?.musicalNumber
+                  )}
                   onSeek={commitTimelineSeek}
                 />
               ) : isInitialPlayerLoading ? (
@@ -5664,14 +5680,7 @@ function PlayerDashboard({
             {currentPlaybackItem ? (
               (() => {
                 const rawTitle = currentPlaybackItem.name || currentPlaybackItem.projectName || '';
-                const rawNum = currentPlaybackItem.musicalNumber ? String(currentPlaybackItem.musicalNumber).trim() : '';
-                const displayNum = formatMusicalNumberForDisplay(rawNum);
-                let strippedTitle = rawTitle;
-                if (rawNum && strippedTitle.startsWith(`${rawNum} - `)) {
-                  strippedTitle = strippedTitle.slice(rawNum.length + 3);
-                } else if (displayNum && strippedTitle.startsWith(`${displayNum} - `)) {
-                  strippedTitle = strippedTitle.slice(displayNum.length + 3);
-                }
+                const strippedTitle = stripLeadingMusicalNumber(rawTitle, currentPlaybackItem.musicalNumber);
                 return (
                   <>
                     <div

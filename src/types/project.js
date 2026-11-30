@@ -82,7 +82,7 @@ export function normalizeExportSettings(settings = {}) {
     ? Math.max(0, Math.min(200, transformedPanRange))
     : DEFAULT_EXPORT_SETTINGS.transformedPanRange;
   next.practiceFocusDiffDb = Number.isFinite(practiceFocusDiffDb)
-    ? Math.max(-6, Math.min(6, practiceFocusDiffDb))
+    ? Math.max(-20, Math.min(20, practiceFocusDiffDb))
     : DEFAULT_EXPORT_SETTINGS.practiceFocusDiffDb;
   return next;
 }
@@ -140,7 +140,7 @@ export function normalizeExportSettings(settings = {}) {
  * @property {number} autoPan.spreadK - Spread factor
  * @property {Object} exportSettings - Export configuration
  * @property {number} exportSettings.transformedPanRange - Pan transform range control (0-200)
- * @property {number} exportSettings.practiceFocusDiffDb - Practice backing level difference from focus in dB (-6 to 6)
+ * @property {number} exportSettings.practiceFocusDiffDb - Practice backing level difference from focus in dB (-20 to 20)
  * @property {number} exportSettings.panLawDb - Stereo export pan law in dB at center (0, -3, -4.5, -6)
  * @property {boolean} exportSettings.forceMonoOutput - Export mono output instead of stereo
  * @property {Array} trackTree - Hierarchy nodes for groups/tracks

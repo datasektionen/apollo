@@ -286,7 +286,7 @@ function FileImport({
               className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors ${
                 isDragging
                   ? 'border-[var(--player-accent)] bg-[var(--player-accent-soft)]'
-                  : 'border-[var(--player-border-default)] hover:border-[var(--player-border-strong)] bg-[var(--player-bg-surface-subtle)]'
+                  : 'border-white/[0.22] hover:border-white/[0.38] bg-[var(--player-bg-surface-subtle)]'
               }`}
             >
               <Download size={44} className="mx-auto mb-4 text-[var(--player-accent-text)] opacity-80" />

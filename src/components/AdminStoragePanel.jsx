@@ -750,7 +750,7 @@ function StorageBar({
         <>
           <div
             ref={tooltipRef}
-            className="player-theme pointer-events-none fixed z-[60]"
+            className="player-theme pointer-events-none fixed z-[120]"
             data-player-theme="dark-gold"
             style={{ left: anchor.tooltipLeft, top: anchor.tooltipTop }}
           >
@@ -760,7 +760,7 @@ function StorageBar({
             </div>
           </div>
           <div
-            className="player-theme pointer-events-none fixed z-[60] h-0 w-0 border-x-[7px] border-t-[8px] border-x-transparent border-t-[var(--player-bg-popover)]"
+            className="player-theme pointer-events-none fixed z-[120] h-0 w-0 border-x-[7px] border-t-[8px] border-x-transparent border-t-[var(--player-bg-popover)]"
             data-player-theme="dark-gold"
             style={{ left: anchor.caretX, top: anchor.caretTop, transform: 'translateX(-50%)' }}
           />

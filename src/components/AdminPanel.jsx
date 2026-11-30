@@ -1315,7 +1315,7 @@ export default function AdminPanel({
                         </div>
                       </Panel>
 
-                      <div className="flex flex-wrap gap-2 border-b border-[var(--player-border-subtle)]">
+                      <div className="flex flex-wrap gap-2 border-b border-[var(--player-border-default)]">
                         {roleTabs.map(({ value, label, disabled }) => (
                           <button
                             key={value}
@@ -1325,7 +1325,7 @@ export default function AdminPanel({
                               if (disabled || value === roleDetailTab) return;
                               leaveAdmin(() => setRoleDetailTab(value));
                             }}
-                            className={`border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
+                            className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
                               roleDetailTab === value
                                 ? 'border-[var(--player-accent)] text-[var(--player-accent-text)]'
                                 : disabled

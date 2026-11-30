@@ -4554,7 +4554,11 @@ function Editor({
                 <button
                   onClick={handlePlay}
                   disabled={hasNoTracks}
-                  className="player-play-cta daw-transport-play flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-colors"
+                  className={`daw-transport-play flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+                    isPlaying
+                      ? 'player-play-cta'
+                      : 'text-[var(--player-accent-text)] hover:bg-[var(--player-hover)] hover:text-[var(--player-accent-hover)]'
+                  }`}
                   title={isPlaying ? 'Pause' : 'Play'}
                 >
                   {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
@@ -4592,8 +4596,8 @@ function Editor({
                     className={`flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-colors ${
                       isRecording
                         ? 'bg-[var(--daw-record-bg)] hover:bg-[var(--daw-record-hover)] text-white shadow-[var(--daw-record-glow)] animate-pulse'
-                        : 'bg-red-500/[0.22] hover:bg-[var(--daw-record-bg)] ring-1 ring-inset ring-red-500/50 text-[#ef4444] hover:text-white'
-                    } disabled:bg-red-500/[0.08] disabled:ring-1 disabled:ring-inset disabled:ring-red-500/25 disabled:text-red-500/65 disabled:shadow-none disabled:cursor-not-allowed`}
+                        : 'text-[#ef4444] hover:bg-[var(--daw-record-bg)] hover:text-white'
+                    } disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#ef4444] disabled:shadow-none disabled:cursor-not-allowed`}
                   >
                     {!isRecording && selectedTrackLockedByOther ? (
                       <Lock size={15} />
@@ -4601,7 +4605,7 @@ function Editor({
                       <Circle
                         size={15}
                         fill="currentColor"
-                        style={!isRecording && !recordButtonDisabled ? { filter: 'drop-shadow(0 0 4px rgba(239, 68, 68, 0.55))' } : undefined}
+                        style={!isRecording && !recordButtonDisabled ? { filter: 'drop-shadow(0 0 4px rgba(239, 68, 68, 0.45))' } : undefined}
                       />
                     )}
                   </button>

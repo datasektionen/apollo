@@ -448,8 +448,7 @@ function ExportDialog({
   const isRenderedMixExport = exportType === EXPORT_TYPES.RENDERED_MIXES;
   const isExternalDawExport = exportType === EXPORT_TYPES.EXTERNAL_DAW;
   const isInternalProjectExport = exportType === EXPORT_TYPES.INTERNAL_PROJECT;
-  const practiceFocusDiffRatio = (Math.max(-6, Math.min(6, practiceFocusDiffDb)) + 6) / 12;
-  const practiceFocusDiffLabelLeft = `calc(15px + ${practiceFocusDiffRatio} * (100% - 30px))`;
+  const practiceFocusDiffRatio = (Math.max(-20, Math.min(20, practiceFocusDiffDb)) + 20) / 40;
 
   useEffect(() => {
     const normalized = normalizeExportSettings(project?.exportSettings || {});
@@ -1158,7 +1157,7 @@ function ExportDialog({
           <>
           <div className="flex-1 min-h-0 overflow-hidden px-5 pt-4 pb-4 flex flex-col">
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 flex-1 min-h-0 overflow-hidden">
-              <div className={`bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl flex flex-col max-h-[260px] lg:max-h-[360px] overflow-hidden ${isRenderedMixExport ? 'lg:self-start' : 'min-h-[160px] lg:self-stretch'}`}>
+              <div className={`bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl flex flex-col max-h-[260px] lg:max-h-[360px] overflow-hidden ${isRenderedMixExport ? 'lg:self-stretch' : 'min-h-[160px] lg:self-stretch'}`}>
                 {isRenderedMixExport ? (() => {
                   const renderNode = (node, depth = 0) => {
                     const preset = node.presetId ? PRESET_BY_ID[node.presetId] : null;
@@ -1340,27 +1339,27 @@ function ExportDialog({
                           </div>
                           <input
                             type="range"
-                            min={-6}
-                            max={6}
-                            step={1}
+                            min={-20}
+                            max={20}
+                            step={2}
                             className="relative z-20 w-full practice-diff-slider cursor-pointer"
                             value={practiceFocusDiffDb}
                             onChange={(e) => handleUpdateExportSetting({ practiceFocusDiffDb: Number(e.target.value) })}
                             disabled={isExporting}
                           />
                         </div>
-                        <div className="mt-0.5 flex items-center justify-between px-[6px] pointer-events-none">
-                          {Array.from({ length: 13 }, (_, idx) => (
+                        <div className="mt-0.5 flex items-center justify-between px-0 pointer-events-none">
+                          {Array.from({ length: 21 }, (_, idx) => (
                             <span
                               key={idx}
-                              className={`block w-px ${idx === 6 ? 'h-2 bg-white/60' : idx % 2 === 0 ? 'h-1.5 bg-white/40' : 'h-1 bg-white/20'}`}
+                              className={`block w-px ${idx === 10 ? 'h-2 bg-white/60' : idx % 5 === 0 ? 'h-1.5 bg-white/40' : 'h-1 bg-white/20'}`}
                             />
                           ))}
                         </div>
-                        <div className="mt-1 flex items-center justify-between px-[2px] text-[10px] leading-none tabular-nums text-[var(--player-text-muted)] pointer-events-none">
-                          <span>-6</span>
-                          <span>0</span>
-                          <span>+6</span>
+                        <div className="relative mt-1 h-3 text-[10px] leading-none tabular-nums text-[var(--player-text-muted)] pointer-events-none">
+                          <span className="absolute left-0 top-0">-20</span>
+                          <span className="absolute left-1/2 top-0 -translate-x-1/2">0</span>
+                          <span className="absolute right-0 top-0">+20</span>
                         </div>
                       </div>
                     </div>

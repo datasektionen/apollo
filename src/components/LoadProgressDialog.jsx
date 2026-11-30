@@ -447,7 +447,7 @@ function PlayLoadCornerCard({ state, now }) {
             <button
               type="button"
               onClick={() => dismissLoadProgress()}
-              className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
+              className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
               aria-label="Close"
             >
               <X size={13} />
@@ -477,7 +477,7 @@ function PlayLoadCornerCard({ state, now }) {
             {renderedState.error}
           </p>
         ) : (
-          <div className="flex items-center justify-between text-[11px] text-[var(--player-text-muted)] tabular-nums">
+          <div className="flex items-center justify-between text-[11px] text-[var(--player-text-secondary)] tabular-nums">
             <span>{footerSummary}</span>
             <span>{formatLoadDuration(elapsedMs)}</span>
           </div>

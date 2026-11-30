@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyProject, normalizeProjectLyrics } from '../project';
+import { createEmptyProject, normalizeExportSettings, normalizeProjectLyrics } from '../project';
+
+describe('project export settings schema', () => {
+  it('supports practiceFocusDiffDb across the full -20 to +20 dB practice focus range', () => {
+    expect(normalizeExportSettings({ practiceFocusDiffDb: -20 }).practiceFocusDiffDb).toBe(-20);
+    expect(normalizeExportSettings({ practiceFocusDiffDb: 20 }).practiceFocusDiffDb).toBe(20);
+    expect(normalizeExportSettings({ practiceFocusDiffDb: -24 }).practiceFocusDiffDb).toBe(-20);
+    expect(normalizeExportSettings({ practiceFocusDiffDb: 24 }).practiceFocusDiffDb).toBe(20);
+  });
+});
 
 describe('project lyrics schema', () => {
   it('creates projects with empty Swedish lyrics and fills the configured legacy default', () => {

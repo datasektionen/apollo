@@ -521,30 +521,42 @@
   );
 }
 
-/* Soft vertical scroll mask for lyrics panel (completes fade before container edge) */
+/* Soft vertical scroll mask for lyrics panel (completes fade before container edge; keeps scrollbar gutter unmasked) */
 .player-theme .player-scrollfade {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 10px,
-    rgba(0, 0, 0, 0.35) 32px,
-    #000 62px,
-    #000 calc(100% - 140px),
-    rgba(0, 0, 0, 0.25) calc(100% - 68px),
-    transparent calc(100% - 20px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 10px,
-    rgba(0, 0, 0, 0.35) 32px,
-    #000 62px,
-    #000 calc(100% - 140px),
-    rgba(0, 0, 0, 0.25) calc(100% - 68px),
-    transparent calc(100% - 20px),
-    transparent 100%
-  );
+  -webkit-mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 10px,
+      rgba(0, 0, 0, 0.35) 32px,
+      #000 62px,
+      #000 calc(100% - 140px),
+      rgba(0, 0, 0, 0.25) calc(100% - 68px),
+      transparent calc(100% - 20px),
+      transparent 100%
+    ),
+    linear-gradient(#000, #000);
+  -webkit-mask-position: left top, right top;
+  -webkit-mask-size: calc(100% - 16px) 100%, 16px 100%;
+  -webkit-mask-repeat: no-repeat, no-repeat;
+  -webkit-mask-composite: source-over;
+  mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 10px,
+      rgba(0, 0, 0, 0.35) 32px,
+      #000 62px,
+      #000 calc(100% - 140px),
+      rgba(0, 0, 0, 0.25) calc(100% - 68px),
+      transparent calc(100% - 20px),
+      transparent 100%
+    ),
+    linear-gradient(#000, #000);
+  mask-position: left top, right top;
+  mask-size: calc(100% - 16px) 100%, 16px 100%;
+  mask-repeat: no-repeat, no-repeat;
+  mask-composite: add;
 }
 
 /* Animated equalizer bars for active playing track */

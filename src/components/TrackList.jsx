@@ -1348,7 +1348,7 @@ function TrackList({
                 height: `${row.height}px`,
                 minHeight: `${row.height}px`,
                 maxHeight: `${row.height}px`,
-                borderLeft: `${isSelectedRow ? 4 : 3}px solid ${row.muted ? `${groupPalette.accent}78` : groupPalette.accent}`,
+                borderLeft: `${isSelectedRow ? 4 : 3}px solid ${groupPalette.accent}`,
                 ...(isSelectedRow && !isGroupHighlightedInAdvancedMix
                   ? {
                       backgroundColor: `color-mix(in srgb, ${groupPalette.accent} 13%, #18181f)`,
@@ -1744,7 +1744,7 @@ function TrackList({
               height: `${trackHeight}px`,
               minHeight: `${trackHeight}px`,
               maxHeight: `${trackHeight}px`,
-              borderLeft: `${isSelectedRow ? 4 : 3}px solid ${track.muted ? `${trackPalette.accent}78` : trackPalette.accent}`,
+              borderLeft: `${isSelectedRow ? 4 : 3}px solid ${trackPalette.accent}`,
               ...(isSelectedRow && !isHighlightedInAdvancedMix
                 ? {
                     backgroundColor: `color-mix(in srgb, ${trackPalette.accent} 13%, #18181f)`,
