@@ -125,17 +125,17 @@ function ToggleSwitch({
       onClick={() => {
         if (!disabled) onChange?.(!checked);
       }}
-      className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition ${
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
         checked
           ? 'border-[var(--player-accent-border)] bg-[var(--player-accent)]'
           : 'border-[#5a5a5e] bg-[#161618]'
       } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-[var(--player-accent-hover)]'}`}
     >
       <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-transform ${
+        className={`block h-5 w-5 rounded-full shadow transition-transform ${
           checked
-            ? 'translate-x-5 bg-[var(--player-accent-foreground)]'
-            : 'translate-x-0.5 bg-[#8e8e94]'
+            ? 'translate-x-[21px] bg-[var(--player-accent-foreground)]'
+            : 'translate-x-[1px] bg-[#8e8e94]'
         }`}
       />
     </button>
@@ -1304,7 +1304,7 @@ export default function AdminPanel({
                                   type="button"
                                   disabled={saving}
                                   onClick={handleDeleteRole}
-                                  className="inline-flex h-[46px] items-center justify-center rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-4 text-sm font-semibold text-[var(--player-danger)] transition-colors hover:bg-[var(--player-danger-surface)] disabled:opacity-45"
+                                  className="inline-flex h-[46px] items-center justify-center rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 text-sm font-semibold text-[var(--player-text-secondary)] transition-colors hover:border-[var(--player-danger-border)] hover:bg-[var(--player-danger-soft)] hover:text-[var(--player-danger)] focus-visible:border-[var(--player-danger-border)] focus-visible:bg-[var(--player-danger-soft)] focus-visible:text-[var(--player-danger)] disabled:opacity-45"
                                 >
                                   Delete
                                 </button>
@@ -1725,7 +1725,7 @@ export default function AdminPanel({
                                 type="button"
                                 title={isExpanded ? 'Hide extra roles' : 'Show all roles'}
                                 onClick={() => toggleExpandedUserRoles(user.id)}
-                                className="rounded-full border border-[var(--player-border-subtle)] bg-white/[0.05] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[var(--player-text-secondary)] hover:bg-white/[0.1] hover:text-[var(--player-text-primary)] transition-colors"
+                                className="rounded-full border border-transparent bg-white/[0.04] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[var(--player-text-muted)] hover:bg-white/[0.08] hover:text-[var(--player-text-primary)] transition-colors"
                               >
                                 {isExpanded ? '-' : `+${collapsedExtraRoleCount}`}
                               </button>

@@ -4557,7 +4557,7 @@ function PlayerDashboard({
                   navigate('/download');
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] px-3.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
               title="Install App"
             >
               <Download size={13} />
@@ -4565,17 +4565,17 @@ function PlayerDashboard({
             </a>
           ) : null}
 
-          <div className="flex items-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-0.5">
+          <div className="flex h-9 items-center rounded-full border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)] p-0.5">
             <button
               type="button"
               disabled
-              className="rounded-full px-3.5 py-1.5 text-xs font-semibold bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] cursor-default"
+              className="inline-flex h-full items-center rounded-full px-3.5 text-xs font-semibold bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] cursor-default"
               title="Current mode"
             >Player</button>
             <button
               type="button"
               onClick={onSwitchToDawDashboard}
-              className="rounded-full px-3.5 py-1.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
+              className="inline-flex h-full items-center rounded-full px-3.5 text-xs font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] transition-colors"
               title="Switch to DAW mode"
             >
               DAW
@@ -5806,7 +5806,7 @@ function PlayerDashboard({
             >
               <MicVocal size={18} />
               {lyricsViewOpen && hasCurrentLyrics && effectiveMainPanelView !== 'settings' ? (
-                <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-[var(--player-accent)]" />
+                <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-[var(--player-accent)]" />
               ) : null}
             </button>
             <div className="flex items-center gap-2">

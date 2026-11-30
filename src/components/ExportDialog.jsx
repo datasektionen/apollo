@@ -1505,18 +1505,28 @@ function ExportDialog({
                 </span>
               )}
             </div>
-            <button
-              onClick={handleExport}
-              disabled={
-                isExporting
-                || (isRenderedMixExport && selectedPresetIds.length === 0)
-                || (isExternalDawExport && !isExternalDawSelectionValid)
-              }
-              className="player-play-cta min-w-[180px] px-6 py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 shrink-0"
-            >
-              <Upload size={18} />
-              <span>Export</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isExporting}
+                className="px-4 py-2 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-sm text-[var(--player-text-primary)] transition-colors disabled:opacity-45"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleExport}
+                disabled={
+                  isExporting
+                  || (isRenderedMixExport && selectedPresetIds.length === 0)
+                  || (isExternalDawExport && !isExternalDawSelectionValid)
+                }
+                className="player-play-cta px-5 py-2 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 shrink-0"
+              >
+                <Upload size={16} />
+                <span>Export</span>
+              </button>
+            </div>
           </div>
           </>
         ) : (

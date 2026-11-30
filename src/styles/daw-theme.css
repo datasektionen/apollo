@@ -419,7 +419,7 @@
   .daw-theme .daw-tracklist-compact [data-tree-row-id] > div {
     padding-left: 6px !important;
     padding-right: 6px !important;
-    gap: 5px !important;
+    gap: 6px !important;
     flex-direction: column;
     justify-content: center;
     align-items: center;
