@@ -8,6 +8,7 @@ import {
   Download,
   FileAudio,
   FolderPlus,
+  Loader2,
   LogOut,
   Music,
   Pencil,
@@ -96,6 +97,7 @@ function HostedDashboard({
   const profileMenuRef = useRef(null);
   const showSelectorRef = useRef(null);
   const createMenuRef = useRef(null);
+  const importInputRef = useRef(null);
   const {
     audioInputs,
     audioOutputs,
@@ -309,8 +311,19 @@ function HostedDashboard({
         setCreateMenuOpen(false);
       }
     };
+    const handleDocumentKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setCreateMenuOpen(false);
+        setShowDropdownOpen(false);
+        setProfileMenuOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleDocumentClick);
-    return () => document.removeEventListener('mousedown', handleDocumentClick);
+    document.addEventListener('keydown', handleDocumentKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleDocumentClick);
+      document.removeEventListener('keydown', handleDocumentKeyDown);
+    };
   }, []);
 
   const beginProjectRename = (project) => {
@@ -339,8 +352,25 @@ function HostedDashboard({
     setEditingProjectName('');
   };
 
-  const createDisabled = loading || (!canCreateProjectsInSelectedShow && !canCreateShows) || (!selectedShow && !canCreateShows);
-  const importDisabled = loading || !canCreateProjectsInSelectedShow || !selectedShow;
+  const canShowNewShow = canCreateShows;
+  const canShowNewMusicalNumber = Boolean(selectedShow && canCreateProjectsInSelectedShow && onCreateProject);
+  const canShowImportMusicalNumber = Boolean(selectedShow && canCreateProjectsInSelectedShow && onImportProject);
+  const hasAnyCreateOption = canShowNewShow || canShowNewMusicalNumber || canShowImportMusicalNumber;
+  const isNewShowOnly = canShowNewShow && !canShowNewMusicalNumber && !canShowImportMusicalNumber;
+  const canShowAccessButton = Boolean(selectedShow?.canManageShow);
+  const hasAnyHeroAction = hasAnyCreateOption || canShowAccessButton;
+  const createButtonDisabled = loading || isImporting;
+
+  useEffect(() => {
+    setCreateMenuOpen(false);
+  }, [selectedShow?.id, isNewShowOnly, hasAnyCreateOption]);
+
+  const neutralHeroPillBase =
+    'inline-flex w-full sm:w-auto items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold text-[var(--player-text-primary)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--player-focus-ring)] disabled:opacity-45 disabled:cursor-not-allowed';
+  const neutralHeroPillIdle =
+    'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)]';
+  const neutralHeroPillOpen =
+    'border-[var(--player-border-strong)] bg-[var(--player-hover)]';
 
   return (
     <div
@@ -489,13 +519,11 @@ function HostedDashboard({
       <main className="flex-1 overflow-auto px-4 pt-6 pb-[calc(1.5rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] sm:px-8 sm:py-8">
         {initialLoading ? null : (
         <div className="mx-auto max-w-6xl space-y-6">
-          {/* Editorial Show Hero & Primary Studio Actions */}
-          <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          {/* Editorial Show Hero & Studio Actions */}
+          {selectedShow || hasAnyHeroAction ? (
+          <section className={`flex flex-col gap-4 sm:flex-row sm:items-end ${selectedShow ? 'sm:justify-between' : 'sm:justify-end'}`}>
+            {selectedShow ? (
             <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
-                DAW Studio
-              </div>
-              {selectedShow ? (
               <div className="relative max-w-full" ref={showSelectorRef}>
                 <button
                   type="button"
@@ -579,107 +607,150 @@ function HostedDashboard({
                   </div>
                 ) : null}
               </div>
-              ) : null}
 
-              {selectedShow ? (
-                <p className="text-sm font-medium tabular-nums text-[var(--player-text-secondary)]">
-                  {heroSubtitleParts.join(' · ')}
-                </p>
-              ) : null}
+              <p className="text-sm font-medium tabular-nums text-[var(--player-text-secondary)]">
+                {heroSubtitleParts.join(' · ')}
+              </p>
             </div>
+            ) : null}
 
             {/* Studio Action Buttons */}
-            <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:items-center shrink-0">
-              <div className="relative" ref={createMenuRef}>
+            {hasAnyHeroAction ? (
+            <div className="flex w-full items-center gap-2.5 sm:w-auto shrink-0">
+              {hasAnyCreateOption ? (
+              <div className="relative min-w-0 flex-1 sm:flex-none" ref={createMenuRef}>
                 <button
                   type="button"
                   onClick={() => {
-                    if (canCreateShows) {
-                      setCreateMenuOpen((previous) => !previous);
+                    if (isNewShowOnly) {
+                      promptCreateShow();
                       return;
                     }
-                    openNewProjectDialog();
+                    setCreateMenuOpen((previous) => !previous);
                   }}
-                  className="player-play-cta inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-45 disabled:cursor-not-allowed sm:w-auto"
-                  disabled={createDisabled}
-                  title={selectedShow ? `Create in ${selectedShow.name}` : 'Create'}
+                  className={`${neutralHeroPillBase} ${!isNewShowOnly && createMenuOpen ? neutralHeroPillOpen : neutralHeroPillIdle}`}
+                  disabled={createButtonDisabled}
+                  aria-haspopup={!isNewShowOnly ? 'menu' : undefined}
+                  aria-expanded={!isNewShowOnly ? createMenuOpen : undefined}
+                  aria-busy={isImporting || undefined}
+                  title={
+                    isImporting
+                      ? 'Importing musical number...'
+                      : isNewShowOnly
+                        ? 'Create new show'
+                        : selectedShow
+                          ? `Create in ${selectedShow.name}`
+                          : 'Create'
+                  }
                 >
-                  <Plus size={16} strokeWidth={2.5} />
-                  <span>New Project</span>
-                  {canCreateShows ? <ChevronDown size={14} className="opacity-80" /> : null}
+                  {isImporting ? (
+                    <Loader2 size={15} className="shrink-0 animate-spin text-[var(--player-text-secondary)]" />
+                  ) : (
+                    <Plus size={15} className="shrink-0 text-[var(--player-text-secondary)]" />
+                  )}
+                  <span>{isImporting ? 'Importing...' : isNewShowOnly ? 'New Show' : 'Create'}</span>
+                  {!isNewShowOnly && !isImporting ? (
+                    <ChevronDown
+                      size={14}
+                      className={`shrink-0 text-[var(--player-text-muted)] transition-transform duration-150 ${createMenuOpen ? 'rotate-180' : ''}`}
+                    />
+                  ) : null}
                 </button>
-                {createMenuOpen ? (
-                  <div className="player-menu absolute left-0 sm:left-auto sm:right-0 top-full z-40 mt-2 min-w-[220px] overflow-hidden rounded-xl p-1.5">
-                    <button
-                      type="button"
-                      disabled={!canCreateProjectsInSelectedShow || !selectedShow || loading}
-                      onClick={() => {
-                        setCreateMenuOpen(false);
-                        openNewProjectDialog();
-                      }}
-                      className="player-menu-item flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      <Music size={15} className="shrink-0 text-[var(--player-accent-text)]" />
-                      <span>Create musical number</span>
-                    </button>
-                    {canCreateShows ? (
+
+                {canShowImportMusicalNumber ? (
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept=".zip"
+                    className="hidden"
+                    disabled={loading || isImporting}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file || !selectedShow?.id || !onImportProject || isImporting) return;
+                      setIsImporting(true);
+                      try {
+                        await onImportProject(file, selectedShow.id);
+                      } finally {
+                        setIsImporting(false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                ) : null}
+
+                {createMenuOpen && !isNewShowOnly ? (
+                  <div
+                    role="menu"
+                    className="player-menu absolute left-0 sm:left-auto sm:right-0 top-full z-40 mt-2 min-w-[232px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl p-1.5"
+                  >
+                    {canShowNewShow ? (
                       <button
                         type="button"
+                        role="menuitem"
                         disabled={loading}
                         onClick={() => {
                           setCreateMenuOpen(false);
                           promptCreateShow();
                         }}
-                        className="player-menu-item flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45"
+                        className="player-menu-item flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        <FolderPlus size={15} className="shrink-0 text-[var(--player-text-muted)]" />
-                        <span>Create show</span>
+                        <FolderPlus size={15} className="shrink-0 text-[var(--player-text-secondary)]" />
+                        <span>New Show</span>
+                      </button>
+                    ) : null}
+                    {canShowNewShow && (canShowNewMusicalNumber || canShowImportMusicalNumber) ? (
+                      <div className="my-1 border-t border-[var(--player-border-subtle)]" />
+                    ) : null}
+                    {canShowNewMusicalNumber ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={loading}
+                        onClick={() => {
+                          setCreateMenuOpen(false);
+                          openNewProjectDialog();
+                        }}
+                        className="player-menu-item flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <Music size={15} className="shrink-0 text-[var(--player-text-secondary)]" />
+                        <span>New Musical Number</span>
+                      </button>
+                    ) : null}
+                    {canShowImportMusicalNumber ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={loading || isImporting}
+                        onClick={() => {
+                          setCreateMenuOpen(false);
+                          importInputRef.current?.click();
+                        }}
+                        className="player-menu-item flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <Download size={15} className="shrink-0 text-[var(--player-text-secondary)]" />
+                        <span>{isImporting ? 'Importing...' : 'Import Musical Number'}</span>
                       </button>
                     ) : null}
                   </div>
                 ) : null}
               </div>
+              ) : null}
 
-              <label
-                className={`inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-sm font-semibold text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)] cursor-pointer sm:w-auto ${
-                  importDisabled ? 'pointer-events-none opacity-45' : ''
-                }`}
-                title={isImporting ? 'Importing project...' : 'Import Project (.zip)'}
-              >
-                <Download size={15} className="text-[var(--player-text-secondary)]" />
-                <span>{isImporting ? 'Importing...' : 'Import ZIP'}</span>
-                <input
-                  type="file"
-                  accept=".zip"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (!selectedShow?.id) return;
-                    setIsImporting(true);
-                    try {
-                      await onImportProject(file, selectedShow.id);
-                    } finally {
-                      setIsImporting(false);
-                      e.target.value = '';
-                    }
-                  }}
-                />
-              </label>
-
-              {selectedShow?.canManageShow ? (
+              {canShowAccessButton ? (
                 <button
                   type="button"
                   onClick={() => setAccessModal({ type: 'show', id: selectedShow.id, title: selectedShow.name })}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-sm font-semibold text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)] cursor-pointer sm:w-auto"
+                  className={`${neutralHeroPillBase} ${neutralHeroPillIdle} min-w-0 flex-1 sm:flex-none`}
                   title="Manage show access"
                 >
-                  <Users size={15} className="text-[var(--player-text-secondary)]" />
+                  <Users size={15} className="shrink-0 text-[var(--player-text-secondary)]" />
                   <span>Access</span>
                 </button>
               ) : null}
             </div>
+            ) : null}
           </section>
+          ) : null}
 
           {/* Inline Create New Project Card */}
           {showNewProjectDialog && (
