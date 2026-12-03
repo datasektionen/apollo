@@ -28,7 +28,7 @@ export function MobileMiniPlayer({
   return (
     <div
       onClick={onOpenNowPlaying}
-      className="relative mx-2.5 mb-2 cursor-pointer overflow-hidden rounded-xl border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] shadow-[var(--player-shadow-elevated)] backdrop-blur-md transition-colors select-none"
+      className="relative mx-4 mb-2 cursor-pointer overflow-hidden rounded-xl border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] shadow-[var(--player-shadow-elevated)] backdrop-blur-md transition-colors select-none"
       role="button"
       tabIndex={0}
       aria-label={`Now playing: ${title}. Tap to open player.`}
@@ -39,7 +39,7 @@ export function MobileMiniPlayer({
         }
       }}
     >
-      <div className="flex h-14 items-center gap-3 pl-3.5 pr-2">
+      <div className="flex items-center gap-3 pl-3.5 pr-2 pt-2.5 pb-2">
         {/* Track Title and Musical Number / Show */}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-[var(--player-text-primary)]">

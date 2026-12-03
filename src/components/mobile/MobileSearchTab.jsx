@@ -17,6 +17,7 @@ export function MobileSearchTab({
   onSelectSearchItem,
   onPlaySearchItem,
   onOpenUserMenu,
+  onItemLongPress = null,
 }) {
   const inputRef = useRef(null);
   const safeSearchDraft = searchDraft || '';
@@ -109,6 +110,10 @@ export function MobileSearchTab({
             inputRef.current?.blur();
             onPlaySearchItem?.(item);
           }}
+          onItemLongPress={onItemLongPress ? (item) => {
+            inputRef.current?.blur();
+            onItemLongPress(item);
+          } : null}
         />
       </div>
     </div>

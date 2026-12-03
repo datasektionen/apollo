@@ -20,6 +20,7 @@ import {
   HeadphoneOff,
   Scale,
   Maximize2,
+  MoreVertical,
 } from 'lucide-react';
 import { formatClock } from '../../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../../utils/naming';
@@ -49,6 +50,7 @@ import { getProjectCredits } from '../../lib/serverApi';
 import PlayerLyricsView from '../PlayerLyricsView';
 import PlayerRangeSlider from '../PlayerRangeSlider';
 import PracticeFocusSlider from '../PracticeFocusSlider';
+import { useLongPress } from '../../hooks/useLongPress';
 
 const MOBILE_PULSE_MS = 650;
 
@@ -83,16 +85,16 @@ function MobileSliderControl({
         : 'text-[var(--player-text-primary)]';
 
   return (
-    <div className={`space-y-1.5 ${divider ? 'border-t border-[var(--player-border-subtle)] pt-2.5' : ''}`}>
+    <div className={`space-y-1 ${divider ? 'border-t border-[var(--player-border-subtle)] pt-2' : ''}`}>
       <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
             onClick={onIconClick}
             disabled={disabled}
             aria-label={iconLabel}
             title={iconLabel}
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`-ml-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
               danger
                 ? 'text-[var(--player-danger)]'
                 : muted
@@ -222,7 +224,7 @@ function MobileLyricsPreviewCard({ lyrics, currentTimeMs, onOpenFullscreen }) {
           type="button"
           onClick={onOpenFullscreen}
           aria-label="Open fullscreen lyrics"
-          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--player-text-secondary)] hover:border-[var(--player-accent-border)] hover:text-[var(--player-text-primary)] transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--player-text-primary)] hover:border-[var(--player-accent-border)] transition-colors"
         >
           <Maximize2 size={12} />
           <span>Fullscreen</span>
@@ -347,16 +349,41 @@ export function MobileNowPlayingModal({
   currentPlaybackLyrics,
   hasCurrentLyrics,
   session,
+  // Track actions
+  onOpenTrackActions = null,
+  scrollToCreditsSignal = 0,
 }) {
   const previousMetronomeRef = useRef(metronomeVolume || 80);
   const previousTransposeRef = useRef(1);
   const previousNumericFocusRef = useRef(ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX);
   const pulseTimerRef = useRef(null);
+  const creditsSectionRef = useRef(null);
   const [creditsState, setCreditsState] = useState({ status: 'idle', data: null, error: '' });
   const [localLyricsFullscreen, setLocalLyricsFullscreen] = useState(false);
   const [draggingKind, setDraggingKind] = useState(null);
   const [pulsingKind, setPulsingKind] = useState(null);
   const [mobileEdit, setMobileEdit] = useState(null);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) setIsScrolled(false);
+  }, [isOpen]);
+
+  const canOpenTrackActions = Boolean(isOpen && activeQueueItem && typeof onOpenTrackActions === 'function');
+  const { handlers: titleLongPressHandlers, isPressing: isTitlePressing } = useLongPress(
+    () => {
+      if (activeQueueItem) onOpenTrackActions?.(activeQueueItem);
+    },
+    { disabled: !canOpenTrackActions }
+  );
+
+  useEffect(() => {
+    if (!isOpen || !scrollToCreditsSignal) return;
+    const node = creditsSectionRef.current;
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [isOpen, scrollToCreditsSignal]);
 
   useEffect(() => () => {
     if (pulseTimerRef.current != null) clearTimeout(pulseTimerRef.current);
@@ -594,14 +621,20 @@ export function MobileNowPlayingModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] select-none animate-in fade-in slide-in-from-bottom-8 duration-200 overflow-y-auto"
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] select-none animate-in fade-in slide-in-from-bottom-8 duration-200"
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
     >
-      {/* Top Header: frosted obsidian extends cleanly behind top status bar */}
-      <header className="sticky top-0 z-20 shrink-0 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
-        <div className="flex h-14 items-center justify-between px-4">
+      {/* Top Header: solid opaque obsidian-gold header at rest, crisp pure-obsidian with hairline when scrolled */}
+      <header
+        className={`relative z-30 shrink-0 border-b pt-safe transition-colors duration-150 ${
+          isScrolled
+            ? 'border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas-translucent)] backdrop-blur-md'
+            : 'border-transparent bg-[var(--player-bg-hero-header-solid)]'
+        }`}
+      >
+        <div className="flex h-[52px] items-center justify-between px-4">
           <button
             type="button"
             onClick={onClose}
@@ -620,20 +653,42 @@ export function MobileNowPlayingModal({
             </div>
           </div>
 
-          <div className="w-10" />
+          {canOpenTrackActions ? (
+            <button
+              type="button"
+              onClick={() => onOpenTrackActions(activeQueueItem)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+              aria-label="Track options"
+            >
+              <MoreVertical size={21} />
+            </button>
+          ) : (
+            <div className="w-10" />
+          )}
         </div>
       </header>
 
-      {/* Main View Area */}
-      <div className="px-5 pt-5 pb-[calc(4rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] space-y-6 max-w-lg mx-auto w-full">
+      {/* Main Scrollable View Area */}
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop > 8;
+          if (next !== isScrolled) setIsScrolled(next);
+        }}
+      >
+      <div className="player-hero-surface px-5 pt-2.5 pb-[calc(4rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] space-y-5 max-w-lg mx-auto w-full" style={{ backgroundSize: '100% 240px', backgroundRepeat: 'no-repeat' }}>
         {/* ============================================================ */}
         {/* 1. TOP FOLD: Track Title, Scrubber, Media Transport          */}
         {/* ============================================================ */}
-        <section className="space-y-5">
+        <section className="space-y-4">
           {/* Track Info */}
-          <div>
+          <div
+            data-pressing={canOpenTrackActions ? (isTitlePressing ? 'true' : 'false') : undefined}
+            className={canOpenTrackActions ? 'player-longpress rounded-xl -mx-2 px-2 py-0.5' : undefined}
+            {...titleLongPressHandlers}
+          >
             {musicalNumber ? (
-              <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)] tabular-nums">
+              <div className="mb-0.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)] tabular-nums">
                 No. {musicalNumber}
               </div>
             ) : null}
@@ -646,7 +701,7 @@ export function MobileNowPlayingModal({
           </div>
 
           {/* Scrubber / Progress Bar */}
-          <div className="space-y-1.5">
+          <div className="space-y-0.5">
             <PlayerRangeSlider
               touch
               min={0}
@@ -751,8 +806,11 @@ export function MobileNowPlayingModal({
         {/* ============================================================ */}
         {/* 2. SCROLL SECTION: Controls                                  */}
         {/* ============================================================ */}
-        <section className="space-y-2.5 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-4">
-          <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-2.5">
+        <section
+          data-mobile-controls-card="true"
+          className="scroll-mt-3 space-y-2 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-4"
+        >
+          <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-2">
             <Sliders size={17} className="shrink-0 text-[var(--player-text-secondary)]" />
             <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)] whitespace-nowrap">
               Controls
@@ -816,7 +874,7 @@ export function MobileNowPlayingModal({
               onDragStateChange={(dragging) => handleSliderDragChange('focus', dragging)}
               ariaLabel="Practice Focus"
               inputAriaLabel="Practice Focus Slider"
-              className="w-full"
+              className="w-full -my-1.5"
             />
           </MobileSliderControl>
 
@@ -934,7 +992,10 @@ export function MobileNowPlayingModal({
         {/* ============================================================ */}
         {/* 4. SCROLL SECTION: Credits                                   */}
         {/* ============================================================ */}
-        <section className="space-y-4 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5">
+        <section
+          ref={creditsSectionRef}
+          className="scroll-mt-3 space-y-4 rounded-2xl bg-[var(--player-bg-surface)] border border-[var(--player-border-subtle)] p-5"
+        >
           <div className="flex items-center gap-2 border-b border-[var(--player-border-subtle)] pb-3">
             <Info size={17} className="shrink-0 text-[var(--player-text-secondary)]" />
             <h2 className="text-[15px] font-bold tracking-tight text-[var(--player-text-primary)]">
@@ -952,10 +1013,10 @@ export function MobileNowPlayingModal({
               {creditsState.error}
             </div>
           ) : creditsState.data ? (
-            <div className="space-y-4 text-sm">
+            <div className="divide-y divide-[var(--player-border-subtle)] text-sm">
               {/* Show Header */}
               {creditsState.data.show ? (
-                <div className="rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] p-3.5 space-y-1">
+                <div className="pb-3.5 space-y-1">
                   <div className="font-bold text-[var(--player-text-primary)]">
                     {creditsState.data.show.name}
                   </div>
@@ -974,13 +1035,13 @@ export function MobileNowPlayingModal({
                 );
                 if (!items.length) return null;
                 return (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
+                <div className="pt-3.5 pb-1 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-eyebrow)]">
                     Composition & Lyrics
                   </div>
-                  <div className="divide-y divide-[var(--player-border-subtle)] rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3">
+                  <div className="divide-y divide-[var(--player-border-subtle)]">
                     {items.map((item, idx) => (
-                      <div key={idx} className="py-2.5 flex justify-between items-center gap-3">
+                      <div key={idx} className="py-2 flex justify-between items-center gap-3">
                         <span className="font-medium text-[var(--player-text-primary)]">
                           {item.artist?.name || item.name}
                         </span>
@@ -1001,13 +1062,13 @@ export function MobileNowPlayingModal({
                 );
                 if (!items.length) return null;
                 return (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
+                <div className="pt-3.5 pb-1 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-eyebrow)]">
                     Performers & Choir
                   </div>
-                  <div className="divide-y divide-[var(--player-border-subtle)] rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3 max-h-60 overflow-y-auto">
+                  <div className="divide-y divide-[var(--player-border-subtle)] max-h-60 overflow-y-auto">
                     {items.map((item, idx) => (
-                      <div key={idx} className="py-2.5 flex justify-between items-center gap-3">
+                      <div key={idx} className="py-2 flex justify-between items-center gap-3">
                         <span className="font-medium text-[var(--player-text-primary)]">
                           {item.artist?.name || item.name}
                         </span>
@@ -1028,13 +1089,13 @@ export function MobileNowPlayingModal({
                 );
                 if (!items.length) return null;
                 return (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-text-muted)]">
+                <div className="pt-3.5 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--player-eyebrow)]">
                     Production & Engineering
                   </div>
-                  <div className="divide-y divide-[var(--player-border-subtle)] rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3">
+                  <div className="divide-y divide-[var(--player-border-subtle)]">
                     {items.map((item, idx) => (
-                      <div key={idx} className="py-2.5 flex justify-between items-center gap-3">
+                      <div key={idx} className="py-2 flex justify-between items-center gap-3">
                         <span className="font-medium text-[var(--player-text-primary)]">
                           {item.artist?.name || item.name}
                         </span>
@@ -1054,6 +1115,7 @@ export function MobileNowPlayingModal({
             </div>
           )}
         </section>
+      </div>
       </div>
 
       {/* ============================================================ */}

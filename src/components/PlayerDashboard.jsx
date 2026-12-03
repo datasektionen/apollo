@@ -154,7 +154,7 @@ import {
   withLoadStep,
 } from '../lib/loadProgress';
 import { reportUserError } from '../utils/errorReporter';
-import { dismissNotification, notifyError } from '../lib/notifications';
+import { dismissNotification, notifyError, notifySuccess, notifyWarning } from '../lib/notifications';
 import { CornerNotificationDock } from './LoadProgressDialog';
 import { isTextEntryTarget } from '../utils/keyboard';
 import {
@@ -2748,80 +2748,140 @@ function PlayerDashboard({
     setSliderEditTooltip(null);
   }, [parseSliderInput, sliderEditTooltip]);
 
-  const handleCreateFolder = useCallback(async () => {
-    const name = window.prompt('Folder name');
+  const createFolderByName = useCallback(async (name, parentFolderId = undefined, { notify = false } = {}) => {
     const normalized = String(name || '').trim();
-    if (!normalized) return;
+    if (!normalized) return null;
     try {
-      await createPlayerFolder({ name: normalized, parentFolderId: libraryScopeFolderId || null }, session);
+      const targetParentId = parentFolderId !== undefined ? (parentFolderId || null) : (libraryScopeFolderId || null);
+      const created = await createPlayerFolder({ name: normalized, parentFolderId: targetParentId }, session);
       await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Folder created', `“${normalized}” added to Your Library`);
+      }
+      return created || { name: normalized };
     } catch (createError) {
       setError(createError.message || 'Failed to create folder');
+      return null;
     }
-  }, [libraryScopeFolderId, refreshPlayerData, session]);
+  }, [libraryScopeFolderId, refreshPlayerData, session, setError]);
 
-  const handleRenameFolder = useCallback(async (folder) => {
-    const name = window.prompt('Rename folder', folder?.name || '');
+  const handleCreateFolder = useCallback(async () => {
+    const name = window.prompt('Folder name');
+    await createFolderByName(name);
+  }, [createFolderByName]);
+
+  const renameFolderById = useCallback(async (folder, name, { notify = false } = {}) => {
     const normalized = String(name || '').trim();
-    if (!normalized || normalized === folder?.name) return;
+    if (!folder?.id || !normalized || normalized === folder?.name) return false;
     try {
       await updatePlayerFolder(folder.id, { name: normalized }, session);
       await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Folder renamed', `Renamed to “${normalized}”`);
+      }
+      return true;
     } catch (renameError) {
       setError(renameError.message || 'Failed to rename folder');
+      return false;
     }
-  }, [refreshPlayerData, session]);
+  }, [refreshPlayerData, session, setError]);
 
-  const handleDeleteFolder = useCallback(async (folder) => {
-    if (!window.confirm(`Delete folder "${folder?.name}"? Folder must be empty.`)) return;
+  const handleRenameFolder = useCallback(async (folder) => {
+    const name = window.prompt('Rename folder', folder?.name || '');
+    await renameFolderById(folder, name);
+  }, [renameFolderById]);
+
+  const deleteFolderById = useCallback(async (folder, { notify = false } = {}) => {
+    if (!folder?.id) return false;
     try {
       await deletePlayerFolder(folder.id, session);
       if (selectedFolderId === folder.id) {
         setSelectedFolderId(null);
       }
       await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Folder deleted', `Removed “${folder.name || 'Folder'}”`);
+      }
+      return true;
     } catch (deleteError) {
       setError(deleteError.message || 'Failed to delete folder');
+      return false;
     }
-  }, [refreshPlayerData, selectedFolderId, session]);
+  }, [refreshPlayerData, selectedFolderId, session, setError]);
+
+  const handleDeleteFolder = useCallback(async (folder) => {
+    if (!window.confirm(`Delete folder "${folder?.name}"? Folder must be empty.`)) return;
+    await deleteFolderById(folder);
+  }, [deleteFolderById]);
+
+  const createPlaylistByName = useCallback(async (name, folderId = undefined, { select = true, notify = false } = {}) => {
+    const normalized = String(name || '').trim();
+    if (!normalized) return null;
+    try {
+      const targetFolderId = folderId !== undefined ? (folderId || null) : (libraryScopeFolderId || null);
+      const playlist = await createPlayerPlaylist({ name: normalized, folderId: targetFolderId }, session);
+      if (select) {
+        setSelectedPlaylistId(playlist?.id || null);
+      }
+      await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Playlist created', `“${normalized}” added to Your Library`);
+      }
+      return playlist || null;
+    } catch (createError) {
+      setError(createError.message || 'Failed to create playlist');
+      return null;
+    }
+  }, [libraryScopeFolderId, refreshPlayerData, session, setError]);
 
   const handleCreatePlaylist = useCallback(async () => {
     const name = window.prompt('Playlist name');
-    const normalized = String(name || '').trim();
-    if (!normalized) return;
-    try {
-      const playlist = await createPlayerPlaylist({ name: normalized, folderId: libraryScopeFolderId || null }, session);
-      setSelectedPlaylistId(playlist?.id || null);
-      await refreshPlayerData();
-    } catch (createError) {
-      setError(createError.message || 'Failed to create playlist');
-    }
-  }, [libraryScopeFolderId, refreshPlayerData, session]);
+    await createPlaylistByName(name);
+  }, [createPlaylistByName]);
 
-  const handleRenamePlaylist = useCallback(async (playlist) => {
-    const name = window.prompt('Rename playlist', playlist?.name || '');
+  const renamePlaylistById = useCallback(async (playlist, name, { notify = false } = {}) => {
     const normalized = String(name || '').trim();
-    if (!normalized || normalized === playlist?.name) return;
+    if (!playlist?.id || !normalized || normalized === playlist?.name) return false;
     try {
       await updatePlayerPlaylist(playlist.id, { name: normalized }, session);
       await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Playlist renamed', `Renamed to “${normalized}”`);
+      }
+      return true;
     } catch (renameError) {
       setError(renameError.message || 'Failed to rename playlist');
+      return false;
     }
-  }, [refreshPlayerData, session]);
+  }, [refreshPlayerData, session, setError]);
 
-  const handleDeletePlaylist = useCallback(async (playlist) => {
-    if (!window.confirm(`Delete playlist "${playlist?.name}"?`)) return;
+  const handleRenamePlaylist = useCallback(async (playlist) => {
+    const name = window.prompt('Rename playlist', playlist?.name || '');
+    await renamePlaylistById(playlist, name);
+  }, [renamePlaylistById]);
+
+  const deletePlaylistById = useCallback(async (playlist, { notify = false } = {}) => {
+    if (!playlist?.id) return false;
     try {
       await deletePlayerPlaylist(playlist.id, session);
       if (selectedPlaylistId === playlist.id) {
         setSelectedPlaylistId(null);
       }
       await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Playlist deleted', `Removed “${playlist.name || 'Playlist'}”`);
+      }
+      return true;
     } catch (deleteError) {
       setError(deleteError.message || 'Failed to delete playlist');
+      return false;
     }
-  }, [refreshPlayerData, selectedPlaylistId, session]);
+  }, [refreshPlayerData, selectedPlaylistId, session, setError]);
+
+  const handleDeletePlaylist = useCallback(async (playlist) => {
+    if (!window.confirm(`Delete playlist "${playlist?.name}"?`)) return;
+    await deletePlaylistById(playlist);
+  }, [deletePlaylistById]);
 
   const groupMixOptions = useMemo(() => (
     mixDialog?.snapshot ? buildGroupMixOptions(mixDialog.snapshot) : []
@@ -2850,24 +2910,25 @@ function PlayerDashboard({
     return 'details';
   }, [mixDialog]);
 
-  const promptCreateMixFromProject = useCallback(async (projectLike) => {
+  const promptCreateMixFromProject = useCallback(async (projectLike, options = {}) => {
     const projectId = String(projectLike?.projectId || projectLike?.id || '').trim();
-    if (!projectId) return;
+    if (!projectId) return false;
     if (projectLike?.canCreateMixes === false) {
       throw new Error('You cannot create mixes from this project');
     }
+    const defaultPlacement = String(options?.defaultPlacement || '__root__').trim() || '__root__';
     setMixDialog({
-        status: 'loading',
-        projectId,
-        projectLike,
-        snapshot: null,
-        mixTypeId: null,
-        groupIds: [],
-        presetId: null,
-        presetVariantKey: null,
-        mixLabel: '',
-        placement: '__root__',
-        name: '',
+      status: 'loading',
+      projectId,
+      projectLike,
+      snapshot: null,
+      mixTypeId: null,
+      groupIds: [],
+      presetId: null,
+      presetVariantKey: null,
+      mixLabel: '',
+      placement: defaultPlacement,
+      name: '',
     });
     try {
       const payload = await bootstrapServerProject(projectId, session, 0, { purpose: 'player' });
@@ -2886,9 +2947,10 @@ function PlayerDashboard({
         presetId: null,
         presetVariantKey: null,
         mixLabel: '',
-        placement: '__root__',
+        placement: defaultPlacement,
         name: '',
       });
+      return true;
     } catch (mixError) {
       setMixDialog(null);
       throw mixError;
@@ -2939,13 +3001,15 @@ function PlayerDashboard({
       setMixDialog(null);
       await refreshPlayerData();
       if (typeof onOpenAdvancedMix === 'function') {
+        audioManager.stop();
+        setIsPlaying(false);
         await onOpenAdvancedMix(createdMix);
       }
     } catch (createError) {
       setError(createError.message || 'Failed to create advanced mix');
       setMixDialog((previous) => (previous ? { ...previous, status: 'ready' } : previous));
     }
-  }, [mixDialog, onOpenAdvancedMix, refreshPlayerData, session]);
+  }, [mixDialog, onOpenAdvancedMix, refreshPlayerData, session, setError]);
 
   const handleToggleMixGroup = useCallback((groupId) => {
     setMixDialog((previous) => {
@@ -3041,6 +3105,7 @@ function PlayerDashboard({
       setError('Mix name is required.');
       return;
     }
+    const placementRaw = String(mixDialog.placement || '__root__');
     setError('');
     setMixDialog((previous) => (previous ? { ...previous, status: 'saving' } : previous));
     try {
@@ -3051,41 +3116,84 @@ function PlayerDashboard({
         presetVariantKey: mixDialog.presetVariantKey,
         folderId: null,
       }, session);
-      if (String(mixDialog.placement).startsWith('playlist:')) {
-        const playlistId = String(mixDialog.placement).slice('playlist:'.length);
+
+      let destinationLabel = 'My Library';
+      let placementWarning = '';
+      if (placementRaw.startsWith('playlist:')) {
+        const playlistId = placementRaw.slice('playlist:'.length);
         if (playlistId) {
           await addPlayerPlaylistItem(playlistId, createdMix.id, session);
+          const targetPl = playlists.find((candidate) => String(candidate.id) === String(playlistId));
+          destinationLabel = targetPl?.name || 'playlist';
+        }
+      } else if (placementRaw.startsWith('newPlaylist:')) {
+        const newPlaylistName = placementRaw.slice('newPlaylist:'.length).trim();
+        if (newPlaylistName) {
+          try {
+            const createdPlaylist = await createPlayerPlaylist({ name: newPlaylistName, folderId: null }, session);
+            if (createdPlaylist?.id) {
+              await addPlayerPlaylistItem(createdPlaylist.id, createdMix.id, session);
+              destinationLabel = createdPlaylist.name || newPlaylistName;
+            }
+          } catch {
+            placementWarning = 'Mix saved to My Library, but the new playlist could not be created.';
+          }
         }
       }
+
       setMixDialog(null);
       await refreshPlayerData();
+      if (placementWarning) {
+        notifyWarning('Mix saved to My Library', placementWarning);
+      } else {
+        notifySuccess('Mix created', `“${normalizedMixName}” saved to ${destinationLabel}`);
+      }
     } catch (createError) {
       setError(createError.message || 'Failed to create mix');
       setMixDialog((previous) => (previous ? { ...previous, status: 'ready' } : previous));
     }
-  }, [mixDialog, refreshPlayerData, session]);
+  }, [mixDialog, playlists, refreshPlayerData, session, setError]);
 
-  const handleDeleteMix = useCallback(async (mix) => {
-    if (!window.confirm(`Delete mix "${mix?.name}"?`)) return;
+  const deleteMixById = useCallback(async (mix, { notify = false } = {}) => {
+    if (!mix?.id) return false;
     try {
       await deleteVirtualMix(mix.id, session);
       await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Mix deleted', `Removed “${mix.name || 'Mix'}”`);
+      }
+      return true;
     } catch (deleteError) {
       setError(deleteError.message || 'Failed to delete mix');
+      return false;
     }
-  }, [refreshPlayerData, session]);
+  }, [refreshPlayerData, session, setError]);
 
-  const handleRenameMix = useCallback(async (mix) => {
-    const name = window.prompt('Rename mix', mix?.name || '');
+  const handleDeleteMix = useCallback(async (mix) => {
+    if (!window.confirm(`Delete mix "${mix?.name}"?`)) return;
+    await deleteMixById(mix);
+  }, [deleteMixById]);
+
+  const renameMixById = useCallback(async (mix, name, { notify = false } = {}) => {
     const normalized = String(name || '').trim();
-    if (!normalized || normalized === mix?.name) return;
+    if (!mix?.id || !normalized || normalized === mix?.name) return false;
     try {
       await updateVirtualMix(mix.id, { name: normalized }, session);
       await refreshPlayerData();
+      if (notify) {
+        notifySuccess('Mix renamed', `Renamed to “${normalized}”`);
+      }
+      return true;
     } catch (renameError) {
       setError(renameError.message || 'Failed to rename mix');
+      return false;
     }
-  }, [refreshPlayerData, session]);
+  }, [refreshPlayerData, session, setError]);
+
+  const handleRenameMix = useCallback(async (mix) => {
+    const name = window.prompt('Rename mix', mix?.name || '');
+    await renameMixById(mix, name);
+  }, [renameMixById]);
 
   const activeQueueItem = currentPlaybackItem;
   const hasCurrentLyrics = hasPlayerLyrics(currentPlaybackLyrics);
@@ -3829,7 +3937,7 @@ function PlayerDashboard({
   }, [session]);
 
   const handleMoveLibraryEntry = useCallback(async (entry, target) => {
-    if (!entry || !target) return;
+    if (!entry || !target) return false;
     setPlaylistDragState(null);
     try {
       if (target.kind === 'folder') {
@@ -3839,19 +3947,19 @@ function PlayerDashboard({
         } else if (entry.kind === 'playlist' && entry.playlist) {
           await updatePlayerPlaylist(entry.playlist.id, { folderId }, session);
         } else {
-          return;
+          return false;
         }
         await refreshPlayerData();
-        return;
+        return true;
       }
 
       if (target.kind === 'playlist') {
         const playlistId = target.playlistId ?? null;
-        if (!playlistId || entry.kind !== 'mix' || !entry.mix) return;
+        if (!playlistId || entry.kind !== 'mix' || !entry.mix) return false;
         const sourcePlaylistId = entry.sourcePlaylistId || null;
         const sourcePlaylistItemId = entry.sourcePlaylistItemId || null;
         if (sourcePlaylistId && String(sourcePlaylistId) === String(playlistId)) {
-          return;
+          return false;
         }
         const existingItems = playlistItemsByPlaylistId?.[playlistId] || [];
         const alreadyExists = existingItems.some(
@@ -3859,7 +3967,7 @@ function PlayerDashboard({
         );
         if (alreadyExists) {
           setError('Mix already exists in selected playlist.');
-          return;
+          return false;
         }
         if (sourcePlaylistId && sourcePlaylistItemId) {
           await deletePlayerPlaylistItem(sourcePlaylistId, sourcePlaylistItemId, session);
@@ -3869,7 +3977,7 @@ function PlayerDashboard({
           await updateVirtualMix(entry.mix.id, { folderId: null }, session);
         }
         await refreshPlayerData();
-        return;
+        return true;
       }
 
       if (target.kind === 'root') {
@@ -3885,14 +3993,17 @@ function PlayerDashboard({
             await updateVirtualMix(entry.mix.id, { folderId: null }, session);
           }
         } else {
-          return;
+          return false;
         }
         await refreshPlayerData();
+        return true;
       }
+      return false;
     } catch (moveError) {
       setError(moveError.message || 'Failed to move library item');
+      return false;
     }
-  }, [playlistItemsByPlaylistId, refreshPlayerData, session]);
+  }, [playlistItemsByPlaylistId, refreshPlayerData, session, setError]);
 
   const canOpenTargetInDaw = useCallback((mixLike) => {
     if (!mixLike?.projectId) return false;
@@ -4385,6 +4496,248 @@ function PlayerDashboard({
     navigate(1);
   }, [canGoForward, inRouter, navigate]);
 
+  const resolvedGroupMixPreview = useMemo(() => (
+    mixDialog?.status === 'ready' && mixDialog?.mixTypeId === 'group'
+      ? resolveGroupMixSelection(groupMixOptions, mixDialog?.groupIds)
+      : null
+  ), [groupMixOptions, mixDialog?.groupIds, mixDialog?.mixTypeId, mixDialog?.status]);
+
+  const handleMobileStartCreateMix = useCallback(async (projectLike, options = {}) => {
+    try {
+      return await promptCreateMixFromProject(projectLike, options);
+    } catch (saveError) {
+      setError(saveError.message || 'Failed to create mix');
+      return false;
+    }
+  }, [promptCreateMixFromProject, setError]);
+
+  const handleMobileDuplicateMix = useCallback(async (entry) => {
+    const mix = entry?.mix;
+    if (!mix?.projectId) return false;
+    try {
+      const duplicateName = `${mix.name || 'Mix'} (Copy)`;
+      const duplicated = await createVirtualMix({
+        projectId: mix.projectId,
+        name: duplicateName,
+        presetId: mix.presetId,
+        presetVariantKey: mix.presetVariantKey ?? null,
+        advancedMix: mix.advancedMix || {},
+        folderId: null,
+      }, session);
+      if (entry.sourcePlaylistId && duplicated?.id) {
+        await addPlayerPlaylistItem(entry.sourcePlaylistId, duplicated.id, session);
+      }
+      await refreshPlayerData();
+      notifySuccess('Mix duplicated', `Created “${duplicateName}”`);
+      return true;
+    } catch (dupError) {
+      setError(dupError.message || 'Failed to duplicate mix');
+      return false;
+    }
+  }, [refreshPlayerData, session, setError]);
+
+  const handleMobileRemoveFromPlaylist = useCallback(async (entry) => {
+    if (!entry?.sourcePlaylistId || !entry?.sourcePlaylistItemId) return false;
+    try {
+      await deletePlayerPlaylistItem(entry.sourcePlaylistId, entry.sourcePlaylistItemId, session);
+      await refreshPlayerData();
+      notifySuccess('Removed from playlist', `“${entry.mix?.name || 'Mix'}” remains in My Library`);
+      return true;
+    } catch (removeError) {
+      setError(removeError.message || 'Failed to remove item from playlist');
+      return false;
+    }
+  }, [refreshPlayerData, session, setError]);
+
+  const handleMobileMoveToPlaylist = useCallback(async (entry, playlistId) => {
+    if (!entry?.mix) return false;
+    const normalizedEntry = {
+      kind: 'mix',
+      mix: entry.mix,
+      sourcePlaylistId: entry.sourcePlaylistId || null,
+      sourcePlaylistItemId: entry.sourcePlaylistItemId || null,
+    };
+    const ok = await handleMoveLibraryEntry(
+      normalizedEntry,
+      playlistId ? { kind: 'playlist', playlistId } : { kind: 'root' }
+    );
+    if (ok) {
+      const targetName = playlistId
+        ? (playlists.find((p) => String(p.id) === String(playlistId))?.name || 'playlist')
+        : 'My Library';
+      notifySuccess('Mix moved', `Moved to ${targetName}`);
+    }
+    return ok;
+  }, [handleMoveLibraryEntry, playlists]);
+
+  const handleMobileMoveToNewPlaylist = useCallback(async (entry, playlistName) => {
+    const normalized = String(playlistName || '').trim();
+    if (!normalized || !entry?.mix) return false;
+    try {
+      const created = await createPlayerPlaylist({ name: normalized, folderId: null }, session);
+      if (!created?.id) return false;
+      const ok = await handleMoveLibraryEntry(
+        {
+          kind: 'mix',
+          mix: entry.mix,
+          sourcePlaylistId: entry.sourcePlaylistId || null,
+          sourcePlaylistItemId: entry.sourcePlaylistItemId || null,
+        },
+        { kind: 'playlist', playlistId: created.id }
+      );
+      if (ok) {
+        notifySuccess('Mix moved', `Moved to new playlist “${normalized}”`);
+      }
+      return ok;
+    } catch (moveError) {
+      setError(moveError.message || 'Failed to create playlist');
+      return false;
+    }
+  }, [handleMoveLibraryEntry, session, setError]);
+
+  const handleMobileMoveToFolder = useCallback(async (entry, folderId) => {
+    const normalizedEntry = entry?.kind === 'playlist'
+      ? { kind: 'playlist', playlist: entry.playlist }
+      : entry?.kind === 'folder'
+        ? { kind: 'folder', folder: entry.folder }
+        : null;
+    if (!normalizedEntry) return false;
+    const ok = await handleMoveLibraryEntry(
+      normalizedEntry,
+      folderId ? { kind: 'folder', folderId } : { kind: 'root' }
+    );
+    if (ok) {
+      const targetName = folderId
+        ? (folders.find((f) => String(f.id) === String(folderId))?.name || 'folder')
+        : 'Your Library';
+      notifySuccess('Moved', `Moved to ${targetName}`);
+    }
+    return ok;
+  }, [folders, handleMoveLibraryEntry]);
+
+  const handleMobileMoveToNewFolder = useCallback(async (entry, folderName) => {
+    const normalized = String(folderName || '').trim();
+    if (!normalized) return false;
+    const normalizedEntry = entry?.kind === 'playlist'
+      ? { kind: 'playlist', playlist: entry.playlist }
+      : entry?.kind === 'folder'
+        ? { kind: 'folder', folder: entry.folder }
+        : null;
+    if (!normalizedEntry) return false;
+    try {
+      const created = await createPlayerFolder({ name: normalized, parentFolderId: null }, session);
+      if (!created?.id) return false;
+      const ok = await handleMoveLibraryEntry(normalizedEntry, { kind: 'folder', folderId: created.id });
+      if (ok) {
+        notifySuccess('Moved', `Moved to new folder “${normalized}”`);
+      }
+      return ok;
+    } catch (moveError) {
+      setError(moveError.message || 'Failed to create folder');
+      return false;
+    }
+  }, [handleMoveLibraryEntry, session, setError]);
+
+  const handleMobileOpenAdvancedMix = useCallback(async (mix) => {
+    if (typeof onOpenAdvancedMix !== 'function' || !canEditMixInDaw(mix)) return;
+    audioManager.stop();
+    setIsPlaying(false);
+    await onOpenAdvancedMix(mix);
+  }, [canEditMixInDaw, onOpenAdvancedMix]);
+
+  const mobileLibraryActions = useMemo(() => ({
+    canOpenTargetInDaw,
+    canEditMixInDaw,
+    onOpenDawProject: typeof onOpenDawProject === 'function' ? openProjectInDawFromPlayer : null,
+    onOpenAdvancedMix: typeof onOpenAdvancedMix === 'function' ? handleMobileOpenAdvancedMix : null,
+    onRename: async (entry, nextName) => {
+      if (entry?.kind === 'playlist') return renamePlaylistById(entry.playlist, nextName, { notify: true });
+      if (entry?.kind === 'folder') return renameFolderById(entry.folder, nextName, { notify: true });
+      if (entry?.mix) return renameMixById(entry.mix, nextName, { notify: true });
+      return false;
+    },
+    onDelete: async (entry) => {
+      if (entry?.kind === 'playlist') return deletePlaylistById(entry.playlist, { notify: true });
+      if (entry?.kind === 'folder') return deleteFolderById(entry.folder, { notify: true });
+      if (entry?.mix) return deleteMixById(entry.mix, { notify: true });
+      return false;
+    },
+    onDuplicate: handleMobileDuplicateMix,
+    onRemoveFromPlaylist: handleMobileRemoveFromPlaylist,
+    onMoveToPlaylist: handleMobileMoveToPlaylist,
+    onMoveToNewPlaylist: handleMobileMoveToNewPlaylist,
+    onMoveToFolder: handleMobileMoveToFolder,
+    onMoveToNewFolder: handleMobileMoveToNewFolder,
+    onCreatePlaylist: (name, folderId = null) => createPlaylistByName(name, folderId, { select: false, notify: true }),
+    onCreateFolder: (name, parentFolderId = null) => createFolderByName(name, parentFolderId, { notify: true }),
+  }), [
+    canEditMixInDaw,
+    canOpenTargetInDaw,
+    createFolderByName,
+    createPlaylistByName,
+    deleteFolderById,
+    deleteMixById,
+    deletePlaylistById,
+    handleMobileDuplicateMix,
+    handleMobileMoveToFolder,
+    handleMobileMoveToNewFolder,
+    handleMobileMoveToNewPlaylist,
+    handleMobileMoveToPlaylist,
+    handleMobileOpenAdvancedMix,
+    handleMobileRemoveFromPlaylist,
+    onOpenAdvancedMix,
+    onOpenDawProject,
+    openProjectInDawFromPlayer,
+    renameFolderById,
+    renameMixById,
+    renamePlaylistById,
+  ]);
+
+  const mixCreator = useMemo(() => ({
+    mixDialog,
+    mixDialogStep,
+    mixTypeOptions,
+    groupMixOptions,
+    partMixSections,
+    mixPlacementOptions,
+    resolvedGroupPreview: resolvedGroupMixPreview,
+    canOpenAdvancedMix: typeof onOpenAdvancedMix === 'function',
+    onStartCreateMix: handleMobileStartCreateMix,
+    onSelectType: handleSelectMixType,
+    onToggleGroup: handleToggleMixGroup,
+    onConfirmGroup: handleConfirmGroupSelection,
+    onSelectPart: handleSelectPartPreset,
+    onBack: handleMixDialogBack,
+    onCancel: () => {
+      setMixDialog((previous) => (previous?.status === 'saving' ? previous : null));
+    },
+    onSetName: (value) => {
+      setMixDialog((previous) => (previous ? { ...previous, name: value } : previous));
+    },
+    onSetPlacement: (value) => {
+      setMixDialog((previous) => (previous ? { ...previous, placement: value } : previous));
+    },
+    onCreate: handleCreateMixFromDialog,
+    onCreateAdvanced: handleCreateAdvancedMixFromDialog,
+  }), [
+    groupMixOptions,
+    handleConfirmGroupSelection,
+    handleCreateAdvancedMixFromDialog,
+    handleCreateMixFromDialog,
+    handleMixDialogBack,
+    handleMobileStartCreateMix,
+    handleSelectMixType,
+    handleSelectPartPreset,
+    handleToggleMixGroup,
+    mixDialog,
+    mixDialogStep,
+    mixPlacementOptions,
+    mixTypeOptions,
+    onOpenAdvancedMix,
+    partMixSections,
+    resolvedGroupMixPreview,
+  ]);
+
   if (isMobile) {
     return (
       <div
@@ -4474,6 +4827,9 @@ function PlayerDashboard({
           currentPlaybackLyrics={currentPlaybackLyrics}
           hasCurrentLyrics={hasCurrentLyrics}
           openCreditsForProject={openCreditsForMix}
+          // Mobile mix creation & item actions
+          mobileLibraryActions={mobileLibraryActions}
+          mixCreator={mixCreator}
         />
         <CreditsDialog
           state={creditsDialog}

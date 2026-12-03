@@ -1,7 +1,8 @@
 import React from 'react';
-import { Play, Pause, Shuffle, CircleUserRound } from 'lucide-react';
+import { Play, Pause, Shuffle, CircleUserRound, MoreVertical } from 'lucide-react';
 import { formatDurationMs } from '../../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../../utils/naming';
+import { useLongPress } from '../../hooks/useLongPress';
 
 function formatShowDurationLabel(mixes = []) {
   const totalMs = (mixes || []).reduce((sum, mix) => {
@@ -11,6 +12,110 @@ function formatShowDurationLabel(mixes = []) {
   if (totalMs <= 0) return '';
   const mins = Math.round(totalMs / 60000);
   return mins < 1 ? `${Math.max(1, Math.round(totalMs / 1000))} sec` : `${mins} min`;
+}
+
+function triggerOnActivate(event, handler) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    handler();
+  }
+}
+
+function MobileHomeTrackRow({
+  mix,
+  idx,
+  showName,
+  isThisPlaying,
+  activeAndPlaying,
+  onActivate,
+  onOpenItemActions,
+}) {
+  const title = mix.name || mix.projectName || 'Track';
+  const displayNumber = formatMusicalNumberForDisplay(mix.musicalNumber);
+  const subtitle = mix.showName && showName && mix.showName !== showName ? mix.showName : '';
+
+  const canOpenActions = typeof onOpenItemActions === 'function';
+  const openActions = () => {
+    onOpenItemActions?.({ kind: 'tutti_song', mix, origin: 'home' });
+  };
+  const { handlers: longPressHandlers, isPressing } = useLongPress(openActions, {
+    disabled: !canOpenActions,
+  });
+
+  return (
+    <div
+      data-active={isThisPlaying ? 'true' : 'false'}
+      data-pressing={isPressing ? 'true' : 'false'}
+      className={`player-longpress relative flex min-h-[54px] items-center justify-between pl-4 ${
+        canOpenActions ? 'pr-2' : 'pr-4'
+      } transition-colors ${
+        isThisPlaying ? 'bg-[var(--player-row-active)]' : 'hover:bg-[var(--player-hover)]'
+      }`}
+      {...longPressHandlers}
+    >
+      <div
+        onClick={onActivate}
+        onKeyDown={(event) => triggerOnActivate(event, onActivate)}
+        className="flex min-h-[54px] min-w-0 flex-1 cursor-pointer items-center justify-between py-2 active:bg-[var(--player-pressed)]"
+        role="button"
+        tabIndex={0}
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="flex w-8 shrink-0 items-center justify-start">
+            {activeAndPlaying ? (
+              <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
+                <span className="player-eq-bar" />
+                <span className="player-eq-bar" />
+                <span className="player-eq-bar" />
+              </span>
+            ) : (
+              <span className={`truncate text-xs font-medium tabular-nums ${
+                isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
+              }`}>
+                {displayNumber || (idx + 1)}
+              </span>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className={`truncate text-[15px] leading-5 font-semibold ${
+              isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
+            }`}>
+              {title}
+            </div>
+            {subtitle ? (
+              <div className="mt-0.5 truncate text-xs leading-4 text-[var(--player-text-secondary)]">
+                {subtitle}
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="shrink-0 ml-3 min-w-[34px] text-right">
+          <span className={`text-xs tabular-nums ${
+            isThisPlaying ? 'text-[var(--player-accent-text)] font-medium' : 'text-[var(--player-text-muted)]'
+          }`}>
+            {formatDurationMs(mix.durationMs)}
+          </span>
+        </div>
+      </div>
+
+      {canOpenActions ? (
+        <button
+          type="button"
+          data-no-long-press="true"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            openActions();
+          }}
+          aria-label={`More options for ${title}`}
+          className="ml-1 flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[var(--player-text-muted)] transition-colors active:bg-[var(--player-pressed)] active:text-[var(--player-text-primary)]"
+        >
+          <MoreVertical size={17} />
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function MobileHomeTab({
@@ -26,6 +131,7 @@ export function MobileHomeTab({
   onPlayMix,
   onSelectPlaylist,
   onOpenUserMenu,
+  onOpenItemActions = null,
 }) {
   const showName = shows[0]?.name || tuttiMixes[0]?.showName || '';
   const durationLabel = formatShowDurationLabel(tuttiMixes);
@@ -43,9 +149,9 @@ export function MobileHomeTab({
 
   return (
     <div className="flex-1 overflow-y-auto pb-40 select-none">
-      {/* Sticky Obsidian Top Header: extends frosted surface edge-to-edge under status bar */}
-      <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
-        <div className="flex items-center gap-3 px-4 pt-3 pb-3">
+      {/* Sticky Obsidian Top Header: exact RGB match with top of hero glow so zero seam appears */}
+      <div className="sticky top-0 z-20 bg-[var(--player-bg-hero-header)] pt-safe backdrop-blur-md">
+        <div className="flex items-center gap-3 px-4 pt-3 pb-2.5">
           <button
             type="button"
             onClick={onOpenUserMenu}
@@ -131,63 +237,23 @@ export function MobileHomeTab({
               )
             );
             const activeAndPlaying = isThisPlaying && isPlaying;
-            const displayNumber = formatMusicalNumberForDisplay(mix.musicalNumber);
-            const subtitle = mix.showName && showName && mix.showName !== showName
-              ? mix.showName
-              : '';
             return (
-              <div
+              <MobileHomeTrackRow
                 key={mix.id}
-                onClick={() => {
+                mix={mix}
+                idx={idx}
+                showName={showName}
+                isThisPlaying={isThisPlaying}
+                activeAndPlaying={activeAndPlaying}
+                onActivate={() => {
                   if (isThisPlaying && onTogglePlay) {
                     onTogglePlay();
                   } else {
                     onPlayMix(mix, null, idx);
                   }
                 }}
-                data-active={isThisPlaying ? 'true' : 'false'}
-                className={`relative flex min-h-[54px] items-center justify-between px-4 py-2 transition-colors cursor-pointer active:bg-[var(--player-pressed)] ${
-                  isThisPlaying ? 'bg-[var(--player-row-active)]' : 'hover:bg-[var(--player-hover)]'
-                }`}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="flex w-9 shrink-0 items-center justify-end">
-                    {activeAndPlaying ? (
-                      <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
-                        <span className="player-eq-bar" />
-                        <span className="player-eq-bar" />
-                        <span className="player-eq-bar" />
-                      </span>
-                    ) : (
-                      <span className={`truncate text-xs font-medium tabular-nums ${
-                        isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
-                      }`}>
-                        {displayNumber || (idx + 1)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className={`truncate text-[15px] leading-5 font-semibold ${
-                      isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
-                    }`}>
-                      {mix.name || mix.projectName}
-                    </div>
-                    {subtitle ? (
-                      <div className="mt-0.5 truncate text-xs leading-4 text-[var(--player-text-secondary)]">
-                        {subtitle}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="shrink-0 ml-3">
-                  <span className="text-xs text-[var(--player-text-muted)] tabular-nums">
-                    {formatDurationMs(mix.durationMs)}
-                  </span>
-                </div>
-              </div>
+                onOpenItemActions={onOpenItemActions}
+              />
             );
           })
         ) : loading ? null : (

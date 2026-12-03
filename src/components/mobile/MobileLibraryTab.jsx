@@ -9,9 +9,12 @@ import {
   Pause,
   Shuffle,
   CircleUserRound,
+  MoreVertical,
+  Plus,
 } from 'lucide-react';
 import { formatDurationMs } from '../../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../../utils/naming';
+import { useLongPress } from '../../hooks/useLongPress';
 
 function formatPlaylistDurationLabel(items = []) {
   const totalMs = (items || []).reduce((sum, row) => {
@@ -38,6 +41,301 @@ function triggerOnActivate(event, handler) {
   }
 }
 
+function MobileLibraryFolderRow({ folder, subtitle, onOpen, onOpenItemActions }) {
+  const canOpenActions = typeof onOpenItemActions === 'function';
+  const { handlers: longPressHandlers, isPressing } = useLongPress(
+    () => onOpenItemActions?.({ kind: 'folder', folder, origin: 'library_list' }),
+    { disabled: !canOpenActions }
+  );
+
+  return (
+    <div
+      onClick={() => onOpen(folder)}
+      onKeyDown={(event) => {
+        longPressHandlers.onKeyDown?.(event);
+        if (!event.defaultPrevented) triggerOnActivate(event, () => onOpen(folder));
+      }}
+      data-pressing={isPressing ? 'true' : 'false'}
+      className="player-longpress flex min-h-[64px] items-center justify-between px-4 py-3 hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)] transition-colors cursor-pointer"
+      role="button"
+      tabIndex={0}
+      onPointerDown={longPressHandlers.onPointerDown}
+      onPointerMove={longPressHandlers.onPointerMove}
+      onPointerUp={longPressHandlers.onPointerUp}
+      onPointerCancel={longPressHandlers.onPointerCancel}
+      onPointerLeave={longPressHandlers.onPointerLeave}
+      onClickCapture={longPressHandlers.onClickCapture}
+      onContextMenu={longPressHandlers.onContextMenu}
+    >
+      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)]">
+          <Folder size={20} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[15px] font-semibold text-[var(--player-text-primary)]">
+            {folder.name}
+          </div>
+          <div className="truncate text-xs text-[var(--player-text-secondary)] mt-0.5 tabular-nums">
+            {subtitle}
+          </div>
+        </div>
+      </div>
+      <ChevronRight size={18} className="shrink-0 text-[var(--player-text-muted)]" />
+    </div>
+  );
+}
+
+function MobileLibraryPlaylistRow({ playlist, subtitle, onOpen, onOpenItemActions }) {
+  const canOpenActions = typeof onOpenItemActions === 'function';
+  const { handlers: longPressHandlers, isPressing } = useLongPress(
+    () => onOpenItemActions?.({ kind: 'playlist', playlist, origin: 'library_list' }),
+    { disabled: !canOpenActions }
+  );
+
+  return (
+    <div
+      onClick={() => onOpen(playlist)}
+      onKeyDown={(event) => {
+        longPressHandlers.onKeyDown?.(event);
+        if (!event.defaultPrevented) triggerOnActivate(event, () => onOpen(playlist));
+      }}
+      data-pressing={isPressing ? 'true' : 'false'}
+      className="player-longpress flex min-h-[64px] items-center justify-between px-4 py-3 hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)] transition-colors cursor-pointer"
+      role="button"
+      tabIndex={0}
+      onPointerDown={longPressHandlers.onPointerDown}
+      onPointerMove={longPressHandlers.onPointerMove}
+      onPointerUp={longPressHandlers.onPointerUp}
+      onPointerCancel={longPressHandlers.onPointerCancel}
+      onPointerLeave={longPressHandlers.onPointerLeave}
+      onClickCapture={longPressHandlers.onClickCapture}
+      onContextMenu={longPressHandlers.onContextMenu}
+    >
+      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)]">
+          <ListMusic size={20} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[15px] font-semibold text-[var(--player-text-primary)]">
+            {playlist.name}
+          </div>
+          <div className="truncate text-xs text-[var(--player-text-secondary)] mt-0.5 tabular-nums">
+            {subtitle}
+          </div>
+        </div>
+      </div>
+      <ChevronRight size={18} className="shrink-0 text-[var(--player-text-muted)]" />
+    </div>
+  );
+}
+
+function MobileLibraryStandaloneMixRow({
+  mix,
+  subtitle,
+  isThisPlaying,
+  activeAndPlaying,
+  onPlay,
+  onOpenItemActions,
+}) {
+  const title = mix.name || mix.projectName || 'Mix';
+  const canOpenActions = typeof onOpenItemActions === 'function';
+  const openActions = () => {
+    onOpenItemActions?.({ kind: 'library_mix', mix, origin: 'library_list' });
+  };
+  const { handlers: longPressHandlers, isPressing } = useLongPress(openActions, {
+    disabled: !canOpenActions,
+  });
+
+  return (
+    <div
+      data-active={isThisPlaying ? 'true' : 'false'}
+      data-pressing={isPressing ? 'true' : 'false'}
+      className={`player-longpress flex min-h-[64px] items-center justify-between pl-4 ${
+        canOpenActions ? 'pr-2' : 'pr-4'
+      } transition-colors ${
+        isThisPlaying ? 'bg-[var(--player-row-active)]' : 'hover:bg-[var(--player-hover)]'
+      }`}
+      {...longPressHandlers}
+    >
+      <div
+        onClick={onPlay}
+        onKeyDown={(event) => triggerOnActivate(event, onPlay)}
+        className="flex min-h-[64px] min-w-0 flex-1 cursor-pointer items-center justify-between py-3 active:bg-[var(--player-pressed)]"
+        role="button"
+        tabIndex={0}
+      >
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] ${
+            isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-secondary)]'
+          }`}>
+            {activeAndPlaying ? (
+              <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
+                <span className="player-eq-bar" />
+                <span className="player-eq-bar" />
+                <span className="player-eq-bar" />
+              </span>
+            ) : (
+              <AudioLines size={18} />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className={`truncate text-[15px] font-semibold ${
+              isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
+            }`}>
+              {title}
+            </div>
+            <div className="truncate text-xs text-[var(--player-text-secondary)] mt-0.5">
+              {subtitle}
+            </div>
+          </div>
+        </div>
+        {mix.durationMs ? (
+          <div className="shrink-0 ml-3 min-w-[34px] text-right">
+            <span className="text-xs text-[var(--player-text-muted)] tabular-nums">
+              {formatDurationMs(mix.durationMs)}
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      {canOpenActions ? (
+        <button
+          type="button"
+          data-no-long-press="true"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            openActions();
+          }}
+          aria-label={`More options for ${title}`}
+          className="ml-1 flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[var(--player-text-muted)] transition-colors active:bg-[var(--player-pressed)] active:text-[var(--player-text-primary)]"
+        >
+          <MoreVertical size={17} />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function MobilePlaylistTrackRow({
+  row,
+  idx,
+  playlist,
+  isThisPlaying,
+  activeAndPlaying,
+  onActivate,
+  onOpenItemActions,
+}) {
+  const title = row.mix?.name || row.mix?.projectName || row.name || 'Mix Track';
+  const unavailable = Boolean(row.unavailable || !row.mix);
+  const canOpenActions = typeof onOpenItemActions === 'function';
+  const openActions = () => {
+    onOpenItemActions?.({
+      kind: 'playlist_mix',
+      mix: row.mix || { id: row.mixId || row.id, name: title },
+      sourcePlaylistId: playlist?.id,
+      sourcePlaylistItemId: row.id,
+      unavailable,
+      origin: 'drilled_playlist',
+    });
+  };
+  const { handlers: longPressHandlers, isPressing } = useLongPress(openActions, {
+    disabled: !canOpenActions,
+  });
+
+  return (
+    <div
+      data-active={isThisPlaying ? 'true' : 'false'}
+      data-pressing={isPressing ? 'true' : 'false'}
+      className={`player-longpress relative flex min-h-[54px] items-center justify-between pl-4 ${
+        canOpenActions ? 'pr-2' : 'pr-4'
+      } transition-colors ${
+        isThisPlaying ? 'bg-[var(--player-row-active)]' : 'hover:bg-[var(--player-hover)]'
+      }`}
+      {...longPressHandlers}
+    >
+      <div
+        onClick={() => {
+          if (!unavailable) onActivate();
+        }}
+        onKeyDown={(event) => {
+          if (!unavailable) triggerOnActivate(event, onActivate);
+        }}
+        className={`flex min-h-[54px] min-w-0 flex-1 items-center justify-between py-2 ${
+          unavailable ? 'cursor-default opacity-55' : 'cursor-pointer active:bg-[var(--player-pressed)]'
+        }`}
+        role="button"
+        tabIndex={0}
+      >
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <div className="flex w-5 shrink-0 items-center justify-start">
+            {activeAndPlaying ? (
+              <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
+                <span className="player-eq-bar" />
+                <span className="player-eq-bar" />
+                <span className="player-eq-bar" />
+              </span>
+            ) : (
+              <span className={`truncate text-xs font-medium tabular-nums ${
+                isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
+              }`}>
+                {idx + 1}
+              </span>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className={`truncate text-[15px] leading-5 font-semibold ${
+              isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
+            }`}>
+              {title}
+            </div>
+            <div className="mt-0.5 truncate text-xs leading-4 text-[var(--player-text-secondary)]">
+              {unavailable ? 'Unavailable mix' : (row.mix?.showName || 'Playlist item')}
+            </div>
+          </div>
+        </div>
+
+        <div className="shrink-0 ml-3 min-w-[34px] text-right">
+          <span className={`text-xs tabular-nums ${
+            isThisPlaying ? 'text-[var(--player-accent-text)] font-medium' : 'text-[var(--player-text-muted)]'
+          }`}>
+            {formatDurationMs(row.mix?.durationMs)}
+          </span>
+        </div>
+      </div>
+
+      {canOpenActions ? (
+        <button
+          type="button"
+          data-no-long-press="true"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            openActions();
+          }}
+          aria-label={`More options for ${title}`}
+          className="ml-1 flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[var(--player-text-muted)] transition-colors active:bg-[var(--player-pressed)] active:text-[var(--player-text-primary)]"
+        >
+          <MoreVertical size={17} />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function MobileHeroTitleLongPress({ onLongPress, disabled = false, children }) {
+  const { handlers, isPressing } = useLongPress(onLongPress, { disabled });
+  return (
+    <div
+      data-pressing={isPressing ? 'true' : 'false'}
+      className="player-longpress rounded-xl -mx-1.5 px-1.5 py-0.5"
+      {...handlers}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function MobileLibraryTab({
   loading = false,
   playlists = [],
@@ -53,6 +351,8 @@ export function MobileLibraryTab({
   onPlayLibraryMix,
   onPlayPlaylistRow,
   onOpenUserMenu,
+  onOpenItemActions = null,
+  onOpenCreateSheet = null,
   drilledPlaylistId = undefined,
   onDrilledPlaylistChange = null,
   drilledFolderId = undefined,
@@ -133,29 +433,13 @@ export function MobileLibraryTab({
     });
     const subtitle = countParts.length > 0 ? `Folder · ${countParts.join(' · ')}` : 'Folder';
     return (
-      <div
+      <MobileLibraryFolderRow
         key={folder.id}
-        onClick={() => openFolder(folder)}
-        onKeyDown={(event) => triggerOnActivate(event, () => openFolder(folder))}
-        className="flex min-h-[64px] items-center justify-between px-4 py-3 hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)] transition-colors cursor-pointer"
-        role="button"
-        tabIndex={0}
-      >
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)]">
-            <Folder size={20} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold text-[var(--player-text-primary)]">
-              {folder.name}
-            </div>
-            <div className="truncate text-xs text-[var(--player-text-secondary)] mt-0.5 tabular-nums">
-              {subtitle}
-            </div>
-          </div>
-        </div>
-        <ChevronRight size={18} className="shrink-0 text-[var(--player-text-muted)]" />
-      </div>
+        folder={folder}
+        subtitle={subtitle}
+        onOpen={openFolder}
+        onOpenItemActions={onOpenItemActions}
+      />
     );
   };
 
@@ -169,29 +453,13 @@ export function MobileLibraryTab({
       `${count} ${count === 1 ? 'mix' : 'mixes'}`,
     ];
     return (
-      <div
+      <MobileLibraryPlaylistRow
         key={playlist.id}
-        onClick={() => setDrilledPlaylist(playlist)}
-        onKeyDown={(event) => triggerOnActivate(event, () => setDrilledPlaylist(playlist))}
-        className="flex min-h-[64px] items-center justify-between px-4 py-3 hover:bg-[var(--player-hover)] active:bg-[var(--player-pressed)] transition-colors cursor-pointer"
-        role="button"
-        tabIndex={0}
-      >
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)]">
-            <ListMusic size={20} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold text-[var(--player-text-primary)]">
-              {playlist.name}
-            </div>
-            <div className="truncate text-xs text-[var(--player-text-secondary)] mt-0.5 tabular-nums">
-              {subtitleParts.join(' · ')}
-            </div>
-          </div>
-        </div>
-        <ChevronRight size={18} className="shrink-0 text-[var(--player-text-muted)]" />
-      </div>
+        playlist={playlist}
+        subtitle={subtitleParts.join(' · ')}
+        onOpen={setDrilledPlaylist}
+        onOpenItemActions={onOpenItemActions}
+      />
     );
   };
 
@@ -213,50 +481,15 @@ export function MobileLibraryTab({
       }
     };
     return (
-      <div
+      <MobileLibraryStandaloneMixRow
         key={mix.id}
-        onClick={handlePlay}
-        onKeyDown={(event) => triggerOnActivate(event, handlePlay)}
-        data-active={isThisPlaying ? 'true' : 'false'}
-        className={`flex min-h-[64px] items-center justify-between px-4 py-3 transition-colors cursor-pointer active:bg-[var(--player-pressed)] ${
-          isThisPlaying ? 'bg-[var(--player-row-active)]' : 'hover:bg-[var(--player-hover)]'
-        }`}
-        role="button"
-        tabIndex={0}
-      >
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] ${
-            isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-secondary)]'
-          }`}>
-            {activeAndPlaying ? (
-              <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
-                <span className="player-eq-bar" />
-                <span className="player-eq-bar" />
-                <span className="player-eq-bar" />
-              </span>
-            ) : (
-              <AudioLines size={18} />
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className={`truncate text-[15px] font-semibold ${
-              isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
-            }`}>
-              {mix.name || mix.projectName || 'Mix'}
-            </div>
-            <div className="truncate text-xs text-[var(--player-text-secondary)] mt-0.5">
-              {subtitle}
-            </div>
-          </div>
-        </div>
-        {mix.durationMs ? (
-          <div className="shrink-0 ml-3">
-            <span className="text-xs text-[var(--player-text-muted)] tabular-nums">
-              {formatDurationMs(mix.durationMs)}
-            </span>
-          </div>
-        ) : null}
-      </div>
+        mix={mix}
+        subtitle={subtitle}
+        isThisPlaying={isThisPlaying}
+        activeAndPlaying={activeAndPlaying}
+        onPlay={handlePlay}
+        onOpenItemActions={onOpenItemActions}
+      />
     );
   };
 
@@ -275,31 +508,49 @@ export function MobileLibraryTab({
     );
     const isPlaylistPlaying = isPlaylistActive && isPlaying;
     const backLabel = backLabelOverride || drilledFolder?.name || 'Your Library';
+    const openPlaylistOptions = () => {
+      onOpenItemActions?.({ kind: 'playlist', playlist: drilledPlaylist, origin: 'drilled_playlist' });
+    };
 
     return (
       <div className="flex-1 overflow-y-auto pb-36 select-none">
-        {/* Sticky Back Header: extends frosted surface edge-to-edge under status bar */}
-        <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
-          <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
+        {/* Sticky Back Header: exact RGB match with top of hero glow so zero seam appears */}
+        <div className="sticky top-0 z-20 bg-[var(--player-bg-hero-header)] pt-safe backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2 px-4 pt-2.5 pb-2">
             <button
               type="button"
               onClick={() => setDrilledPlaylist(null)}
-              className="inline-flex min-w-0 items-center gap-1 -ml-1.5 py-1 pr-2 text-sm font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+              className="inline-flex min-w-0 items-center gap-1 -ml-1.5 py-1.5 pr-2 text-sm font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
             >
               <ChevronLeft size={20} className="shrink-0" />
               <span className="truncate">{backLabel}</span>
             </button>
+            {onOpenItemActions ? (
+              <button
+                type="button"
+                onClick={openPlaylistOptions}
+                aria-label={`More options for ${drilledPlaylist.name}`}
+                className="flex h-9 w-9 -mr-1.5 shrink-0 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:bg-[var(--player-pressed)] transition-colors"
+              >
+                <MoreVertical size={19} />
+              </button>
+            ) : null}
           </div>
         </div>
 
         {/* Editorial Typographic Playlist Hero (Zero Fake Artwork) */}
         <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
-          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
-            Playlist
-          </div>
-          <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)] break-words">
-            {drilledPlaylist.name}
-          </h1>
+          <MobileHeroTitleLongPress
+            onLongPress={openPlaylistOptions}
+            disabled={!onOpenItemActions}
+          >
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
+              Playlist
+            </div>
+            <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)] break-words">
+              {drilledPlaylist.name}
+            </h1>
+          </MobileHeroTitleLongPress>
           <div className="mt-2 flex items-center justify-between gap-3">
             <p className="min-w-0 truncate text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
               {metaText}
@@ -366,56 +617,22 @@ export function MobileLibraryTab({
               );
               const activeAndPlaying = isThisPlaying && isPlaying;
               return (
-                <div
+                <MobilePlaylistTrackRow
                   key={row.id}
-                  onClick={() => {
+                  row={row}
+                  idx={idx}
+                  playlist={drilledPlaylist}
+                  isThisPlaying={isThisPlaying}
+                  activeAndPlaying={activeAndPlaying}
+                  onActivate={() => {
                     if (isThisPlaying && onTogglePlay) {
                       onTogglePlay();
                     } else {
                       onPlayPlaylistRow(row, drilledPlaylist, idx);
                     }
                   }}
-                  data-active={isThisPlaying ? 'true' : 'false'}
-                  className={`relative flex min-h-[54px] items-center justify-between px-4 py-2 transition-colors cursor-pointer active:bg-[var(--player-pressed)] ${
-                    isThisPlaying ? 'bg-[var(--player-row-active)]' : 'hover:bg-[var(--player-hover)]'
-                  }`}
-                  role="button"
-                  tabIndex={0}
-                >
-                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <div className="flex w-5 shrink-0 items-center justify-start">
-                      {activeAndPlaying ? (
-                        <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
-                          <span className="player-eq-bar" />
-                          <span className="player-eq-bar" />
-                          <span className="player-eq-bar" />
-                        </span>
-                      ) : (
-                        <span className={`truncate text-xs font-medium tabular-nums ${
-                          isThisPlaying ? 'text-[var(--player-accent-text)] font-semibold' : 'text-[var(--player-text-secondary)]'
-                        }`}>
-                          {idx + 1}
-                        </span>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className={`truncate text-[15px] leading-5 font-semibold ${
-                        isThisPlaying ? 'text-[var(--player-accent-text)]' : 'text-[var(--player-text-primary)]'
-                      }`}>
-                        {row.mix?.name || row.mix?.projectName || row.name || 'Mix Track'}
-                      </div>
-                      <div className="mt-0.5 truncate text-xs leading-4 text-[var(--player-text-secondary)]">
-                        {row.mix?.showName || 'Playlist item'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 ml-3">
-                    <span className="text-xs text-[var(--player-text-muted)] tabular-nums">
-                      {formatDurationMs(row.mix?.durationMs)}
-                    </span>
-                  </div>
-                </div>
+                  onOpenItemActions={onOpenItemActions}
+                />
               );
             })}
           </div>
@@ -437,31 +654,61 @@ export function MobileLibraryTab({
     });
     const metaText = countParts.length > 0 ? countParts.join(' · ') : 'Empty folder';
     const hasItems = childFolders.length > 0 || childPlaylists.length > 0 || childMixes.length > 0;
+    const openFolderOptions = () => {
+      onOpenItemActions?.({ kind: 'folder', folder: drilledFolder, origin: 'drilled_folder' });
+    };
 
     return (
       <div className="flex-1 overflow-y-auto pb-36 select-none">
-        {/* Sticky Back Header: extends frosted surface edge-to-edge under status bar */}
-        <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
-          <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
+        {/* Sticky Back Header: exact RGB match with top of hero glow so zero seam appears */}
+        <div className="sticky top-0 z-20 bg-[var(--player-bg-hero-header)] pt-safe backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2 px-4 pt-2.5 pb-2">
             <button
               type="button"
               onClick={() => navigateBackFromFolder(drilledFolder)}
-              className="inline-flex min-w-0 items-center gap-1 -ml-1.5 py-1 pr-2 text-sm font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+              className="inline-flex min-w-0 items-center gap-1 -ml-1.5 py-1.5 pr-2 text-sm font-semibold text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
             >
               <ChevronLeft size={20} className="shrink-0" />
               <span className="truncate">{backLabel}</span>
             </button>
+            <div className="flex shrink-0 items-center gap-1 -mr-1.5">
+              {onOpenCreateSheet ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenCreateSheet(drilledFolder)}
+                  aria-label="Create in folder"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+                >
+                  <Plus size={18} />
+                </button>
+              ) : null}
+              {onOpenItemActions ? (
+                <button
+                  type="button"
+                  onClick={openFolderOptions}
+                  aria-label={`More options for ${drilledFolder.name}`}
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:bg-[var(--player-pressed)] transition-colors"
+                >
+                  <MoreVertical size={19} />
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
 
         {/* Editorial Typographic Folder Hero */}
         <section className="player-hero-surface border-b border-[var(--player-border-subtle)] px-4 pt-4 pb-4">
-          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
-            Folder
-          </div>
-          <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)] break-words">
-            {drilledFolder.name}
-          </h1>
+          <MobileHeroTitleLongPress
+            onLongPress={openFolderOptions}
+            disabled={!onOpenItemActions}
+          >
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
+              Folder
+            </div>
+            <h1 className="mt-1 text-3xl font-extrabold leading-tight tracking-[-0.02em] text-[var(--player-text-primary)] break-words">
+              {drilledFolder.name}
+            </h1>
+          </MobileHeroTitleLongPress>
           <p className="mt-1.5 text-xs font-medium text-[var(--player-text-secondary)] tabular-nums">
             {metaText}
           </p>
@@ -508,44 +755,54 @@ export function MobileLibraryTab({
       {/* Top Header: extends frosted surface edge-to-edge under status bar */}
       <div className="sticky top-0 z-20 bg-[var(--player-bg-canvas-translucent)] pt-safe backdrop-blur-md border-b border-[var(--player-border-subtle)]">
         <div className="px-4 pt-3 pb-3 space-y-3">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onOpenUserMenu}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
-            aria-label="User Menu"
-          >
-            <CircleUserRound size={20} />
-          </button>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">Your Library</h1>
-        </div>
-
-        {/* Category Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hidden py-0.5">
-          {[
-            { id: 'all', label: 'All' },
-            { id: 'playlists', label: 'Playlists' },
-            { id: 'folders', label: 'Folders' },
-          ].map((pill) => {
-            const active = activeFilter === pill.id;
-            return (
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onOpenUserMenu}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+              aria-label="User Menu"
+            >
+              <CircleUserRound size={20} />
+            </button>
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--player-text-primary)]">Your Library</h1>
+            {onOpenCreateSheet ? (
               <button
-                key={pill.id}
                 type="button"
-                data-active={active ? 'true' : 'false'}
-                aria-pressed={active}
-                onClick={() => setActiveFilter(pill.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors shrink-0 ${
-                  active
-                    ? 'bg-[var(--player-pill-active-bg)] text-[var(--player-pill-active-fg)]'
-                    : 'border border-[var(--player-border-subtle)] bg-[var(--player-pill-bg)] text-[var(--player-pill-fg)] hover:text-[var(--player-text-primary)]'
-                }`}
+                onClick={() => onOpenCreateSheet(null)}
+                className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] active:scale-95 transition-all"
+                aria-label="Create"
               >
-                {pill.label}
+                <Plus size={19} />
               </button>
-            );
-          })}
-        </div>
+            ) : null}
+          </div>
+
+          {/* Category Pills */}
+          <div className="flex items-center gap-2 overflow-x-auto scrollbar-hidden py-0.5">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'playlists', label: 'Playlists' },
+              { id: 'folders', label: 'Folders' },
+            ].map((pill) => {
+              const active = activeFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  data-active={active ? 'true' : 'false'}
+                  aria-pressed={active}
+                  onClick={() => setActiveFilter(pill.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors shrink-0 ${
+                    active
+                      ? 'bg-[var(--player-pill-active-bg)] text-[var(--player-pill-active-fg)]'
+                      : 'border border-[var(--player-border-subtle)] bg-[var(--player-pill-bg)] text-[var(--player-pill-fg)] hover:text-[var(--player-text-primary)]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

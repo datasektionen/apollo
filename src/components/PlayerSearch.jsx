@@ -24,6 +24,9 @@ import {
 } from '../utils/playerSearch';
 import { formatDurationMs } from '../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../utils/naming';
+import { useLongPress } from '../hooks/useLongPress';
+
+const LONG_PRESSABLE_SEARCH_TYPES = new Set(['song', 'mix', 'playlist', 'folder']);
 
 const TYPE_ICONS = {
   show: Clapperboard,
@@ -47,12 +50,21 @@ function ResultRow({
   showType = true,
   onSelect,
   onPlay,
+  onItemLongPress = null,
 }) {
+  const canLongPress = Boolean(onItemLongPress && LONG_PRESSABLE_SEARCH_TYPES.has(item?.type));
+  const { handlers: longPressHandlers, isPressing } = useLongPress(
+    () => onItemLongPress?.(item),
+    { disabled: !canLongPress }
+  );
+
   return (
     <div
-      className={`group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors ${
+      data-pressing={canLongPress ? (isPressing ? 'true' : 'false') : undefined}
+      className={`${canLongPress ? 'player-longpress ' : ''}group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors ${
         active ? 'bg-[var(--player-bg-elevated)]' : 'hover:bg-[var(--player-hover)]'
       }`}
+      {...longPressHandlers}
     >
       <button
         type="button"
@@ -78,6 +90,7 @@ function ResultRow({
         {onPlay && (item.type === 'song' || item.type === 'mix') ? (
           <button
             type="button"
+            data-no-long-press="true"
             onClick={(event) => {
               event.stopPropagation();
               onPlay(item);
@@ -285,7 +298,7 @@ export function PlayerSearchBar({
   );
 }
 
-function SearchSection({ title, items, onShowAll, onSelect, onPlay }) {
+function SearchSection({ title, items, onShowAll, onSelect, onPlay, onItemLongPress = null }) {
   if (!items?.length) return null;
   return (
     <section className="space-y-2">
@@ -303,14 +316,59 @@ function SearchSection({ title, items, onShowAll, onSelect, onPlay }) {
       </div>
       <div className="space-y-0.5">
         {items.slice(0, 5).map((item) => (
-          <ResultRow key={item.id} item={item} onSelect={onSelect} onPlay={onPlay} />
+          <ResultRow
+            key={item.id}
+            item={item}
+            onSelect={onSelect}
+            onPlay={onPlay}
+            onItemLongPress={onItemLongPress}
+          />
         ))}
       </div>
     </section>
   );
 }
 
-function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay }) {
+function CreditInvolvementRow({ row, title, item, song, onSelect, onPlay, onItemLongPress = null }) {
+  const canLongPress = Boolean(onItemLongPress && song && LONG_PRESSABLE_SEARCH_TYPES.has(song.type));
+  const { handlers: longPressHandlers, isPressing } = useLongPress(
+    () => onItemLongPress?.(song),
+    { disabled: !canLongPress }
+  );
+
+  return (
+    <div
+      data-pressing={canLongPress ? (isPressing ? 'true' : 'false') : undefined}
+      className={`${canLongPress ? 'player-longpress ' : ''}grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-[var(--player-hover)] transition-colors`}
+      {...longPressHandlers}
+    >
+      <button
+        type="button"
+        className="min-w-0 text-left"
+        onClick={() => item && onSelect(item)}
+        disabled={!item}
+      >
+        <div className="truncate text-sm font-medium text-[var(--player-text-primary)]">{title}</div>
+        <div className="truncate text-xs text-[var(--player-text-secondary)]">
+          {[row.roleLabel, row.contributionLabel, row.showName].filter(Boolean).join(' · ')}
+        </div>
+      </button>
+      {song ? (
+        <button
+          type="button"
+          data-no-long-press="true"
+          onClick={() => onPlay?.(song)}
+          className="justify-self-end rounded-full p-1.5 text-[var(--player-text-secondary)] hover:bg-[var(--player-pressed)] hover:text-[var(--player-accent-text)] transition-colors"
+          title={`Play ${song.title}`}
+        >
+          <Play size={14} className="fill-current" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay, onItemLongPress = null }) {
   const payload = credit?.payload || credit;
   const involvements = payload?.involvements || [];
   return (
@@ -354,37 +412,67 @@ function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay }) {
                 payload: { id: row.showId, name: row.showName },
               } : null);
               return (
-                <div
+                <CreditInvolvementRow
                   key={`${row.roleKey}:${row.projectId}:${row.showId}:${row.contributionLabel}:${index}`}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-[var(--player-hover)] transition-colors"
-                >
-                  <button
-                    type="button"
-                    className="min-w-0 text-left"
-                    onClick={() => item && onSelect(item)}
-                    disabled={!item}
-                  >
-                    <div className="truncate text-sm font-medium text-[var(--player-text-primary)]">{title}</div>
-                    <div className="truncate text-xs text-[var(--player-text-secondary)]">
-                      {[row.roleLabel, row.contributionLabel, row.showName].filter(Boolean).join(' · ')}
-                    </div>
-                  </button>
-                  {song ? (
-                    <button
-                      type="button"
-                      onClick={() => onPlay?.(song)}
-                      className="justify-self-end rounded-full p-1.5 text-[var(--player-text-secondary)] hover:bg-[var(--player-pressed)] hover:text-[var(--player-accent-text)] transition-colors"
-                      title={`Play ${song.title}`}
-                    >
-                      <Play size={14} className="fill-current" />
-                    </button>
-                  ) : null}
-                </div>
+                  row={row}
+                  title={title}
+                  item={item}
+                  song={song}
+                  onSelect={onSelect}
+                  onPlay={onPlay}
+                  onItemLongPress={onItemLongPress}
+                />
               );
             })}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function TopResultCard({ item, onSelect, onPlay, onItemLongPress = null }) {
+  const canLongPress = Boolean(onItemLongPress && LONG_PRESSABLE_SEARCH_TYPES.has(item?.type));
+  const { handlers: longPressHandlers, isPressing } = useLongPress(
+    () => onItemLongPress?.(item),
+    { disabled: !canLongPress }
+  );
+
+  return (
+    <div
+      data-pressing={canLongPress ? (isPressing ? 'true' : 'false') : undefined}
+      className={`${canLongPress ? 'player-longpress ' : ''}player-hero-surface flex w-full max-w-lg items-center justify-between gap-4 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] p-5 transition-colors hover:border-[var(--player-accent-border)]`}
+      {...longPressHandlers}
+    >
+      <button
+        type="button"
+        onClick={() => onSelect(item)}
+        className="min-w-0 flex-1 text-left"
+      >
+        <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
+          {PLAYER_SEARCH_TYPE_LABELS[item.type] || item.type}
+        </div>
+        <div className="mt-1 truncate text-2xl font-extrabold tracking-tight text-[var(--player-text-primary)]">
+          {item.title}
+        </div>
+        {item.subtitle ? (
+          <div className="mt-1 truncate text-sm text-[var(--player-text-secondary)]">
+            {item.subtitle}
+          </div>
+        ) : null}
+      </button>
+      {(item.type === 'song' || item.type === 'mix') && onPlay ? (
+        <button
+          type="button"
+          data-no-long-press="true"
+          onClick={() => onPlay(item)}
+          className="player-play-cta flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
+          title={`Play ${item.title}`}
+          aria-label={`Play ${item.title}`}
+        >
+          <Play size={18} className="fill-current translate-x-0.5" />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -401,6 +489,7 @@ export function PlayerSearchResults({
   onTypeChange,
   onSelect,
   onPlay,
+  onItemLongPress = null,
 }) {
   const [selectedCredit, setSelectedCredit] = useState(null);
   const visible = filterResultsByType(results, activeType);
@@ -447,6 +536,7 @@ export function PlayerSearchResults({
         }}
         onSelect={handleSelect}
         onPlay={onPlay}
+        onItemLongPress={onItemLongPress}
       />
     );
   }
@@ -505,49 +595,25 @@ export function PlayerSearchResults({
             {visible.topResult ? (
               <section className="space-y-2">
                 <h3 className="text-base font-bold tracking-tight text-[var(--player-text-primary)]">Top result</h3>
-                <div className="player-hero-surface flex w-full max-w-lg items-center justify-between gap-4 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-elevated)] p-5 transition-colors hover:border-[var(--player-accent-border)]">
-                  <button
-                    type="button"
-                    onClick={() => handleSelect(visible.topResult)}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-accent-text)]">
-                      {PLAYER_SEARCH_TYPE_LABELS[visible.topResult.type] || visible.topResult.type}
-                    </div>
-                    <div className="mt-1 truncate text-2xl font-extrabold tracking-tight text-[var(--player-text-primary)]">
-                      {visible.topResult.title}
-                    </div>
-                    {visible.topResult.subtitle ? (
-                      <div className="mt-1 truncate text-sm text-[var(--player-text-secondary)]">
-                        {visible.topResult.subtitle}
-                      </div>
-                    ) : null}
-                  </button>
-                  {(visible.topResult.type === 'song' || visible.topResult.type === 'mix') && onPlay ? (
-                    <button
-                      type="button"
-                      onClick={() => onPlay(visible.topResult)}
-                      className="player-play-cta flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
-                      title={`Play ${visible.topResult.title}`}
-                      aria-label={`Play ${visible.topResult.title}`}
-                    >
-                      <Play size={18} className="fill-current translate-x-0.5" />
-                    </button>
-                  ) : null}
-                </div>
+                <TopResultCard
+                  item={visible.topResult}
+                  onSelect={handleSelect}
+                  onPlay={onPlay}
+                  onItemLongPress={onItemLongPress}
+                />
               </section>
             ) : null}
-            <SearchSection title="Songs" items={results.byType.songs} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.SONGS)} onSelect={handleSelect} onPlay={onPlay} />
+            <SearchSection title="Songs" items={results.byType.songs} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.SONGS)} onSelect={handleSelect} onPlay={onPlay} onItemLongPress={onItemLongPress} />
             <SearchSection title="Shows" items={results.byType.shows} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.SHOWS)} onSelect={handleSelect} />
-            <SearchSection title="Mixes" items={results.byType.mixes} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.MIXES)} onSelect={handleSelect} onPlay={onPlay} />
-            <SearchSection title="Playlists" items={results.byType.playlists} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.PLAYLISTS)} onSelect={handleSelect} />
-            <SearchSection title="Folders" items={results.byType.folders} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.FOLDERS)} onSelect={handleSelect} />
+            <SearchSection title="Mixes" items={results.byType.mixes} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.MIXES)} onSelect={handleSelect} onPlay={onPlay} onItemLongPress={onItemLongPress} />
+            <SearchSection title="Playlists" items={results.byType.playlists} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.PLAYLISTS)} onSelect={handleSelect} onItemLongPress={onItemLongPress} />
+            <SearchSection title="Folders" items={results.byType.folders} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.FOLDERS)} onSelect={handleSelect} onItemLongPress={onItemLongPress} />
             <SearchSection title="Credits" items={results.byType.credits} onShowAll={() => onTypeChange?.(PLAYER_SEARCH_TYPES.CREDITS)} onSelect={handleSelect} />
           </div>
         ) : (
           <div className="space-y-0.5">
             {visible.all.map((item) => (
-              <ResultRow key={item.id} item={item} onSelect={handleSelect} onPlay={onPlay} />
+              <ResultRow key={item.id} item={item} onSelect={handleSelect} onPlay={onPlay} onItemLongPress={onItemLongPress} />
             ))}
           </div>
         )}

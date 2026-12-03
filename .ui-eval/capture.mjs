@@ -410,6 +410,44 @@ function createFixtureData() {
             ],
           },
           {
+            id: 'track-soprano',
+            name: 'Soprano',
+            role: 'choir',
+            muted: false,
+            solo: false,
+            volume: 100,
+            pan: -0.35,
+            clips: [
+              {
+                id: 'clip-soprano',
+                blobId: 'stub-wav',
+                timelineStartMs: 0,
+                cropStartMs: 0,
+                cropEndMs: durationMs,
+                sourceDurationMs: durationMs,
+              },
+            ],
+          },
+          {
+            id: 'track-alto',
+            name: 'Alto',
+            role: 'choir',
+            muted: false,
+            solo: false,
+            volume: 100,
+            pan: -0.15,
+            clips: [
+              {
+                id: 'clip-alto',
+                blobId: 'stub-wav',
+                timelineStartMs: 0,
+                cropStartMs: 0,
+                cropEndMs: durationMs,
+                sourceDurationMs: durationMs,
+              },
+            ],
+          },
+          {
             id: 'track-tenor',
             name: 'Tenor',
             role: 'choir',
@@ -429,8 +467,46 @@ function createFixtureData() {
             ],
           },
           {
+            id: 'track-bass',
+            name: 'Bass',
+            role: 'choir',
+            muted: false,
+            solo: false,
+            volume: 100,
+            pan: 0.4,
+            clips: [
+              {
+                id: 'clip-bass',
+                blobId: 'stub-wav',
+                timelineStartMs: 0,
+                cropStartMs: 0,
+                cropEndMs: durationMs,
+                sourceDurationMs: durationMs,
+              },
+            ],
+          },
+          {
+            id: 'track-lead',
+            name: 'Lead Vocal',
+            role: 'lead',
+            muted: false,
+            solo: false,
+            volume: 100,
+            pan: 0,
+            clips: [
+              {
+                id: 'clip-lead',
+                blobId: 'stub-wav',
+                timelineStartMs: 0,
+                cropStartMs: 0,
+                cropEndMs: durationMs,
+                sourceDurationMs: durationMs,
+              },
+            ],
+          },
+          {
             id: 'track-band',
-            name: 'Band',
+            name: 'Pit Orchestra',
             role: 'instrument',
             muted: false,
             solo: false,
@@ -450,8 +526,12 @@ function createFixtureData() {
         ],
         trackTree: [
           { id: 'node-metro', kind: 'track', parentId: null, order: 0, trackId: 'track-metronome' },
-          { id: 'node-tenor', kind: 'track', parentId: null, order: 1, trackId: 'track-tenor' },
-          { id: 'node-band', kind: 'track', parentId: null, order: 2, trackId: 'track-band' },
+          { id: 'node-soprano', kind: 'track', parentId: null, order: 1, trackId: 'track-soprano' },
+          { id: 'node-alto', kind: 'track', parentId: null, order: 2, trackId: 'track-alto' },
+          { id: 'node-tenor', kind: 'track', parentId: null, order: 3, trackId: 'track-tenor' },
+          { id: 'node-bass', kind: 'track', parentId: null, order: 4, trackId: 'track-bass' },
+          { id: 'node-lead', kind: 'track', parentId: null, order: 5, trackId: 'track-lead' },
+          { id: 'node-band', kind: 'track', parentId: null, order: 6, trackId: 'track-band' },
         ],
         lyrics: snapshotLyrics,
       },
@@ -833,6 +913,26 @@ async function installApiMocks(page, fixtures) {
       });
     }
 
+    if (p === '/api/player/mixes' && req.method() === 'POST') {
+      let body = {};
+      try {
+        body = req.postDataJSON() || {};
+      } catch {
+        body = {};
+      }
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          mix: {
+            id: 'mix-eval-created',
+            ownerUserId: 'user-johan',
+            ...body,
+          },
+        }),
+      });
+    }
+
     if (p === '/api/player/search/credits') {
       return route.fulfill({
         status: 200,
@@ -1157,15 +1257,95 @@ async function captureMobile(browser, fixtures, errors) {
   const homeMobilePath = path.join(OUTPUT_DIR, 'home-mobile.png');
   await page.screenshot({ path: homeMobilePath, type: 'png', fullPage: false });
 
-  // Playlist Mobile view
+  // Long-press Home song ("I've Got a Dream") to capture Mobile Item Action Sheet
+  await page.locator("text=I've Got a Dream").first().evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      pointerId: 1,
+      pointerType: 'touch',
+      isPrimary: true,
+      button: 0,
+    };
+    el.dispatchEvent(new PointerEvent('pointerdown', init));
+  });
+  await page.waitForSelector('div[role="dialog"][aria-label*="I\'ve Got a Dream"]', { timeout: 5000 });
+  await waitForStableRender(page);
+
+  const mobileActionSongPath = path.join(OUTPUT_DIR, 'mobile-action-sheet-song.png');
+  await page.screenshot({ path: mobileActionSongPath, type: 'png', fullPage: false });
+
+  // Open Create Mix from the Action Sheet -> Step 1 (Choose mix type)
+  await page.locator('div[role="dialog"] button', { hasText: 'Create mix' }).first().click();
+  await page.waitForSelector('div[role="dialog"][aria-label="Create mix"]');
+  await page.waitForSelector('text=Part-mix');
+  await waitForStableRender(page);
+
+  const mobileCreateMixTypePath = path.join(OUTPUT_DIR, 'mobile-create-mix-type.png');
+  await page.screenshot({ path: mobileCreateMixTypePath, type: 'png', fullPage: false });
+
+  // Step 2: Part-mix (Instruments / Leads / Choirs)
+  await page.locator('div[role="dialog"][aria-label="Create mix"] button', { hasText: 'Part-mix' }).click();
+  await page.waitForSelector('text=Soprano');
+  await waitForStableRender(page);
+
+  const mobileCreateMixPartPath = path.join(OUTPUT_DIR, 'mobile-create-mix-part.png');
+  await page.screenshot({ path: mobileCreateMixPartPath, type: 'png', fullPage: false });
+
+  // Step 3: Details (Name + Save to Library/Playlists + New playlist)
+  await page.locator('div[role="dialog"][aria-label="Create mix"] button', { hasText: 'Tenor' }).click();
+  await page.waitForSelector('#mobile-create-mix-name');
+  await waitForStableRender(page);
+
+  const mobileCreateMixDetailsPath = path.join(OUTPUT_DIR, 'mobile-create-mix-details.png');
+  await page.screenshot({ path: mobileCreateMixDetailsPath, type: 'png', fullPage: false });
+
+  // Close Create Mix sheet cleanly
+  await page.locator('button[aria-label="Close create mix"]').click();
+  await page.waitForTimeout(200);
+
+  // Library root Mobile view (showing '+' create button in header)
   await page.locator('nav[aria-label="Mobile Navigation"] button', { hasText: 'Your Library' }).click();
   await page.waitForSelector('text=Johan Practice 2026');
+  await waitForStableRender(page);
+
+  const libraryMobilePath = path.join(OUTPUT_DIR, 'library-mobile.png');
+  await page.screenshot({ path: libraryMobilePath, type: 'png', fullPage: false });
+
+  // Playlist Mobile view
   await page.locator('text=Johan Practice 2026').first().click();
   await page.waitForSelector("text=2.0 - I've Got a Dream - Tenor");
   await waitForStableRender(page);
 
   const playlistMobilePath = path.join(OUTPUT_DIR, 'playlist-mobile.png');
   await page.screenshot({ path: playlistMobilePath, type: 'png', fullPage: false });
+
+  // Open Playlist Mix Action Sheet via long-press to capture full mix management sheet
+  await page.locator("text=2.0 - I've Got a Dream - Tenor").first().evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      pointerId: 2,
+      pointerType: 'touch',
+      isPrimary: true,
+      button: 0,
+    };
+    el.dispatchEvent(new PointerEvent('pointerdown', init));
+  });
+  await page.waitForSelector('div[role="dialog"][aria-label*="Tenor"]', { timeout: 5000 });
+  await waitForStableRender(page);
+
+  const mobileActionMixPath = path.join(OUTPUT_DIR, 'mobile-action-sheet-mix.png');
+  await page.screenshot({ path: mobileActionMixPath, type: 'png', fullPage: false });
+
+  await page.locator('button[aria-label="Close options"]').click();
+  await page.waitForTimeout(200);
 
   // Song Focus Mobile view
   await page.locator('[aria-label^="Now playing:"]').click();
@@ -1176,7 +1356,9 @@ async function captureMobile(browser, fixtures, errors) {
   await page.screenshot({ path: songMobilePath, type: 'png', fullPage: false });
 
   // Scrolled Mobile Now Playing showing Controls + non-scrollable Lyrics preview card
-  await page.locator('[data-lyrics-preview="true"]').scrollIntoViewIfNeeded();
+  await page.locator('[data-mobile-controls-card="true"]').evaluate((el) => {
+    el.scrollIntoView({ block: 'start', behavior: 'instant' });
+  });
   await page.waitForTimeout(350);
   await waitForStableRender(page);
 
@@ -1208,7 +1390,21 @@ async function captureMobile(browser, fixtures, errors) {
   await page.screenshot({ path: dawDashboardMobilePath, type: 'png', fullPage: false });
 
   await context.close();
-  return [homeMobilePath, playlistMobilePath, songMobilePath, controlsMobilePath, downloadMobilePath, adminMobilePath, dawDashboardMobilePath];
+  return [
+    homeMobilePath,
+    mobileActionSongPath,
+    mobileCreateMixTypePath,
+    mobileCreateMixPartPath,
+    mobileCreateMixDetailsPath,
+    libraryMobilePath,
+    playlistMobilePath,
+    mobileActionMixPath,
+    songMobilePath,
+    controlsMobilePath,
+    downloadMobilePath,
+    adminMobilePath,
+    dawDashboardMobilePath,
+  ];
 }
 
 async function main() {
