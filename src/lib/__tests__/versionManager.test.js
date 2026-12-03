@@ -22,8 +22,8 @@ describe('Version Manager', () => {
 
   it('detects when an update is available (soft update)', async () => {
     vi.spyOn(serverApi, 'fetchServerVersion').mockResolvedValue({
-      version: '1.2.0',
-      minSupportedVersion: '1.0.0',
+      version: '0.5.0',
+      minSupportedVersion: '0.4.0',
       minSupportedNativeBuild: 1,
       apkUrl: '/apollo.apk',
       releaseNotes: 'Performance improvements',
@@ -32,7 +32,7 @@ describe('Version Manager', () => {
     const status = await checkForUpdates();
     expect(status.isUpdateAvailable).toBe(true);
     expect(status.isForceUpdate).toBe(false);
-    expect(status.serverVersion).toBe('1.2.0');
+    expect(status.serverVersion).toBe('0.5.0');
   });
 
   it('detects when a force update is required', async () => {
@@ -89,8 +89,8 @@ describe('Version Manager', () => {
     try {
       // 1. Web version is newer, but native build is still supported -> OTA update
       vi.spyOn(serverApi, 'fetchServerVersion').mockResolvedValue({
-        version: '1.2.0',
-        minSupportedVersion: '1.0.0',
+        version: '0.5.0',
+        minSupportedVersion: '0.4.0',
         minSupportedNativeBuild: 1, // Current build is 1
         apkUrl: '/apollo.apk',
       });
@@ -101,8 +101,8 @@ describe('Version Manager', () => {
 
       // 2. Server requires a newer native build -> Native APK update required
       vi.spyOn(serverApi, 'fetchServerVersion').mockResolvedValue({
-        version: '1.2.0',
-        minSupportedVersion: '1.0.0',
+        version: '0.5.0',
+        minSupportedVersion: '0.4.0',
         minSupportedNativeBuild: 99, // Current build is < 99
         apkUrl: '/apollo.apk',
       });
@@ -123,8 +123,8 @@ describe('Version Manager', () => {
     window.location = { reload: reloadMock };
 
     vi.spyOn(serverApi, 'fetchServerVersion').mockResolvedValue({
-      version: '1.2.0',
-      minSupportedVersion: '1.0.0',
+      version: '0.5.0',
+      minSupportedVersion: '0.4.0',
       minSupportedNativeBuild: 1,
       apkUrl: '/apollo.apk',
     });

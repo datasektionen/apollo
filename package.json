@@ -1,6 +1,6 @@
 {
   "name": "apollo",
-  "version": "1.0.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev:web": "./scripts/dev-web.sh",

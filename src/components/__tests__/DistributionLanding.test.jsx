@@ -48,7 +48,7 @@ describe('DistributionLanding Component', () => {
 
     // No version in header
     const header = container.querySelector('header');
-    expect(header.textContent).not.toContain('v1.0.0');
+    expect(header.textContent).not.toContain('v0.4.0');
     expect(header.textContent).not.toContain('Open Web Player');
 
     // 3 main categories with bigger titles
