@@ -129,7 +129,7 @@ export default function Waveform({
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const [status, setStatus] = useState(() => (
-    hasZoomBitmap(bitmapKey || clipId, pixelsPerMs, cropStartMs) ? 'ready' : 'loading'
+    hasZoomBitmap(bitmapKey || clipId, pixelsPerMs, cropStartMs, color, stereo) ? 'ready' : 'loading'
   ));
   const [showLoadingPlaceholder, setShowLoadingPlaceholder] = useState(false);
   useEffect(() => {
@@ -173,7 +173,7 @@ export default function Waveform({
   prepareRef.current = () => {
     const surface = surfaceRef.current;
     if (!surface) return false;
-    const prepared = takeZoomBitmap(bitmapKey || clipId, scale, cropStartMs);
+    const prepared = takeZoomBitmap(bitmapKey || clipId, scale, cropStartMs, color, stereo);
     if (prepared) {
       pictureRef.current = picture;
       surface.setViewport(localLeft);
@@ -293,7 +293,7 @@ export default function Waveform({
       surfaceRef.current = surface;
       surface.setViewport(placementRef.current.left);
       surface.setReturnViewport(placementRef.current.returnLeft);
-      const prepared = takeZoomBitmap(bitmapKey || clipId, draw.scale, draw.cropStartMs);
+      const prepared = takeZoomBitmap(bitmapKey || clipId, draw.scale, draw.cropStartMs, draw.color, draw.stereo);
       if (prepared) {
         surface.showPrepared({
           extentPx: draw.clipWidthPx, viewportWidthPx: measured.viewportWidthPx,

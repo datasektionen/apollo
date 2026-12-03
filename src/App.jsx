@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import useStore from './store/useStore';
+import { useIsMobile } from './hooks/useIsMobile';
 import Editor from './components/Editor';
 import HostedLogin from './components/HostedLogin';
 import HostedDashboard from './components/HostedDashboard';
@@ -8,14 +9,19 @@ import PlayerDashboard from './components/PlayerDashboard';
 import AdminPanel from './components/AdminPanel';
 import ProfileDialog from './components/ProfileDialog';
 import LoadProgressDialog from './components/LoadProgressDialog';
+import DistributionLanding from './components/DistributionLanding';
+import UpdateNotificationModal from './components/UpdateNotificationModal';
+import './styles/player-theme.css';
+import { isStandaloneApp } from './utils/platform';
 import { audioManager } from './lib/audioManager';
 import { importFromZIP } from './lib/projectPortability';
 import { deleteProject as deleteCachedProject, getMediaBlob, saveRemoteProjectMeta, storeMediaBlob } from './lib/db';
 import { prepareMediaForImportSource } from './lib/mediaEncoding';
 import { registerAndUploadMediaBlob } from './lib/mediaUpload';
-import { normalizeProjectName } from './utils/naming';
+import { normalizeProjectName, suggestNextUniqueMusicalNumber } from './utils/naming';
 import { createId } from './utils/id';
 import { installNativeDragGuard } from './utils/nativeDrag';
+import { isPageUnloading } from './utils/pageLifecycle';
 import {
   beginOidcLogin,
   bootstrapServerProject,
@@ -51,6 +57,7 @@ import {
   updateLoadProgress,
   withLoadStep,
 } from './lib/loadProgress';
+import { sweepExpiredOfflineStorage } from './lib/offlineStorage';
 
 function collectBlobIds(project) {
   const ids = new Set();
@@ -101,24 +108,27 @@ function remapProjectBlobIds(project, idMap) {
 
 function AdminAccessDenied({ onBack, onLogout }) {
   return (
-    <div className="flex h-full w-full items-center justify-center bg-gray-900 px-6 text-white">
-      <div className="w-full max-w-md rounded-2xl border border-gray-700 bg-gray-800 p-6 shadow-2xl">
-        <h1 className="text-xl font-semibold">Admin access required</h1>
-        <p className="mt-2 text-sm text-gray-300">
+    <div
+      className="player-theme player-showcase-surface flex h-full w-full items-center justify-center bg-[var(--player-bg-canvas)] px-6 text-[var(--player-text-primary)]"
+      data-player-theme="dark-gold"
+    >
+      <div className="player-hero-surface w-full max-w-md rounded-2xl border border-[var(--player-border-default)] bg-[var(--player-bg-surface)] p-6 shadow-[var(--player-shadow-popover)]">
+        <h1 className="text-xl font-bold tracking-tight text-[var(--player-text-primary)]">Admin access required</h1>
+        <p className="mt-2 text-sm text-[var(--player-text-secondary)]">
           Your account does not have permission to open the admin page.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={onBack}
-            className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-500"
+            className="rounded-lg bg-[var(--player-accent)] px-4 py-2 text-sm font-bold text-[var(--player-accent-foreground)] transition-colors hover:bg-[var(--player-accent-hover)]"
           >
             Back to Apollo
           </button>
           <button
             type="button"
             onClick={onLogout}
-            className="rounded bg-gray-700 px-4 py-2 text-sm text-gray-100 hover:bg-gray-600"
+            className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-4 py-2 text-sm font-medium text-[var(--player-text-primary)] transition-colors hover:bg-[var(--player-hover)]"
           >
             Log out
           </button>
@@ -154,6 +164,7 @@ function DawProjectRoute({
   advancedMixSession,
   handleOpenServerProject,
   handleOpenAdvancedMix,
+  handleSwitchToNormalSession,
   handleBackToDashboard,
   handleSwitchToPlayerMode,
   handleSaveAdvancedMix,
@@ -162,16 +173,22 @@ function DawProjectRoute({
   const { projectId, mixId } = useParams();
   const navigate = useNavigate();
   const loadingKeyRef = useRef('');
+  const openProjectRef = useRef(handleOpenServerProject);
+  const openAdvancedMixRef = useRef(handleOpenAdvancedMix);
+  openProjectRef.current = handleOpenServerProject;
+  openAdvancedMixRef.current = handleOpenAdvancedMix;
+
+  const isReady = mixId
+    ? String(advancedMixSession?.mix?.id || '') === String(mixId)
+      && String(remoteEditorSession?.serverProjectId || '') === String(projectId)
+    : String(remoteEditorSession?.serverProjectId || '') === String(projectId)
+      && !advancedMixSession;
 
   useEffect(() => {
     if (!serverSession || !projectId) return;
 
     const currentKey = `${projectId}:${mixId || ''}`;
-    const isLoaded = mixId
-      ? advancedMixSession?.mix?.id === mixId && remoteEditorSession?.serverProjectId === projectId
-      : remoteEditorSession?.serverProjectId === projectId && !advancedMixSession;
-
-    if (isLoaded) {
+    if (isReady) {
       loadingKeyRef.current = currentKey;
       return;
     }
@@ -185,27 +202,36 @@ function DawProjectRoute({
       try {
         if (mixId) {
           const [myDevice, globalMixes] = await Promise.all([
-            fetchPlayerMyDevice(serverSession).catch(() => ({ myMixes: [] })),
+            fetchPlayerMyDevice(serverSession).catch(() => ({ mixes: [] })),
             fetchPlayerGlobalMixes(serverSession).catch(() => []),
           ]);
-          const allMixes = [...(myDevice?.myMixes || []), ...(globalMixes || [])];
+          const playlistMixes = Object.values(myDevice?.playlistItemsByPlaylistId || {})
+            .flat()
+            .map((item) => item?.mix)
+            .filter(Boolean);
+          const allMixes = [
+            ...(myDevice?.mixes || myDevice?.myMixes || []),
+            ...playlistMixes,
+            ...(globalMixes || []),
+          ];
           const found = allMixes.find((m) => String(m.id) === String(mixId));
           if (found) {
-            await handleOpenAdvancedMix(found);
+            await openAdvancedMixRef.current(found, { skipNavigate: true });
             return;
           }
           if (!cancelled) {
             console.warn('Advanced mix not found or private. Opening base project.');
-            navigate(`/daw/projects/${projectId}`, { replace: true });
+            navigate(`/daw/projects/${encodeURIComponent(projectId)}`, { replace: true });
           }
           return;
         }
 
-        await handleOpenServerProject({ id: projectId });
+        await openProjectRef.current({ id: projectId }, { skipNavigate: true });
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !isPageUnloading()) {
+          loadingKeyRef.current = '';
           setServerError(err.message || 'Failed to open project');
-          navigate('/daw', { replace: true });
+          navigate(mixId ? '/player' : '/daw', { replace: true });
         }
       }
     };
@@ -215,11 +241,7 @@ function DawProjectRoute({
     return () => {
       cancelled = true;
     };
-  }, [projectId, mixId, serverSession, remoteEditorSession, advancedMixSession, handleOpenServerProject, handleOpenAdvancedMix, navigate, setServerError]);
-
-  const isReady = mixId
-    ? advancedMixSession?.mix?.id === mixId && remoteEditorSession?.serverProjectId === projectId
-    : remoteEditorSession?.serverProjectId === projectId && !advancedMixSession;
+  }, [projectId, mixId, serverSession, isReady, navigate, setServerError]);
 
   if (!isReady) {
     return null;
@@ -227,8 +249,10 @@ function DawProjectRoute({
 
   return (
     <Editor
+      key={remoteEditorSession?.openId || remoteEditorSession?.serverProjectId || 'editor'}
       onBackToDashboard={handleBackToDashboard}
       onSwitchToPlayerMode={handleSwitchToPlayerMode}
+      onSwitchToNormalSession={handleSwitchToNormalSession}
       remoteSession={
         remoteEditorSession
           ? {
@@ -245,14 +269,18 @@ function DawProjectRoute({
 
 function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isMobile = useIsMobile();
   const openAttemptRef = useRef(0);
   const openReturnViewRef = useRef('player');
+  const serverDataRequestRef = useRef(0);
   const [serverSession, setServerSession] = useState(loadServerSession());
   const [authBootstrapping, setAuthBootstrapping] = useState(true);
   const [serverProjects, setServerProjects] = useState([]);
   const [serverShows, setServerShows] = useState([]);
   const [serverError, setServerError] = useState('');
   const [serverLoading, setServerLoading] = useState(false);
+  const [serverDataLoaded, setServerDataLoaded] = useState(false);
   const [remoteEditorSession, setRemoteEditorSession] = useState(null);
   const [advancedMixSession, setAdvancedMixSession] = useState(null);
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
@@ -262,6 +290,7 @@ function App() {
     const activeSession = sessionOverride || serverSession;
     if (!activeSession) return;
 
+    const requestId = ++serverDataRequestRef.current;
     setServerLoading(true);
     setServerError('');
     try {
@@ -269,19 +298,27 @@ function App() {
         listShows(activeSession),
         listServerProjects(activeSession),
       ]);
+      if (serverDataRequestRef.current !== requestId || isPageUnloading()) return;
       setServerShows(shows);
       setServerProjects(projects);
+      setServerDataLoaded(true);
     } catch (error) {
+      if (serverDataRequestRef.current !== requestId || isPageUnloading()) return;
       setServerError(error.message || 'Failed to refresh server data');
     } finally {
-      setServerLoading(false);
+      if (serverDataRequestRef.current === requestId && !isPageUnloading()) {
+        setServerLoading(false);
+      }
     }
   };
 
   useEffect(() => installNativeDragGuard(), []);
 
   useEffect(() => {
-    if (!serverSession) return;
+    if (!serverSession) {
+      setServerDataLoaded(false);
+      return;
+    }
     refreshServerData(serverSession);
   }, [serverSession]);
 
@@ -302,20 +339,18 @@ function App() {
 
       try {
         const session = await getCurrentSession();
+        if (cancelled || isPageUnloading()) return;
         saveServerSession(session);
-        if (!cancelled) {
-          setServerSession(session);
-        }
+        setServerSession(session);
       } catch (error) {
+        if (cancelled || isPageUnloading()) return;
         clearServerSession();
-        if (!cancelled) {
-          setServerSession(null);
-          if (!isSessionRecoveryError(error) && !/401\s+Unauthorized/i.test(String(error?.message || ''))) {
-            setServerError((previous) => previous || error.message || 'Failed to load session');
-          }
+        setServerSession(null);
+        if (!isSessionRecoveryError(error) && !/401\s+Unauthorized/i.test(String(error?.message || ''))) {
+          setServerError((previous) => previous || error.message || 'Failed to load session');
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !isPageUnloading()) {
           setAuthBootstrapping(false);
         }
       }
@@ -324,6 +359,25 @@ function App() {
     bootstrapAuth();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let lastSweepAt = 0;
+    const triggerSweep = () => {
+      const now = Date.now();
+      if (now - lastSweepAt < 6 * 60 * 60 * 1000) return;
+      lastSweepAt = now;
+      void sweepExpiredOfflineStorage(now).catch(() => {});
+    };
+    const timerId = window.setTimeout(triggerSweep, 5000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') triggerSweep();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 
@@ -372,14 +426,14 @@ function App() {
     navigate(openReturnViewRef.current === 'player' ? '/player' : '/daw');
   };
 
-  const handleOpenServerProject = async (projectMeta) => {
+  const handleOpenServerProject = async (projectMeta, { skipNavigate = false, returnTo = 'daw' } = {}) => {
     setServerError('');
     setServerLoading(true);
     const attempt = ++openAttemptRef.current;
-    openReturnViewRef.current = 'daw';
+    openReturnViewRef.current = returnTo === 'player' ? 'player' : 'daw';
     const progressId = startLoadProgress({
       kind: 'open',
-      title: projectMeta?.name || 'Project',
+      title: projectMeta?.name || '',
       detail: `DAW open · ${projectMeta?.id || 'unknown id'}`,
       onAbort: () => abandonOpen(attempt),
     });
@@ -389,6 +443,10 @@ function App() {
         'Fetch project snapshot (bootstrap)',
         async () => bootstrapServerProject(projectMeta.id, serverSession, 0, { purpose: 'daw' })
       );
+      const resolvedProjectTitle = projectMeta?.name || payload?.project?.name || payload?.snapshot?.projectName || '';
+      if (resolvedProjectTitle) {
+        updateLoadProgress({ title: resolvedProjectTitle });
+      }
       summarizeProjectForLoadLog(payload?.snapshot, 'Project snapshot');
       await withLoadStep(
         'Load snapshot into editor store',
@@ -405,6 +463,7 @@ function App() {
         })
       );
       setRemoteEditorSession({
+        openId: attempt,
         session: serverSession,
         serverProjectId: projectMeta.id,
         latestSeq: Number(payload.latestSeq || 0),
@@ -421,6 +480,12 @@ function App() {
         current: 'Loading audio…',
       });
       logLoadProgress('Editor mounting under the open screen to load stems and waveforms');
+      if (!skipNavigate && projectMeta?.id) {
+        const targetPath = `/daw/projects/${encodeURIComponent(String(projectMeta.id))}`;
+        if (location.pathname !== targetPath) {
+          navigate(targetPath);
+        }
+      }
     } catch (error) {
       if (openAttemptRef.current !== attempt) return;
       setServerError(error.message || 'Failed to open project');
@@ -431,7 +496,7 @@ function App() {
     }
   };
 
-  const handleOpenAdvancedMix = async (mix) => {
+  const handleOpenAdvancedMix = async (mix, { skipNavigate = false } = {}) => {
     const projectId = String(mix?.projectId || '').trim();
     if (!projectId || !mix?.id) return;
     setServerError('');
@@ -472,6 +537,7 @@ function App() {
       );
       summarizeProjectForLoadLog(mixWithAdvancedState.editorProject, 'Mix editor snapshot');
       setRemoteEditorSession({
+        openId: attempt,
         session: serverSession,
         serverProjectId: projectId,
         latestSeq: Number(payload.latestSeq || 0),
@@ -493,6 +559,12 @@ function App() {
         current: 'Loading audio…',
       });
       logLoadProgress('Mix editor mounting under the open screen to load stems and waveforms');
+      if (!skipNavigate) {
+        const targetPath = `/daw/projects/${encodeURIComponent(projectId)}/mix/${encodeURIComponent(String(mix.id))}`;
+        if (location.pathname !== targetPath) {
+          navigate(targetPath);
+        }
+      }
     } catch (error) {
       if (openAttemptRef.current !== attempt) return;
       setServerError(error.message || 'Failed to open mix editor');
@@ -501,6 +573,13 @@ function App() {
     } finally {
       setServerLoading(false);
     }
+  };
+
+  const handleSwitchToNormalSession = async (projectId) => {
+    const targetProjectId = String(projectId || remoteEditorSession?.serverProjectId || '').trim();
+    if (!targetProjectId) return;
+    const preservedReturnView = openReturnViewRef.current === 'player' ? 'player' : 'daw';
+    await handleOpenServerProject({ id: targetProjectId }, { skipNavigate: false, returnTo: preservedReturnView });
   };
 
   const handleSaveAdvancedMix = useCallback(async ({ snapshot, focus }) => {
@@ -532,8 +611,10 @@ function App() {
       if (created?.project?.id) {
         navigate(`/daw/projects/${created.project.id}`);
       }
+      return true;
     } catch (error) {
       setServerError(error.message || 'Failed to create project');
+      return false;
     } finally {
       setServerLoading(false);
     }
@@ -561,10 +642,18 @@ function App() {
         || normalizeProjectName(file.name.replace(/\.zip$/i, ''))
         || 'Imported Project';
       const importedProjectId = createId();
+      const existingShowNumbers = (serverProjects || [])
+        .filter((project) => String(project?.showId || '') === String(showId || ''))
+        .map((project) => project.musicalNumber);
+      const uniqueMusicalNumber = suggestNextUniqueMusicalNumber(
+        existingShowNumbers,
+        importedProject.musicalNumber || '0.0'
+      );
       let snapshot = {
         ...importedProject,
         projectId: importedProjectId,
         projectName: importedName,
+        musicalNumber: uniqueMusicalNumber,
         showId,
       };
 
@@ -597,6 +686,7 @@ function App() {
       await createServerProject(importedName, serverSession, {
         projectId: importedProjectId,
         initialSnapshot: snapshot,
+        musicalNumber: uniqueMusicalNumber,
         showId,
       });
 
@@ -697,24 +787,54 @@ function App() {
     navigate('/player');
   };
 
-  const handleSwitchToDawMode = () => {
+  const handleSwitchToDawMode = (options) => {
     setRemoteEditorSession(null);
     setAdvancedMixSession(null);
-    navigate('/daw');
+    navigate('/daw', options?.replace === true ? { replace: true } : undefined);
   };
 
-  const handleOpenAdmin = () => {
+  const handleOpenAdmin = (options) => {
     setRemoteEditorSession(null);
     setAdvancedMixSession(null);
-    navigate('/admin');
+    navigate('/admin', options?.replace === true ? { replace: true } : undefined);
   };
 
   const handleLeaveAdmin = () => {
     navigate('/player');
   };
 
-  const handleOpenProfile = () => {
+  const mobileProfileOpen = isMobile && Boolean(location.state?.mobileProfileOpen);
+
+  const handleOpenProfile = (options) => {
+    if (isMobile) {
+      const currentMobilePlayer = location.state?.mobilePlayer;
+      navigate(`${location.pathname}${location.search}`, {
+        replace: options?.replace === true,
+        state: {
+          ...(location.state || {}),
+          ...(currentMobilePlayer
+            ? {
+                mobilePlayer: {
+                  ...currentMobilePlayer,
+                  userMenuOpen: false,
+                  userMenuSettings: false,
+                },
+              }
+            : {}),
+          mobileProfileOpen: true,
+        },
+      });
+      return;
+    }
     setProfileDialogOpen(true);
+  };
+
+  const handleCloseProfile = () => {
+    if (isMobile && location.state?.mobileProfileOpen) {
+      navigate(-1);
+      return;
+    }
+    setProfileDialogOpen(false);
   };
 
   const handleProfileSaved = (nextSession) => {
@@ -752,11 +872,15 @@ function App() {
 
   return (
     <div
-      className="h-screen w-screen overflow-hidden bg-gray-900 text-white"
+      className="h-full w-full overflow-hidden bg-[#050506] text-white"
       style={{ overscrollBehaviorX: 'auto', overscrollBehaviorY: 'none' }}
     >
       <Routes>
-        <Route path="/" element={<Navigate to="/player" replace />} />
+        <Route
+          path="/"
+          element={isStandaloneApp() ? <Navigate to="/player" replace /> : <DistributionLanding />}
+        />
+        <Route path="/download" element={<DistributionLanding />} />
         <Route path="/player" element={playerElement} />
         <Route path="/player/shows/:showId" element={playerElement} />
         <Route path="/player/playlists/:playlistId" element={playerElement} />
@@ -781,6 +905,7 @@ function App() {
                 onRenameProject={handleRenameServerProject}
                 onUpdateMusicalNumber={handleUpdateServerProjectMusicalNumber}
                 loading={serverLoading}
+                initialLoading={Boolean(serverSession) && !serverDataLoaded}
                 error={serverError}
                 onSwitchToPlayerMode={handleSwitchToPlayerMode}
                 onOpenAdmin={handleOpenAdmin}
@@ -799,6 +924,7 @@ function App() {
                 advancedMixSession={advancedMixSession}
                 handleOpenServerProject={handleOpenServerProject}
                 handleOpenAdvancedMix={handleOpenAdvancedMix}
+                handleSwitchToNormalSession={handleSwitchToNormalSession}
                 handleBackToDashboard={handleBackToDashboard}
                 handleSwitchToPlayerMode={handleSwitchToPlayerMode}
                 handleSaveAdvancedMix={handleSaveAdvancedMix}
@@ -817,6 +943,7 @@ function App() {
                 advancedMixSession={advancedMixSession}
                 handleOpenServerProject={handleOpenServerProject}
                 handleOpenAdvancedMix={handleOpenAdvancedMix}
+                handleSwitchToNormalSession={handleSwitchToNormalSession}
                 handleBackToDashboard={handleBackToDashboard}
                 handleSwitchToPlayerMode={handleSwitchToPlayerMode}
                 handleSaveAdvancedMix={handleSaveAdvancedMix}
@@ -862,13 +989,14 @@ function App() {
       </Routes>
       {serverSession ? (
         <ProfileDialog
-          open={profileDialogOpen}
+          open={isMobile ? mobileProfileOpen : profileDialogOpen}
           session={serverSession}
-          onClose={() => setProfileDialogOpen(false)}
+          onClose={handleCloseProfile}
           onSaved={handleProfileSaved}
         />
       ) : null}
       <LoadProgressDialog />
+      <UpdateNotificationModal />
     </div>
   );
 }

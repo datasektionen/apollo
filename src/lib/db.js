@@ -65,7 +65,36 @@ class ApolloDB extends Dexie {
       waveformCache: 'key, lastAccess, [lastAccess+key+byteLength]',
     });
 
+    // Offline storage retention metadata, sliding TTL timestamps, and project->blob attribution.
+    this.version(6).stores({
+      media: 'blobId, fileName, sampleRate, durationMs, channels, createdAt, lastUsedAt',
+      waveformCache: 'key, blobId, lastAccess, [lastAccess+key+byteLength]',
+      cachedProjectIndex: 'projectId, lastUsedAt',
+    }).upgrade(async (tx) => {
+      const now = Date.now();
+      await tx.table('media').toCollection().modify((row) => {
+        if (!Number.isFinite(Number(row.lastUsedAt))) {
+          row.lastUsedAt = Number.isFinite(Number(row.createdAt)) ? Number(row.createdAt) : now;
+        }
+        if (!Number.isFinite(Number(row.byteLength))) {
+          row.byteLength = Number(row.blob?.size || 0);
+        }
+        if (typeof row.remoteBacked !== 'boolean') {
+          row.remoteBacked = true;
+        }
+      });
+      await tx.table('waveformCache').toCollection().modify((row) => {
+        if (!row.blobId && typeof row.revisionIdentity === 'string') {
+          const idx = row.revisionIdentity.indexOf(':');
+          if (idx > 0) {
+            row.blobId = row.revisionIdentity.slice(0, idx);
+          }
+        }
+      });
+    });
+
     this.waveformCache = this.table('waveformCache');
+    this.cachedProjectIndex = this.table('cachedProjectIndex');
     this.projects = this.table('projects');
     this.media = this.table('media');
     this.undo = this.table('undo');
@@ -157,8 +186,9 @@ export async function deleteProject(projectId) {
 /**
  * Store audio blob in media table
  */
-export async function storeMediaBlob(fileName, audioBuffer, blob, blobId = null) {
+export async function storeMediaBlob(fileName, audioBuffer, blob, blobId = null, options = {}) {
   const id = blobId || createId();
+  const now = Date.now();
   
   const mediaData = {
     blobId: id,
@@ -167,14 +197,58 @@ export async function storeMediaBlob(fileName, audioBuffer, blob, blobId = null)
     durationMs: (audioBuffer.duration * 1000), // Convert to ms
     channels: audioBuffer.numberOfChannels,
     blob, // Store the actual Blob
+    byteLength: Number(blob?.size || 0),
+    remoteBacked: options?.remoteBacked !== false,
     waveformRevision: createId(),
-    createdAt: Date.now(),
+    createdAt: now,
+    lastUsedAt: now,
   };
   
   await db.media.put(mediaData);
   rememberMediaRevision(audioBuffer, mediaWaveformRevision(mediaData));
   
   return id;
+}
+
+export async function touchMediaBlobs(blobIds, now = Date.now()) {
+  const uniqueIds = Array.from(new Set((Array.isArray(blobIds) ? blobIds : []).filter(Boolean)));
+  if (!uniqueIds.length) return 0;
+  let touched = 0;
+  await db.transaction('rw', db.media, async () => {
+    await Promise.all(uniqueIds.map(async (blobId) => {
+      const updated = await db.media.update(blobId, { lastUsedAt: now });
+      if (updated) touched += 1;
+    }));
+  });
+  return touched;
+}
+
+export async function upsertCachedProjectIndex(entry) {
+  if (!entry?.projectId) return null;
+  const projectId = String(entry.projectId);
+  const now = Number.isFinite(Number(entry.lastUsedAt)) ? Number(entry.lastUsedAt) : Date.now();
+  const existing = await db.cachedProjectIndex.get(projectId);
+  const mergedBlobIds = Array.from(new Set([
+    ...(Array.isArray(entry.blobIds) ? entry.blobIds : (existing?.blobIds || [])),
+  ].filter(Boolean)));
+  const next = {
+    projectId,
+    projectName: entry.projectName || existing?.projectName || 'Untitled project',
+    musicalNumber: entry.musicalNumber ?? existing?.musicalNumber ?? '',
+    showId: entry.showId ?? existing?.showId ?? null,
+    showName: entry.showName ?? existing?.showName ?? '',
+    blobIds: mergedBlobIds,
+    isLocalOnly: typeof entry.isLocalOnly === 'boolean' ? entry.isLocalOnly : Boolean(existing?.isLocalOnly),
+    lastUsedAt: Math.max(now, Number(existing?.lastUsedAt || 0)),
+    updatedAt: Date.now(),
+  };
+  await db.cachedProjectIndex.put(next);
+  return next;
+}
+
+export async function deleteCachedProjectIndex(projectId) {
+  if (!projectId) return;
+  await db.cachedProjectIndex.delete(String(projectId));
 }
 
 /**

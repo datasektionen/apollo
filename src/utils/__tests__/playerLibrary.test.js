@@ -6,10 +6,13 @@ import {
   buildLibrarySearchItems,
   buildLibraryVisibleItems,
   buildMyDeviceQueue,
+  canDropLibraryEntryOnTarget,
   commitLibrarySidebarDrag,
   libraryEntryFromSearchItem,
   librarySidebarProgress,
   listLibraryFolderMoveTargets,
+  listLibraryPlaylistMoveTargets,
+  resolveFirstPlayableEntryInFolder,
   resolveLibrarySidebarDrag,
   searchPlayerLibrary,
   sortLibraryItems,
@@ -176,6 +179,60 @@ describe('listLibraryFolderMoveTargets', () => {
   });
 });
 
+describe('listLibraryPlaylistMoveTargets', () => {
+  it('omits the source playlist and sorts remaining playlists alphabetically', () => {
+    const targets = listLibraryPlaylistMoveTargets([
+      { id: 'pl-z', name: 'Zulu' },
+      { id: 'pl-a', name: 'Alpha' },
+      { id: 'pl-src', name: 'Source' },
+    ], 'pl-src');
+    expect(targets.map((playlist) => playlist.id)).toEqual(['pl-a', 'pl-z']);
+  });
+});
+
+describe('canDropLibraryEntryOnTarget', () => {
+  it('validates folder, playlist, and Library root drop targets safely', () => {
+    const folderEntry = { kind: 'folder', folder: folders[0] };
+    const nestedFolderEntry = { kind: 'folder', folder: folders[2] };
+    const playlistEntry = { kind: 'playlist', playlist: playlists[0] };
+    const nestedPlaylistEntry = { kind: 'playlist', playlist: playlists[1] };
+    const mixEntry = {
+      kind: 'mix',
+      mix: { id: 'mix-1', folderId: null },
+      sourcePlaylistId: 'pl-old',
+      sourcePlaylistItemId: 'item-1',
+    };
+
+    expect(canDropLibraryEntryOnTarget(folderEntry, { kind: 'folder', folderId: 'folder-a' }, { folders })).toBe(true);
+    expect(canDropLibraryEntryOnTarget(folderEntry, { kind: 'folder', folderId: 'folder-b' }, { folders })).toBe(false);
+    expect(canDropLibraryEntryOnTarget(folderEntry, { kind: 'folder', folderId: 'folder-nested' }, { folders })).toBe(false);
+    expect(canDropLibraryEntryOnTarget(playlistEntry, { kind: 'folder', folderId: 'folder-a' }, { folders })).toBe(true);
+    expect(canDropLibraryEntryOnTarget(mixEntry, { kind: 'folder', folderId: 'folder-a' }, { folders })).toBe(false);
+
+    expect(canDropLibraryEntryOnTarget(
+      mixEntry,
+      { kind: 'playlist', playlistId: 'pl-new' },
+      { playlistItemsByPlaylistId: {} }
+    )).toBe(true);
+    expect(canDropLibraryEntryOnTarget(
+      mixEntry,
+      { kind: 'playlist', playlistId: 'pl-old' },
+      { playlistItemsByPlaylistId: {} }
+    )).toBe(false);
+    expect(canDropLibraryEntryOnTarget(
+      mixEntry,
+      { kind: 'playlist', playlistId: 'pl-new' },
+      { playlistItemsByPlaylistId: { 'pl-new': [{ mixId: 'mix-1' }] } }
+    )).toBe(false);
+
+    expect(canDropLibraryEntryOnTarget(folderEntry, { kind: 'root' })).toBe(false);
+    expect(canDropLibraryEntryOnTarget(nestedFolderEntry, { kind: 'root' })).toBe(true);
+    expect(canDropLibraryEntryOnTarget(playlistEntry, { kind: 'root' })).toBe(false);
+    expect(canDropLibraryEntryOnTarget(nestedPlaylistEntry, { kind: 'root' })).toBe(true);
+    expect(canDropLibraryEntryOnTarget(mixEntry, { kind: 'root' })).toBe(true);
+  });
+});
+
 describe('searchPlayerLibrary', () => {
   it('only returns folders, playlists, and mixes from the user library', () => {
     const items = buildLibrarySearchItems({
@@ -319,5 +376,101 @@ describe('commitLibrarySidebarDrag', () => {
       mode: LIBRARY_SIDEBAR_MODES.MINIMIZED,
       width: LIBRARY_SIDEBAR.MINIMIZED_WIDTH,
     });
+  });
+});
+
+describe('resolveFirstPlayableEntryInFolder', () => {
+  const folderTree = [
+    { id: 'f-root', name: 'Season', parentFolderId: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+    { id: 'f-sub', name: 'Act 2', parentFolderId: 'f-root', createdAt: '2026-01-02', updatedAt: '2026-01-02' },
+    { id: 'f-mix-only', name: 'Loose Mixes', parentFolderId: null, createdAt: '2026-01-03', updatedAt: '2026-01-03' },
+    { id: 'f-empty', name: 'Empty', parentFolderId: null, createdAt: '2026-01-04', updatedAt: '2026-01-04' },
+  ];
+
+  const folderPlaylists = [
+    { id: 'pl-empty', name: 'AAA Empty', folderId: 'f-root', createdAt: '2026-01-05', updatedAt: '2026-05-01' },
+    { id: 'pl-alpha', name: 'Ballads', folderId: 'f-root', createdAt: '2026-01-01', updatedAt: '2026-02-01' },
+    { id: 'pl-latest', name: 'Zephyr', folderId: 'f-root', createdAt: '2026-01-02', updatedAt: '2026-04-01' },
+    { id: 'pl-nested', name: 'Finale Prep', folderId: 'f-sub', createdAt: '2026-01-03', updatedAt: '2026-03-01' },
+  ];
+
+  const playlistItemsByPlaylistId = {
+    'pl-empty': [{ id: 'pi-bad', unavailable: true, mix: null }],
+    'pl-alpha': [
+      { id: 'pi-a1', mixId: 'm-a1', mix: { id: 'm-a1', projectId: 'p-a1', presetId: 'tutti', name: 'Alpha Song 1' } },
+      { id: 'pi-a2', mixId: 'm-a2', mix: { id: 'm-a2', projectId: 'p-a2', presetId: 'tutti', name: 'Alpha Song 2' } },
+    ],
+    'pl-latest': [
+      { id: 'pi-z1', mixId: 'm-z1', mix: { id: 'm-z1', projectId: 'p-z1', presetId: 'tutti', name: 'Zephyr Song 1' } },
+    ],
+    'pl-nested': [
+      { id: 'pi-n1', mixId: 'm-n1', mix: { id: 'm-n1', projectId: 'p-n1', presetId: 'tutti', name: 'Nested Song 1' } },
+    ],
+  };
+
+  const folderMixes = [
+    { id: 'm-loose', projectId: 'p-loose', presetId: 'practice', name: 'Loose Folder Mix', folderId: 'f-mix-only', createdAt: '2026-01-01', updatedAt: '2026-01-01' },
+  ];
+
+  it('respects display sort order and skips empty/unavailable playlists', () => {
+    const latestFirst = resolveFirstPlayableEntryInFolder({
+      folderId: 'f-root',
+      folders: folderTree,
+      playlists: folderPlaylists,
+      myMixes: folderMixes,
+      playlistItemsByPlaylistId,
+      sort: LIBRARY_SORTS.LATEST,
+      sortReversed: false,
+    });
+    expect(latestFirst?.kind).toBe('playlist');
+    expect(latestFirst?.playlist.id).toBe('pl-latest');
+    expect(latestFirst?.item.name).toBe('Zephyr Song 1');
+
+    const alphaFirst = resolveFirstPlayableEntryInFolder({
+      folderId: 'f-root',
+      folders: folderTree,
+      playlists: folderPlaylists,
+      myMixes: folderMixes,
+      playlistItemsByPlaylistId,
+      sort: LIBRARY_SORTS.ALPHA,
+      sortReversed: false,
+    });
+    expect(alphaFirst?.kind).toBe('playlist');
+    expect(alphaFirst?.playlist.id).toBe('pl-alpha');
+    expect(alphaFirst?.item.name).toBe('Alpha Song 1');
+  });
+
+  it('recurses into nested subfolders when direct playlists have no playable songs', () => {
+    const nested = resolveFirstPlayableEntryInFolder({
+      folderId: 'f-root',
+      folders: folderTree,
+      playlists: [folderPlaylists[0], folderPlaylists[3]],
+      myMixes: folderMixes,
+      playlistItemsByPlaylistId,
+      sort: LIBRARY_SORTS.LATEST,
+    });
+    expect(nested?.kind).toBe('playlist');
+    expect(nested?.playlist.id).toBe('pl-nested');
+    expect(nested?.item.name).toBe('Nested Song 1');
+  });
+
+  it('falls back to a standalone folder mix or null when empty', () => {
+    const mixOnly = resolveFirstPlayableEntryInFolder({
+      folderId: 'f-mix-only',
+      folders: folderTree,
+      playlists: folderPlaylists,
+      myMixes: folderMixes,
+      playlistItemsByPlaylistId,
+    });
+    expect(mixOnly).toEqual({ kind: 'mix', mix: folderMixes[0] });
+
+    const empty = resolveFirstPlayableEntryInFolder({
+      folderId: 'f-empty',
+      folders: folderTree,
+      playlists: folderPlaylists,
+      myMixes: folderMixes,
+      playlistItemsByPlaylistId,
+    });
+    expect(empty).toBeNull();
   });
 });

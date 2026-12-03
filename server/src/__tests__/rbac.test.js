@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RBAC_SCOPE_ALL,
   RBAC_SCOPE_GROUP_NAME,
   RBAC_SCOPE_PART_NAME,
   RBAC_SCOPE_PROJECT,
   RBAC_SCOPE_SHOW,
+  RBAC_SCOPE_TRACK,
+  PERMISSION_SHOW_CREATOR,
+  PERMISSION_SHOW_MANAGER,
   PERMISSION_PROJECT_MANAGER,
   PERMISSION_PROJECT_READER,
   PERMISSION_TRACK_CREATOR,
+  PERMISSION_TRACK_MANAGER,
   PERMISSION_TRACK_READER,
+  SYSTEM_ROLE_ADMIN_ID,
+  SYSTEM_ROLE_DEFAULT_USER_ID,
   WRITE_REJECTED_CODE,
+  assertGrantWithinManagedScope,
   extractProjectAccessTags,
   grantFieldsFromBody,
   isProjectWriteRejectedError,
@@ -827,5 +835,100 @@ describe('grantFieldsFromBody', () => {
       scopeGroupNameValue: 'choir',
       scopePartNameValue: 'soprano',
     });
+  });
+});
+
+describe('assertGrantWithinManagedScope (DAW access management privilege-escalation guardrails)', () => {
+  const baseShowCtx = {
+    actorIsAdmin: false,
+    resourceType: 'show',
+    showId: 'show-1',
+    projectId: null,
+    projectIdsInShow: new Set(['proj-1', 'proj-2']),
+    validTrackIdsByProjectId: new Map([['proj-1', new Set(['track-1', LYRICS_TRACK_SCOPE_ID])]]),
+  };
+  const baseProjectCtx = {
+    actorIsAdmin: false,
+    resourceType: 'project',
+    showId: 'show-1',
+    projectId: 'proj-1',
+    projectIdsInShow: new Set(['proj-1', 'proj-2']),
+    validTrackIdsByProjectId: new Map([['proj-1', new Set(['track-1', LYRICS_TRACK_SCOPE_ID])]]),
+  };
+
+  it('rejects global all, cross-show group_name/part_name, show_creator, and Admin system role grants', () => {
+    expect(assertGrantWithinManagedScope({
+      ...baseShowCtx,
+      grantShape: { permissionKey: PERMISSION_SHOW_MANAGER, scopeType: RBAC_SCOPE_ALL },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(false);
+
+    expect(assertGrantWithinManagedScope({
+      ...baseShowCtx,
+      grantShape: { permissionKey: PERMISSION_TRACK_MANAGER, scopeType: RBAC_SCOPE_GROUP_NAME, scopeGroupNameValue: 'choir' },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(false);
+
+    expect(assertGrantWithinManagedScope({
+      ...baseShowCtx,
+      grantShape: { permissionKey: PERMISSION_SHOW_CREATOR, scopeType: RBAC_SCOPE_SHOW, scopeShowId: 'show-1' },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(false);
+
+    expect(assertGrantWithinManagedScope({
+      ...baseShowCtx,
+      grantShape: { permissionKey: PERMISSION_SHOW_MANAGER, scopeType: RBAC_SCOPE_SHOW, scopeShowId: 'show-1' },
+      principal: { roleId: SYSTEM_ROLE_ADMIN_ID },
+    }).allowed).toBe(false);
+  });
+
+  it('enforces strict show/project/track containment and default_user reader ceiling for non-admins', () => {
+    // Valid show-scoped grant with group refinement
+    expect(assertGrantWithinManagedScope({
+      ...baseShowCtx,
+      grantShape: { permissionKey: PERMISSION_TRACK_MANAGER, scopeType: RBAC_SCOPE_SHOW, scopeShowId: 'show-1', scopeGroupNameValue: 'choir' },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(true);
+
+    // Rejects another show
+    expect(assertGrantWithinManagedScope({
+      ...baseShowCtx,
+      grantShape: { permissionKey: PERMISSION_SHOW_MANAGER, scopeType: RBAC_SCOPE_SHOW, scopeShowId: 'show-2' },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(false);
+
+    // Rejects show-level grant from project context
+    expect(assertGrantWithinManagedScope({
+      ...baseProjectCtx,
+      grantShape: { permissionKey: PERMISSION_SHOW_MANAGER, scopeType: RBAC_SCOPE_SHOW, scopeShowId: 'show-1' },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(false);
+
+    // Rejects foreign track ID on project context
+    expect(assertGrantWithinManagedScope({
+      ...baseProjectCtx,
+      grantShape: { permissionKey: PERMISSION_TRACK_MANAGER, scopeType: RBAC_SCOPE_TRACK, scopeShowId: 'show-1', scopeProjectId: 'proj-1', scopeTrackId: 'foreign-track' },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(false);
+
+    // Allows valid track ID on project context
+    expect(assertGrantWithinManagedScope({
+      ...baseProjectCtx,
+      grantShape: { permissionKey: PERMISSION_TRACK_MANAGER, scopeType: RBAC_SCOPE_TRACK, scopeShowId: 'show-1', scopeProjectId: 'proj-1', scopeTrackId: 'track-1' },
+      principal: { userId: 'u-1' },
+    }).allowed).toBe(true);
+
+    // Non-admin cannot grant write/manager to All users (default_user), but can grant reader
+    expect(assertGrantWithinManagedScope({
+      ...baseProjectCtx,
+      grantShape: { permissionKey: PERMISSION_PROJECT_MANAGER, scopeType: RBAC_SCOPE_PROJECT, scopeShowId: 'show-1', scopeProjectId: 'proj-1' },
+      principal: { roleId: SYSTEM_ROLE_DEFAULT_USER_ID },
+    }).allowed).toBe(false);
+
+    expect(assertGrantWithinManagedScope({
+      ...baseProjectCtx,
+      grantShape: { permissionKey: PERMISSION_PROJECT_READER, scopeType: RBAC_SCOPE_PROJECT, scopeShowId: 'show-1', scopeProjectId: 'proj-1' },
+      principal: { roleId: SYSTEM_ROLE_DEFAULT_USER_ID },
+    }).allowed).toBe(true);
   });
 });

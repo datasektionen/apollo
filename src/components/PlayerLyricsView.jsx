@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, ChevronsDown, ChevronsUp } from 'lucide-react';
 import { getPlacedLyricLines } from '../utils/lyricTimeline';
 
-const LYRICS_TOP_INSET_PX = 16;
+const LYRICS_TOP_INSET_PX = 62;
 
 function CircleChevronsIcon({ direction }) {
   const Chevrons = direction === 'up' ? ChevronsUp : ChevronsDown;
@@ -14,7 +14,16 @@ function CircleChevronsIcon({ direction }) {
   );
 }
 
-function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading = false, songTitle = '', onSeek }) {
+function PlayerLyricsView({
+  lyrics,
+  currentTimeMs = 0,
+  durationMs = 0,
+  isLoading = false,
+  songTitle = '',
+  showHeader = true,
+  contentClassName = 'px-6 sm:px-12',
+  onSeek,
+}) {
   const lines = Array.isArray(lyrics?.lines) ? lyrics.lines : [];
   const isSynced = lyrics?.useSyncedLyrics === true;
   const placedLines = useMemo(() => getPlacedLyricLines(lines), [lines]);
@@ -36,6 +45,10 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
   const scrollReleaseTimerRef = useRef(null);
   const previousLyricsRef = useRef(lyrics);
   const previousPlaybackTimeMsRef = useRef(currentTime);
+  const touchGestureStartRef = useRef(null);
+  const isUserTouchingRef = useRef(false);
+  const lastUserScrollAtRef = useRef(0);
+  const suppressSeekUntilRef = useRef(0);
   const [isFollowing, setIsFollowing] = useState(isSynced);
   const [showResync, setShowResync] = useState(false);
   const [resyncDirection, setResyncDirection] = useState('down');
@@ -142,7 +155,7 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
   useEffect(() => {
     const previousLineId = previousCurrentLineIdRef.current;
     previousCurrentLineIdRef.current = currentLineId;
-    if (!isSynced || !lineToFollowId) return;
+    if (!isSynced || !lineToFollowId || isUserTouchingRef.current) return;
     if (isFirstActiveLine && previousLineId !== currentLineId) {
       setIsFollowing(true);
       alignCurrentLine();
@@ -152,8 +165,78 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
     alignCurrentLine();
   }, [alignCurrentLine, currentLineId, isFirstActiveLine, isFollowing, isSynced, lineToFollowId]);
 
+  const handleContainerPointerDown = (event) => {
+    const container = scrollContainerRef.current;
+    const isTouch = event.pointerType === 'touch';
+    if (isTouch) {
+      isUserTouchingRef.current = true;
+    }
+    // Tapping to arrest active momentum scrolling must only stop scrolling, never seek a line.
+    if (Date.now() - lastUserScrollAtRef.current < 260) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+    touchGestureStartRef.current = {
+      x: Number(event.clientX) || 0,
+      y: Number(event.clientY) || 0,
+      scrollTop: container ? container.scrollTop : 0,
+    };
+  };
+
+  const handleContainerPointerMove = (event) => {
+    const start = touchGestureStartRef.current;
+    if (!start) return;
+    const container = scrollContainerRef.current;
+    const dx = Math.abs((Number(event.clientX) || 0) - start.x);
+    const dy = Math.abs((Number(event.clientY) || 0) - start.y);
+    const dScroll = container ? Math.abs(container.scrollTop - start.scrollTop) : 0;
+    if (dx > 8 || dy > 8 || dScroll > 3) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+  };
+
+  const handleContainerPointerEnd = () => {
+    isUserTouchingRef.current = false;
+    touchGestureStartRef.current = null;
+  };
+
+  const handleContainerTouchStart = (event) => {
+    const container = scrollContainerRef.current;
+    isUserTouchingRef.current = true;
+    if (Date.now() - lastUserScrollAtRef.current < 260) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+    const pt = event.touches?.[0];
+    if (pt) {
+      touchGestureStartRef.current = {
+        x: pt.clientX,
+        y: pt.clientY,
+        scrollTop: container ? container.scrollTop : 0,
+      };
+    }
+  };
+
+  const handleContainerTouchMove = (event) => {
+    const start = touchGestureStartRef.current;
+    const pt = event.touches?.[0];
+    if (!start || !pt) return;
+    const container = scrollContainerRef.current;
+    const dx = Math.abs(pt.clientX - start.x);
+    const dy = Math.abs(pt.clientY - start.y);
+    const dScroll = container ? Math.abs(container.scrollTop - start.scrollTop) : 0;
+    if (dx > 8 || dy > 8 || dScroll > 3) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+  };
+
   const handleScroll = () => {
-    if (!isSynced || programmaticScrollRef.current || !lineToFollowId) return;
+    if (programmaticScrollRef.current) return;
+    lastUserScrollAtRef.current = Date.now();
+    const start = touchGestureStartRef.current;
+    const container = scrollContainerRef.current;
+    if (start && container && Math.abs(container.scrollTop - start.scrollTop) > 2) {
+      suppressSeekUntilRef.current = Date.now() + 450;
+    }
+    if (!isSynced || !lineToFollowId) return;
     if (!isCurrentLineVisible()) {
       if (currentLineId) {
         setIsFollowing(false);
@@ -162,11 +245,14 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
       }
       return;
     }
-    if (isFollowing) alignCurrentLine();
-    else setIsFollowing(true);
+    if (!isFollowing && !isUserTouchingRef.current) {
+      setIsFollowing(true);
+      setShowResync(false);
+    }
   };
 
   const handleSeekLine = (line) => {
+    if (Date.now() < suppressSeekUntilRef.current) return;
     const startMs = line?.startMs == null || line.startMs === '' ? null : Number(line.startMs);
     if (!Number.isFinite(startMs)) return;
     onSeek?.(Math.max(0, startMs) / 1000);
@@ -181,26 +267,49 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
 
   return (
     <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Lyrics">
-      <header className="flex min-h-11 shrink-0 items-center justify-between border-b border-gray-700 px-4">
-        <div className="text-sm font-semibold text-gray-100">Lyrics</div>
-        {songTitle ? <div className="truncate text-xs text-gray-400">{songTitle}</div> : null}
-      </header>
+      {showHeader ? (
+        <header className="flex min-h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--player-border-subtle)] px-6 py-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--player-eyebrow)]">
+              Lyrics
+            </div>
+            {songTitle ? (
+              <div className="mt-0.5 truncate text-base font-bold tracking-tight text-[var(--player-text-primary)]">
+                {songTitle}
+              </div>
+            ) : null}
+          </div>
+          {isSynced && placedLines.length > 0 ? (
+            <span className="shrink-0 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--player-text-secondary)]">
+              Synced
+            </span>
+          ) : null}
+        </header>
+      ) : null}
       <div
         ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-4 sm:px-8"
+        className={`player-scrollfade min-h-0 flex-1 overflow-y-auto ${contentClassName}`}
         aria-label="Lyrics lines"
         onScroll={handleScroll}
+        onPointerDownCapture={handleContainerPointerDown}
+        onPointerMoveCapture={handleContainerPointerMove}
+        onPointerUpCapture={handleContainerPointerEnd}
+        onPointerCancelCapture={handleContainerPointerEnd}
+        onTouchStartCapture={handleContainerTouchStart}
+        onTouchMoveCapture={handleContainerTouchMove}
+        onTouchEndCapture={handleContainerPointerEnd}
+        onTouchCancelCapture={handleContainerPointerEnd}
       >
         {isLoading && lines.length === 0 ? (
-          <div className="mx-auto max-w-3xl text-lg text-gray-400">Loading lyrics…</div>
+          <div className="mx-auto max-w-[680px] pt-[62px] pb-6 text-lg text-[var(--player-text-secondary)]">Loading lyrics…</div>
         ) : lines.length === 0 ? (
-          <div className="mx-auto max-w-3xl text-lg text-gray-400">No lyrics available for this song.</div>
+          <div className="mx-auto max-w-[680px] pt-[62px] pb-6 text-lg text-[var(--player-text-muted)]">No lyrics available for this song.</div>
         ) : (
-          <div className="mx-auto max-w-3xl space-y-4">
+          <div className="mx-auto max-w-[680px] space-y-5 pt-[62px] pb-[118px]">
             {lines.map((line, index) => {
               const text = String(line?.text ?? '');
               if (!text.trim()) {
-                return <div key={line?.id || `blank-${index}`} className="h-3" aria-hidden="true" />;
+                return <div key={line?.id || `blank-${index}`} className="h-4" aria-hidden="true" />;
               }
               const lineStartMs = line?.startMs == null || line.startMs === '' ? null : Number(line.startMs);
               const isCurrent = isSynced && line.id === currentLineId;
@@ -208,14 +317,22 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
                 && currentStartMs != null
                 && Number.isFinite(lineStartMs)
                 && lineStartMs < currentStartMs;
+              const lyricState = !isSynced
+                ? 'static'
+                : (isCurrent ? 'current' : (isPast ? 'past' : 'upcoming'));
               const colorClass = !isSynced
-                ? 'text-gray-100'
-                : (isCurrent ? 'text-white' : (isPast ? 'text-gray-400' : 'text-gray-300'));
+                ? 'font-extrabold text-[var(--player-text-primary)]'
+                : (isCurrent
+                    ? 'font-extrabold text-[var(--player-text-primary)]'
+                    : (isPast
+                        ? 'font-semibold text-[var(--player-lyric-past)]'
+                        : 'font-semibold text-[var(--player-lyric-upcoming)]'));
               const canSeek = Number.isFinite(lineStartMs);
               return (
                 <button
                   key={line?.id || `line-${index}`}
                   data-lyric-id={line?.id || undefined}
+                  data-lyric-state={lyricState}
                   ref={(element) => {
                     if (!line?.id) return;
                     if (element) lineElementsRef.current.set(line.id, element);
@@ -226,7 +343,7 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
                   aria-current={isCurrent ? 'true' : undefined}
                   title={canSeek ? 'Jump to this lyric' : undefined}
                   onClick={() => handleSeekLine(line)}
-                  className={`block w-full whitespace-pre-wrap break-words rounded-lg text-left text-[1.75rem] font-bold leading-snug transition-colors sm:text-[2.125rem] disabled:cursor-default disabled:opacity-100 ${colorClass} ${canSeek ? 'cursor-pointer hover:text-white' : 'cursor-default'}`}
+                  className={`relative block w-full whitespace-pre-wrap break-words text-left text-[1.5rem] leading-[1.25] tracking-tight transition-colors sm:text-[2rem] disabled:cursor-default disabled:opacity-100 ${colorClass} ${canSeek ? 'cursor-pointer hover:text-[var(--player-text-primary)]' : 'cursor-default'}`}
                 >
                   {text}
                 </button>
@@ -239,7 +356,7 @@ function PlayerLyricsView({ lyrics, currentTimeMs = 0, durationMs = 0, isLoading
         <button
           type="button"
           onClick={handleResync}
-          className="absolute bottom-5 left-1/2 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-gray-600 bg-gray-900 px-4 py-2 text-sm font-medium text-white shadow-lg transition-colors hover:bg-gray-800"
+          className="player-menu absolute bottom-5 left-1/2 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--player-accent-border)] px-4 py-2 text-sm font-semibold text-[var(--player-accent-text)] transition-colors hover:bg-[var(--player-bg-elevated)]"
           title="Sync"
           aria-label="Sync to current lyric"
         >

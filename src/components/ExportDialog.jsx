@@ -18,6 +18,7 @@ import { normalizeExportSettings } from '../types/project';
 import { PAN_LAW_OPTIONS_DB } from '../utils/audio';
 import { hasInvalidExportNameChars, normalizeExportName } from '../utils/naming';
 import { reportUserError } from '../utils/errorReporter';
+import { notifyError, notifyWarning } from '../lib/notifications';
 import { getEffectiveTrackMix } from '../utils/trackTree';
 import {
   TRACK_ROLE_CHOIR,
@@ -160,7 +161,7 @@ function buildAudioExportTree(instrumentUnits, leadUnits, choirUnits) {
       { id: 'preset-tutti', presetId: EXPORT_PRESETS.TUTTI },
       {
         id: 'one-group-omitted',
-        label: 'One Group Ommited',
+        label: 'One Group Omitted',
         children: [
           { id: 'preset-acapella', presetId: EXPORT_PRESETS.ACAPELLA },
           { id: 'preset-no-lead', presetId: EXPORT_PRESETS.NO_LEAD },
@@ -215,7 +216,7 @@ function buildAudioExportTree(instrumentUnits, leadUnits, choirUnits) {
           },
           {
             id: 'practice-omitted',
-            label: 'Ommited',
+            label: 'Omitted',
             children: [
               {
                 id: 'omitted-instruments',
@@ -447,8 +448,7 @@ function ExportDialog({
   const isRenderedMixExport = exportType === EXPORT_TYPES.RENDERED_MIXES;
   const isExternalDawExport = exportType === EXPORT_TYPES.EXTERNAL_DAW;
   const isInternalProjectExport = exportType === EXPORT_TYPES.INTERNAL_PROJECT;
-  const practiceFocusDiffRatio = (Math.max(-6, Math.min(6, practiceFocusDiffDb)) + 6) / 12;
-  const practiceFocusDiffLabelLeft = `calc(15px + ${practiceFocusDiffRatio} * (100% - 30px))`;
+  const practiceFocusDiffRatio = (Math.max(-20, Math.min(20, practiceFocusDiffDb)) + 20) / 40;
 
   useEffect(() => {
     const normalized = normalizeExportSettings(project?.exportSettings || {});
@@ -805,16 +805,16 @@ function ExportDialog({
 
   const handleExportAudio = async (format) => {
     if (!selectedPresetIds.length) {
-      alert('Select at least one audio export option.');
+      notifyWarning('Select at least one audio export option');
       return;
     }
     const normalizedExportName = normalizeExportName(exportBaseName);
     if (!normalizedExportName) {
-      alert('Export name cannot be empty.');
+      notifyWarning('Export name cannot be empty');
       return;
     }
     if (hasInvalidExportNameChars(normalizedExportName)) {
-      alert('Export name cannot contain: \\ / : * ? " < > |');
+      notifyWarning('Invalid export name', 'Export name cannot contain: \\ / : * ? " < > |');
       return;
     }
 
@@ -848,7 +848,7 @@ function ExportDialog({
         directoryHandle = null;
       } else {
         console.error('Export folder selection failed:', error);
-        alert('Export failed: ' + error.message);
+        notifyError('Export failed', error.message || String(error));
         setIsExporting(false);
         abortControllerRef.current = null;
         return;
@@ -919,7 +919,7 @@ function ExportDialog({
       }
       console.error('Export failed:', error);
       markExportError(error?.message || 'Export failed');
-      alert('Export failed: ' + error.message);
+      notifyError('Export failed', error.message || String(error));
       setIsExporting(false);
       abortControllerRef.current = null;
     }
@@ -928,11 +928,11 @@ function ExportDialog({
   const handleExportExternalDaw = async () => {
     const normalizedExportName = normalizeExportName(exportBaseName);
     if (!normalizedExportName) {
-      alert('Export name cannot be empty.');
+      notifyWarning('Export name cannot be empty');
       return;
     }
     if (hasInvalidExportNameChars(normalizedExportName)) {
-      alert('Export name cannot contain: \\ / : * ? " < > |');
+      notifyWarning('Invalid export name', 'Export name cannot contain: \\ / : * ? " < > |');
       return;
     }
 
@@ -959,7 +959,7 @@ function ExportDialog({
         directoryHandle = null;
       } else {
         console.error('External DAW export folder selection failed:', error);
-        alert('Export failed: ' + error.message);
+        notifyError('Export failed', error.message || String(error));
         setIsExporting(false);
         abortControllerRef.current = null;
         return;
@@ -1032,7 +1032,7 @@ function ExportDialog({
       }
       console.error('External DAW export failed:', error);
       markExportError(error?.message || 'Export failed');
-      alert('Export failed: ' + error.message);
+      notifyError('Export failed', error.message || String(error));
       setIsExporting(false);
       abortControllerRef.current = null;
     }
@@ -1076,7 +1076,7 @@ function ExportDialog({
       }
       console.error('Export project ZIP failed:', error);
       markExportError(error?.message || 'Export failed');
-      alert('Export failed: ' + error.message);
+      notifyError('Export failed', error.message || String(error));
       setIsExporting(false);
       abortControllerRef.current = null;
     }
@@ -1125,35 +1125,39 @@ function ExportDialog({
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div
+      className="player-theme daw-theme fixed inset-0 bg-[var(--player-bg-scrim)] backdrop-blur-sm flex items-center justify-center z-[80] p-4"
+      data-player-theme="dark-gold"
+    >
       <div
-        className={`bg-gray-800 rounded-lg w-full overflow-hidden flex flex-col ${
+        className={`bg-[var(--player-bg-surface)] border border-[var(--player-border-strong)] text-[var(--player-text-primary)] rounded-2xl w-full overflow-hidden flex flex-col shadow-[var(--player-shadow-popover)] ${
           showProgressWindow
             ? 'max-w-sm'
-            : 'max-w-3xl h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)]'
+            : 'max-w-3xl max-h-[min(84vh,580px)]'
         }`}
       >
         {showProgressWindow ? (
-          <div className="px-3 py-3 flex items-center justify-center">
-            <h2 className="text-xl font-semibold text-center">{progressTitle}</h2>
+          <div className="px-5 py-3.5 border-b border-[var(--player-border-subtle)] flex items-center justify-center">
+            <h2 className="text-xl font-semibold tracking-tight text-center">{progressTitle}</h2>
           </div>
         ) : (
-          <div className="px-3 py-3 flex items-center justify-between">
-            <h2 className="text-xl font-semibold">{progressTitle}</h2>
+          <div className="px-5 py-3.5 border-b border-[var(--player-border-subtle)] flex items-center justify-between">
+            <h2 className="text-xl font-semibold tracking-tight">{progressTitle}</h2>
             <button
               onClick={onClose}
-              className="text-gray-400 hover:text-white transition-colors"
+              className="rounded-lg p-1 text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
               disabled={isExporting}
             >
-              <X size={24} />
+              <X size={20} />
             </button>
           </div>
         )}
 
         {!showProgressWindow ? (
-          <div className="flex-1 min-h-0 overflow-hidden px-3 pt-0 pb-3 flex flex-col">
-            <div className="grid grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[1fr_320px] lg:grid-rows-1 gap-4 flex-1 min-h-0">
-              <div className="bg-gray-900 rounded-lg p-3 h-full overflow-auto min-h-0">
+          <>
+          <div className="flex-1 min-h-0 overflow-hidden px-5 pt-4 pb-4 flex flex-col">
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 flex-1 min-h-0 overflow-hidden">
+              <div className={`bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl flex flex-col max-h-[260px] lg:max-h-[360px] overflow-hidden ${isRenderedMixExport ? 'lg:self-stretch' : 'min-h-[160px] lg:self-stretch'}`}>
                 {isRenderedMixExport ? (() => {
                   const renderNode = (node, depth = 0) => {
                     const preset = node.presetId ? PRESET_BY_ID[node.presetId] : null;
@@ -1168,8 +1172,8 @@ function ExportDialog({
                     return (
                       <div key={node.id} className={depth > 0 ? 'mt-0' : ''}>
                         <label
-                          className="flex h-[30px] items-center gap-1.5 rounded px-0 py-0 leading-none hover:bg-gray-800/60"
-                          style={{ marginLeft: `${depth * 20}px` }}
+                          className="flex h-[30px] items-center gap-1.5 rounded-md px-1.5 py-0 leading-none hover:bg-[var(--player-hover)] cursor-pointer transition-colors"
+                          style={{ marginLeft: `${depth * 18}px` }}
                         >
                           {hasChildren ? (
                             <button
@@ -1180,7 +1184,7 @@ function ExportDialog({
                                 e.stopPropagation();
                                 toggleNodeExpanded(node.id);
                               }}
-                              className="w-3 h-4 shrink-0 flex items-center justify-center text-gray-400 hover:text-gray-200"
+                              className="w-3.5 h-3.5 shrink-0 flex items-center justify-center text-[var(--player-text-muted)] hover:text-[var(--player-text-primary)]"
                               disabled={isExporting}
                             >
                               {expanded ? (
@@ -1190,7 +1194,7 @@ function ExportDialog({
                               )}
                             </button>
                           ) : (
-                            <span className="w-3 h-4 shrink-0" />
+                            <span className="w-3.5 h-3.5 shrink-0" />
                           )}
                           <TriStateCheckbox
                             checked={state.checked}
@@ -1199,11 +1203,11 @@ function ExportDialog({
                             disabled={isExporting}
                           />
                           <span className="flex min-w-0 items-center gap-2">
-                            <span className="min-w-0 truncate whitespace-nowrap font-medium text-[22.5px] text-gray-200">
+                            <span className="min-w-0 truncate whitespace-nowrap font-medium text-sm text-[var(--player-text-primary)]">
                               {label}
                             </span>
                             {fileCountText && (
-                              <span className="relative top-px shrink-0 text-[18px] text-gray-400 leading-none">{fileCountText}</span>
+                              <span className="shrink-0 text-xs text-[var(--player-text-secondary)] leading-none tabular-nums">{fileCountText}</span>
                             )}
                           </span>
                         </label>
@@ -1215,22 +1219,26 @@ function ExportDialog({
                       </div>
                     );
                   };
-                  return renderNode(audioExportTree, 0);
+                  return (
+                    <div className="flex-1 min-h-0 overflow-auto p-3">
+                      {renderNode(audioExportTree, 0)}
+                    </div>
+                  );
                 })() : (
-                  <div className="h-full flex items-center justify-center text-center text-sm text-gray-400 px-6">
+                  <div className="flex-1 flex items-center justify-center text-center text-sm text-[var(--player-text-secondary)] px-6">
                     {isExternalDawExport
                       ? 'Exports one time-aligned stem per Apollo track. Group names are included in non-root track filenames.'
                       : 'Exports the Apollo project as an internal Apollo Project ZIP, including its project data and media.'}
                   </div>
                 )}
               </div>
-              <div className="p-0 h-auto lg:h-full min-h-0 overflow-y-auto pr-1 flex flex-col">
+              <div className="p-0 h-auto lg:h-full min-h-0 overflow-y-auto pr-0.5 flex flex-col">
                 <div className="mb-3">
-                  <label className="block text-xs text-gray-400 mb-1">Export type</label>
+                  <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Export type</label>
                   <select
                     value={exportType}
                     onChange={(e) => setExportType(e.target.value)}
-                    className="w-full rounded bg-gray-900 border border-gray-700 px-3 py-2 text-sm focus:outline-none"
+                    className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
                     disabled={isExporting}
                   >
                     <option value={EXPORT_TYPES.RENDERED_MIXES}>Rendered Apollo Mixes</option>
@@ -1240,118 +1248,148 @@ function ExportDialog({
                 </div>
                 {isRenderedMixExport && (
                   <>
-                    <div className="mb-3">
-                      <label className="block text-xs text-gray-400 mb-1">File format</label>
-                      <select
-                        value={fileFormat}
-                        onChange={(e) => setFileFormat(e.target.value)}
-                        className="w-full rounded bg-gray-900 border border-gray-700 px-3 py-2 text-sm focus:outline-none"
-                        disabled={isExporting}
-                      >
-                        <option value="mp3">MP3</option>
-                        <option value="wav">WAV</option>
-                      </select>
-                    </div>
-                    <div className="mb-3">
-                      <label className="block text-xs text-gray-400 mb-1">Transformed pan range</label>
-                      <input
-                        type="number"
-                        className="w-full rounded bg-gray-900 border border-gray-700 px-3 py-2 text-sm focus:outline-none"
-                        value={transformedPanRange}
-                        onChange={(e) => handleUpdateExportSetting({ transformedPanRange: Number(e.target.value) })}
-                        disabled={isExporting}
-                      />
-                    </div>
-                    <div className="mb-3">
-                      <label className="block text-xs text-gray-400">
-                        Practice focus difference (dB)
-                      </label>
-                      <div className="relative px-2 pt-5">
-                        <div
-                          className="absolute top-1.5 text-[11px] tabular-nums whitespace-nowrap text-white font-medium leading-none pointer-events-none"
-                          style={{
-                            left: practiceFocusDiffLabelLeft,
-                            transform: 'translateX(-50%)',
-                          }}
+                    <div className="mb-3 grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">File format</label>
+                        <select
+                          value={fileFormat}
+                          onChange={(e) => setFileFormat(e.target.value)}
+                          className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                          disabled={isExporting}
                         >
-                          {practiceFocusDiffDb}
-                        </div>
-                        <div className="relative h-6">
-                          <div className="absolute z-0 left-0 right-0 top-1/2 -translate-y-1/2 h-2 rounded-full border border-slate-700 bg-[#0b1528] pointer-events-none" />
-                          <div
-                            className="absolute z-10 left-0 right-0 top-1/2 -translate-y-1/2 flex items-center justify-between pointer-events-none"
-                            style={{ paddingLeft: '7px', paddingRight: '7px' }}
+                          <option value="mp3">MP3</option>
+                          <option value="wav">WAV</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Panning law</label>
+                        <select
+                          value={String(exportForceMonoOutput ? 0 : exportPanLawDb)}
+                          onChange={(e) => handleUpdateExportSetting({ panLawDb: Number(e.target.value) })}
+                          className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
+                            exportForceMonoOutput
+                              ? 'bg-[var(--player-bg-elevated)] border-[var(--player-border-subtle)] text-[var(--player-text-disabled)] cursor-not-allowed'
+                              : 'bg-[var(--player-bg-canvas)] border-[var(--player-border-default)] text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)]'
+                          }`}
+                          disabled={isExporting || exportForceMonoOutput}
+                          title={exportForceMonoOutput ? 'Panning law is disabled while exporting mono.' : 'Stereo export pan law'}
+                        >
+                          {exportForceMonoOutput ? (
+                            <option value="0">0 dB</option>
+                          ) : (
+                            PAN_LAW_OPTIONS_DB.map((value) => (
+                              <option key={value} value={value}>
+                                {`${value} dB`}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="mb-3.5 grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Transformed pan range</label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] pl-3 pr-8 py-2 text-sm tabular-nums text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                            value={transformedPanRange}
+                            onChange={(e) => handleUpdateExportSetting({ transformedPanRange: Number(e.target.value) })}
+                            disabled={isExporting}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--player-text-muted)]"
                           >
-                            {Array.from({ length: 13 }, (_, idx) => (
-                              <span
-                                key={idx}
-                                className={`block w-px ${idx % 2 === 0 ? 'h-3 bg-slate-400/90' : 'h-2 bg-slate-500/90'}`}
-                              />
-                            ))}
+                            %
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Export name</label>
+                        <input
+                          type="text"
+                          value={exportBaseName}
+                          onChange={(e) => setExportBaseName(e.target.value)}
+                          className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
+                          placeholder="Export base name"
+                          disabled={isExporting}
+                        />
+                      </div>
+                    </div>
+                    <div className="mb-4">
+                      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                        <label className="block text-xs font-medium text-[var(--player-text-secondary)]">
+                          Practice focus difference (dB)
+                        </label>
+                        <span className="text-xs tabular-nums whitespace-nowrap text-[var(--player-accent-text)] font-semibold leading-none">
+                          {practiceFocusDiffDb > 0 ? `+${practiceFocusDiffDb} dB` : `${practiceFocusDiffDb} dB`}
+                        </span>
+                      </div>
+                      <div className="relative px-2">
+                        <div className="group relative h-6">
+                          <div className="absolute z-0 left-0 right-0 top-1/2 -translate-y-1/2 h-2 rounded-full border border-[var(--player-border-default)] bg-[var(--daw-bg-lcd)] overflow-hidden pointer-events-none">
+                            <div
+                              className="absolute inset-y-0 bg-[#e8e8ec] transition-colors duration-150 group-hover:bg-[var(--player-accent)] group-active:bg-[var(--player-accent)] group-focus-within:bg-[var(--player-accent)]"
+                              style={{
+                                left: `${Math.min(50, practiceFocusDiffRatio * 100)}%`,
+                                width: `${Math.abs(practiceFocusDiffRatio * 100 - 50)}%`,
+                              }}
+                            />
                           </div>
                           <input
                             type="range"
-                            min={-6}
-                            max={6}
-                            step={1}
+                            min={-20}
+                            max={20}
+                            step={2}
                             className="relative z-20 w-full practice-diff-slider cursor-pointer"
                             value={practiceFocusDiffDb}
                             onChange={(e) => handleUpdateExportSetting({ practiceFocusDiffDb: Number(e.target.value) })}
                             disabled={isExporting}
                           />
                         </div>
+                        <div className="mt-0.5 flex items-center justify-between px-0 pointer-events-none">
+                          {Array.from({ length: 21 }, (_, idx) => (
+                            <span
+                              key={idx}
+                              className={`block w-px ${idx === 10 ? 'h-2 bg-white/60' : idx % 5 === 0 ? 'h-1.5 bg-white/40' : 'h-1 bg-white/20'}`}
+                            />
+                          ))}
+                        </div>
+                        <div className="relative mt-1 h-3 text-[10px] leading-none tabular-nums text-[var(--player-text-muted)] pointer-events-none">
+                          <span className="absolute left-0 top-0">-20</span>
+                          <span className="absolute left-1/2 top-0 -translate-x-1/2">0</span>
+                          <span className="absolute right-0 top-0">+20</span>
+                        </div>
                       </div>
                     </div>
-                    <div className="mb-3">
-                      <label className="flex items-center gap-2 text-sm text-gray-300 select-none">
+                    <div className="mt-1 mb-1">
+                      <label className="flex items-center gap-2.5 text-sm text-[var(--player-text-body)] hover:text-[var(--player-text-primary)] select-none cursor-pointer transition-colors">
                         <input
                           type="checkbox"
-                          className="h-4 w-4 rounded border-gray-600 bg-gray-900"
+                          className="h-4 w-4 rounded border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] accent-[var(--player-accent)]"
                           checked={exportForceMonoOutput}
                           onChange={(e) => handleUpdateExportSetting({ forceMonoOutput: e.target.checked })}
                           disabled={isExporting}
                         />
                         <span>Force mono export</span>
                       </label>
-                    </div>
-                    <div className="mb-3">
-                      <label className="block text-xs text-gray-400 mb-1">Panning law</label>
-                      <select
-                        value={String(exportForceMonoOutput ? 0 : exportPanLawDb)}
-                        onChange={(e) => handleUpdateExportSetting({ panLawDb: Number(e.target.value) })}
-                        className={`w-full rounded border px-3 py-2 text-sm focus:outline-none ${
-                          exportForceMonoOutput
-                            ? 'bg-gray-800 border-gray-700 text-gray-500 cursor-not-allowed'
-                            : 'bg-gray-900 border-gray-700'
-                        }`}
-                        disabled={isExporting || exportForceMonoOutput}
-                      >
-                        {exportForceMonoOutput ? (
-                          <option value="0">0 dB</option>
-                        ) : (
-                          PAN_LAW_OPTIONS_DB.map((value) => (
-                            <option key={value} value={value}>
-                              {`${value} dB`}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      <p className="mt-1 text-xs text-gray-500">
-                        {exportForceMonoOutput
-                          ? 'Panning law is disabled while exporting mono.'
-                          : 'Stereo export pan law'}
-                      </p>
+                      {exportForceMonoOutput ? (
+                        <p className="mt-1.5 text-xs text-[var(--player-text-muted)]">
+                          Panning law is disabled while exporting mono.
+                        </p>
+                      ) : null}
                     </div>
                   </>
                 )}
                 {isExternalDawExport && (
-                  <div className="mb-3 rounded bg-gray-900 px-3 py-3 text-sm text-gray-300 space-y-3">
+                  <div className="mb-3 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3 py-3 text-sm text-[var(--player-text-secondary)] space-y-3">
                     <div>
-                      <label className="block text-xs text-gray-400 mb-1">Tracks</label>
+                      <label className="block text-xs text-[var(--player-text-muted)] mb-1">Tracks</label>
                       <select
                         value={externalDawTrackScope}
                         onChange={(e) => setExternalDawTrackScope(e.target.value)}
-                        className="w-full rounded bg-gray-800 border border-gray-700 px-3 py-2 text-sm focus:outline-none"
+                        className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
                         disabled={isExporting}
                       >
                         <option value={EXTERNAL_DAW_TRACK_SCOPES.AUDIBLE}>All audible tracks</option>
@@ -1362,39 +1400,39 @@ function ExportDialog({
 
                     {externalDawTrackScope === EXTERNAL_DAW_TRACK_SCOPES.SELECTED && (
                       <div>
-                        <div className="mb-1 text-xs text-gray-500">
+                        <div className="mb-1 text-xs text-[var(--player-text-muted)]">
                           {externalDawSelectedTrackCount} selected
                         </div>
-                        <div className="max-h-40 overflow-auto rounded border border-gray-700 bg-gray-800 px-2 py-1">
+                        <div className="max-h-40 overflow-auto rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] px-2 py-1">
                           {externalDawSelectableTrackDescriptors.map((descriptor) => (
                               <label
                                 key={descriptor.trackId}
-                                className="flex items-center gap-2 py-1 text-xs text-gray-300"
+                                className="flex items-center gap-2 py-1 text-xs text-[var(--player-text-secondary)]"
                               >
                                 <input
                                   type="checkbox"
-                                  className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
+                                  className="h-3.5 w-3.5 rounded border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] accent-[var(--player-accent)]"
                                   checked={externalDawSelectedTrackIds.has(descriptor.trackId)}
                                   onChange={() => toggleExternalDawTrack(descriptor.trackId)}
                                   disabled={isExporting}
                                 />
                                 <span className="truncate">{descriptor.pathLabel}</span>
                                 {!descriptor.audible && (
-                                  <span className="shrink-0 text-gray-500">(muted)</span>
+                                  <span className="shrink-0 text-[var(--player-text-muted)]">(muted)</span>
                                 )}
                               </label>
                             ))}
                           {externalDawSelectableTrackDescriptors.length === 0 && (
-                            <div className="py-2 text-xs text-gray-500">No audio tracks available.</div>
+                            <div className="py-2 text-xs text-[var(--player-text-muted)]">No audio tracks available.</div>
                           )}
                         </div>
                       </div>
                     )}
 
-                    <label className="flex items-center gap-2 text-sm text-gray-300 select-none">
+                    <label className="flex items-center gap-2 text-sm text-[var(--player-text-secondary)] select-none cursor-pointer">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 rounded border-gray-600 bg-gray-900"
+                        className="h-4 w-4 rounded border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] accent-[var(--player-accent)]"
                         checked={externalDawIncludeMetronome}
                         onChange={(e) => handleExternalDawIncludeMetronomeChange(e.target.checked)}
                         disabled={isExporting}
@@ -1403,84 +1441,114 @@ function ExportDialog({
                     </label>
 
                     <div>
-                      <div className="mb-1 text-xs text-gray-400">Mix handling</div>
+                      <div className="mb-1 text-xs text-[var(--player-text-muted)]">Mix handling</div>
                       <div className="space-y-2">
                         {EXTERNAL_DAW_MIX_OPTIONS.map(([key, label, description]) => (
-                          <label key={key} className="flex items-start gap-2">
+                          <label key={key} className="flex items-start gap-2 cursor-pointer">
                             <input
                               type="checkbox"
-                              className="mt-0.5 h-4 w-4 rounded border-gray-600 bg-gray-900"
+                              className="mt-0.5 h-4 w-4 rounded border-[var(--player-border-default)] bg-[var(--player-bg-canvas)] accent-[var(--player-accent)]"
                               checked={externalDawMixSettings[key]}
                               onChange={(e) => updateExternalDawMixSetting(key, e.target.checked)}
                               disabled={isExporting}
                             />
                             <span>
-                              <span className="block text-sm text-gray-300">{label}</span>
-                              <span className="block text-xs text-gray-500">{description}</span>
+                              <span className="block text-sm text-[var(--player-text-primary)]">{label}</span>
+                              <span className="block text-xs text-[var(--player-text-muted)]">{description}</span>
                             </span>
                           </label>
                         ))}
                       </div>
-                      <p className="mt-2 text-xs text-gray-500">Clip edits are always applied.</p>
+                      <p className="mt-2 text-xs text-[var(--player-text-muted)]">Clip edits are always applied.</p>
                     </div>
                   </div>
                 )}
                 {isInternalProjectExport && (
-                  <div className="mb-3 rounded bg-gray-900 px-3 py-3 text-sm text-gray-300">
-                    <div className="font-medium text-gray-200">Apollo Project ZIP</div>
-                    <p className="mt-1 text-xs text-gray-500">
+                  <div className="mb-3 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] px-3 py-3 text-sm text-[var(--player-text-secondary)]">
+                    <div className="font-medium text-[var(--player-text-primary)]">Apollo Project ZIP</div>
+                    <p className="mt-1 text-xs text-[var(--player-text-muted)]">
                       Includes the Apollo project data and source media for importing back into Apollo.
                     </p>
                   </div>
                 )}
-                <div className="mt-auto">
-                  <div className="mb-3">
-                    <label className="block text-xs text-gray-400 mb-1">Export name</label>
+                {!isRenderedMixExport ? (
+                  <div className="mt-auto pt-2">
+                    <label className="block text-xs font-medium text-[var(--player-text-secondary)] mb-1">Export name</label>
                     <input
                       type="text"
                       value={exportBaseName}
                       onChange={(e) => setExportBaseName(e.target.value)}
-                      className="w-full rounded bg-gray-900 border border-gray-700 px-3 py-2 text-sm focus:outline-none"
+                      className="w-full rounded-lg bg-[var(--player-bg-canvas)] border border-[var(--player-border-default)] px-3 py-2 text-sm text-[var(--player-text-primary)] focus:border-[var(--player-accent-border)] focus:outline-none"
                       placeholder="Export base name"
                       disabled={isExporting}
                     />
                   </div>
-                  <button
-                    onClick={handleExport}
-                    disabled={
-                      isExporting
-                      || (isRenderedMixExport && selectedPresetIds.length === 0)
-                      || (isExternalDawExport && !isExternalDawSelectionValid)
-                    }
-                    className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white px-6 py-3 rounded-lg transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Upload size={20} />
-                    <span>Export</span>
-                  </button>
-                </div>
+                ) : null}
               </div>
             </div>
           </div>
+          <div className="shrink-0 border-t border-[var(--player-border-subtle)] bg-[var(--player-bg-canvas)]/45 px-5 py-3.5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+              {isRenderedMixExport ? (
+                <>
+                  <span className="text-[var(--player-text-secondary)]">Ready to render</span>
+                  <span className="text-white/20" aria-hidden="true">·</span>
+                  <span className="font-semibold tabular-nums text-[var(--player-accent-text)]">
+                    {selectedPresetIds.length === 0
+                      ? 'None selected'
+                      : `${(getNodeFileCountText('all') || '0').replace(/\s*\/\s*/, ' of ')} mixes`}
+                  </span>
+                </>
+              ) : (
+                <span className="text-[var(--player-text-secondary)] truncate">
+                  {isExternalDawExport ? 'Ready to export stems' : 'Ready to export project ZIP'}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isExporting}
+                className="px-4 py-2 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-sm text-[var(--player-text-primary)] transition-colors disabled:opacity-45"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleExport}
+                disabled={
+                  isExporting
+                  || (isRenderedMixExport && selectedPresetIds.length === 0)
+                  || (isExternalDawExport && !isExternalDawSelectionValid)
+                }
+                className="player-play-cta px-5 py-2 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 shrink-0"
+              >
+                <Upload size={16} />
+                <span>Export</span>
+              </button>
+            </div>
+          </div>
+          </>
         ) : (
-          <div className="flex-1 overflow-auto px-3 pt-0 pb-3">
-            <div className="bg-gray-900 rounded-lg p-4">
+          <div className="flex-1 overflow-auto px-4 pt-3 pb-3">
+            <div className="bg-[var(--player-bg-surface-subtle)] border border-[var(--player-border-subtle)] rounded-xl p-4">
               {progressError && (
-                <div className="mb-4 rounded border border-red-700 bg-red-900/20 px-3 py-2 text-sm text-red-300">
+                <div className="mb-4 rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-3 py-2 text-sm text-[var(--player-danger-text)]">
                   {progressError}
                 </div>
               )}
-              <div className="mb-2 text-sm text-gray-300">
+              <div className="mb-2 text-sm text-[var(--player-text-primary)]">
                 <div>
                   {`${currentStage.label}${currentStage.detail ? ` ${currentStage.detail}` : ''}`}
                 </div>
               </div>
-              <div className="h-2 w-full rounded bg-gray-800 border border-gray-700 overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-[var(--player-slider-track)] overflow-hidden">
                 <div
-                  className="h-full bg-green-500"
+                  className="h-full bg-[var(--player-accent)] transition-all"
                   style={{ width: `${overallPercent}%` }}
                 />
               </div>
-              <div className="mt-3 space-y-1 text-xs text-gray-300">
+              <div className="mt-3 space-y-1 text-xs text-[var(--player-text-secondary)] tabular-nums">
                 <div className="flex items-center justify-between">
                   <span>Progress</span>
                   <span>{formatExactPercent(overallPercent)}</span>
@@ -1501,7 +1569,7 @@ function ExportDialog({
         )}
 
         {showProgressWindow && (
-          <div className="px-3 pt-0 pb-3 flex items-center justify-center">
+          <div className="px-4 pt-1 pb-4 flex items-center justify-center">
             <button
               onClick={() => {
                 if (progressStatus === 'done') {
@@ -1511,10 +1579,10 @@ function ExportDialog({
                 abortControllerRef.current?.abort();
                 setProgressMessage('Cancelling...');
               }}
-              className={`px-6 py-2 rounded transition-colors ${
+              className={`px-6 py-2 rounded-lg text-sm font-semibold transition-colors ${
                 progressStatus === 'done'
-                  ? 'bg-gray-700 hover:bg-gray-600'
-                  : 'bg-red-600 hover:bg-red-700'
+                  ? 'border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)]'
+                  : 'bg-[var(--player-danger-solid)] hover:bg-[var(--player-danger-solid-hover)] text-[var(--player-danger-foreground)]'
               }`}
             >
               {progressStatus === 'done' ? 'Close' : 'Abort'}

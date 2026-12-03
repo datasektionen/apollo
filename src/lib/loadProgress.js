@@ -243,7 +243,7 @@ export function startLoadProgress({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     kind: play ? 'play' : 'open',
     presentation: useVerboseLog ? 'log' : 'bars',
-    title: String(title || 'Loading'),
+    title: title == null ? 'Loading' : String(title),
     detail: String(detail || ''),
     status: 'running',
     visible: useVerboseLog || openPage,
@@ -392,6 +392,7 @@ export function abortLoadProgress() {
 
 export function updateLoadProgress(patch = {}) {
   if (!session || session.status !== 'running') return;
+  if (patch.title != null) session.title = String(patch.title);
   if (patch.current != null) session.current = String(patch.current);
   if (patch.phase != null) session.phase = String(patch.phase);
   if (Number.isFinite(Number(patch.stemIndex))) session.stemIndex = Number(patch.stemIndex);

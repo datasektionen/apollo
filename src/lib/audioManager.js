@@ -111,6 +111,7 @@ export class AudioManager {
     this.playbackStartedListeners = new Set();
     this.hardwareLifecycleAttached = false;
     this.isConfiguringOutput = false;
+    this.lastContextResumeAttemptMs = 0;
     this.boundContextStateChange = null;
     this.boundContextSinkChange = null;
     this.boundDeviceChange = null;
@@ -143,6 +144,8 @@ export class AudioManager {
     };
     this.workletLastError = null;
     this.lastDiagLogTime = 0;
+    this.isRecreatingContext = false;
+    this.contextResumeFailureCount = 0;
   }
 
   /**
@@ -169,7 +172,7 @@ export class AudioManager {
     this.attachHardwareLifecycleListeners();
     await this.handleOutputDeviceChange({ primeOnly: true });
 
-    await this.ensureStretchNode();
+    void this.ensureStretchNode();
 
     console.log('AudioManager initialized', {
       sampleRate: this.audioContext.sampleRate,
@@ -1346,6 +1349,7 @@ export class AudioManager {
     this.currentPlayOptions = null;
     this.currentProject = null;
     this.stopActiveSources('Failed to stop an active audio source.', 'audio:stop-source');
+    this.pauseOutputRoutingElement();
     if (this.stretchNode && typeof this.stretchNode.schedule === 'function') {
       try {
         this.stretchNode.schedule({ active: false });
@@ -1383,6 +1387,7 @@ export class AudioManager {
     this.initializingPlaybackRequestId = null;
     this.currentPlayOptions = null;
     this.stopActiveSources('Failed to pause an active audio source.', 'audio:pause-source');
+    this.pauseOutputRoutingElement();
     if (this.stretchNode && typeof this.stretchNode.schedule === 'function') {
       try {
         this.stretchNode.schedule({ active: false });
@@ -1441,14 +1446,27 @@ export class AudioManager {
   }
 
   async setPlaybackOutputConfig({ outputDeviceId = '', outputChannelCount = 2, forceMonoOutput = false, panLawDb = this.currentPanLawDb } = {}) {
-    this.currentOutputDeviceId = String(outputDeviceId || '');
-    this.currentOutputChannelCount = Number.isFinite(Number(outputChannelCount))
+    const nextOutputDeviceId = String(outputDeviceId || '');
+    const nextOutputChannelCount = Number.isFinite(Number(outputChannelCount))
       ? Number(outputChannelCount)
       : this.currentOutputChannelCount;
-    this.forceMonoOutput = forceMonoOutput === true;
-    this.currentPanLawDb = normalizePanLawDb(panLawDb);
+    const nextForceMono = forceMonoOutput === true;
+    const nextPanLaw = normalizePanLawDb(panLawDb);
 
-    if (this.audioContext) {
+    const configChanged = (
+      nextOutputDeviceId !== this.currentOutputDeviceId ||
+      nextOutputChannelCount !== this.currentOutputChannelCount ||
+      nextForceMono !== this.forceMonoOutput ||
+      nextPanLaw !== this.currentPanLawDb ||
+      !this.outputTargetNode
+    );
+
+    this.currentOutputDeviceId = nextOutputDeviceId;
+    this.currentOutputChannelCount = nextOutputChannelCount;
+    this.forceMonoOutput = nextForceMono;
+    this.currentPanLawDb = nextPanLaw;
+
+    if (configChanged && this.audioContext) {
       await this.configureOutputRouting();
     }
     this.applyMasterGain();
@@ -1741,10 +1759,114 @@ export class AudioManager {
     this.boundDeviceChange = null;
   }
 
+  /**
+   * Recreates the AudioContext to rebind to a new hardware output route
+   * (e.g. when Bluetooth earbuds connect mid-playback). Seamlessly restores
+   * playback position and active sources at the new hardware sample rate.
+   */
+  async recreateAudioContext() {
+    if (this.isRecreatingContext) return;
+    this.isRecreatingContext = true;
+
+    try {
+      console.info('[AudioManager] Recreating AudioContext for updated audio route/sample rate');
+      const wasPlaying = Boolean(this.isPlaying);
+      const currentTimelineMs = this.getCurrentTime();
+      const currentProject = this.currentProject;
+      const currentOptions = this.currentPlayOptions ? { ...this.currentPlayOptions } : null;
+      const currentRate = this.currentPlaybackRate || 1.0;
+
+      // 1. Stop active buffer sources and pause routing element
+      this.stopActiveSources('Failed to stop sources for context recreate.', 'audio:recreate-stop');
+      this.pauseOutputRoutingElement();
+
+      // 2. Disconnect and release stretch engine
+      if (this.stretchNode) {
+        try {
+          this.stretchNode.disconnect();
+        } catch {}
+        this.stretchNode = null;
+      }
+      for (const trackNode of this.trackStretchNodes.values()) {
+        try {
+          trackNode.disconnect();
+        } catch {}
+      }
+      this.trackStretchNodes.clear();
+      this.stretchNodePromise = null;
+      this.isStretchConnected = false;
+
+      // 3. Disconnect master stage
+      this.disconnectMasterOutput();
+      if (this.masterGainNode) {
+        try {
+          this.masterGainNode.disconnect();
+        } catch {}
+        this.masterGainNode = null;
+      }
+      this.masterLimiterNode = null;
+      this.masterCeilingNode = null;
+      this.masterOutputNode = null;
+      this.masterSafetyInputNode = null;
+
+      // 4. Teardown and close old AudioContext
+      const oldContext = this.audioContext;
+      this.audioContext = null;
+      if (oldContext) {
+        this.detachHardwareLifecycleListeners();
+        try {
+          await oldContext.close().catch(() => {});
+        } catch {}
+      }
+
+      this.outputStreamDestination = null;
+      this.outputTargetNode = null;
+      this.outputClockPrimed = false;
+      this.contextResumeFailureCount = 0;
+
+      // 5. Initialize fresh AudioContext on the new audio hardware route
+      await this.init();
+
+      // 6. Resume playback seamlessly if it was playing
+      if (wasPlaying && currentProject) {
+        await this.play(currentProject, currentTimelineMs, {
+          ...(currentOptions || {}),
+          playbackRate: currentRate,
+        });
+      } else {
+        this.pauseTime = currentTimelineMs;
+      }
+    } catch (err) {
+      console.error('[AudioManager] Failed to recreate AudioContext:', err);
+    } finally {
+      this.isRecreatingContext = false;
+    }
+  }
+
   handleAudioContextStateChange() {
     const state = this.audioContext?.state;
     if (state === 'suspended' || state === 'interrupted') {
+      if (this.isPlaying && state === 'suspended') {
+        const now = Date.now();
+        if (now - (this.lastContextResumeAttemptMs || 0) > 300) {
+          this.lastContextResumeAttemptMs = now;
+          this.audioContext.resume().then(() => {
+            this.contextResumeFailureCount = 0;
+          }).catch(() => {
+            this.contextResumeFailureCount = (this.contextResumeFailureCount || 0) + 1;
+            if (this.contextResumeFailureCount >= 2) {
+              void this.recreateAudioContext();
+            }
+          });
+        }
+        return;
+      }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && this.isPlaying) {
+        return;
+      }
       this.handlePlaybackInterrupted(`context-${state}`);
+    } else if (state === 'running') {
+      this.contextResumeFailureCount = 0;
     }
   }
 
@@ -1775,6 +1897,12 @@ export class AudioManager {
         })
       ) {
         this.handlePlaybackInterrupted('output-device-removed');
+      } else if (!primeOnly && this.previousOutputDeviceIds.size > 0 && currentIds.size > this.previousOutputDeviceIds.size) {
+        // Output device was added (e.g. Bluetooth earbuds connected)
+        console.log('[AudioManager] Output device added, recreating AudioContext');
+        void this.recreateAudioContext();
+      } else if (!primeOnly && this.isPlaying && this.audioContext && this.audioContext.state !== 'running') {
+        await this.audioContext.resume().catch(() => {});
       }
       this.previousOutputDeviceIds = currentIds;
     } catch (error) {
@@ -1908,21 +2036,50 @@ export class AudioManager {
     if (!this.audioContext) return null;
 
     try {
-      if (!this.outputStreamDestination) {
+      if (!this.outputStreamDestination && typeof this.audioContext.createMediaStreamDestination === 'function') {
         this.outputStreamDestination = this.audioContext.createMediaStreamDestination();
       }
 
+      if (!this.outputStreamDestination) {
+        return null;
+      }
+
       if (!this.outputRoutingElement) {
-        const element = new Audio();
+        const element = typeof Audio === 'function' ? new Audio() : document.createElement('audio');
+        element.id = 'apollo-audio-output-routing';
+        element.setAttribute?.('aria-hidden', 'true');
+        if (element.style) {
+          element.style.position = 'fixed';
+          element.style.width = '1px';
+          element.style.height = '1px';
+          element.style.opacity = '0.01';
+          element.style.pointerEvents = 'none';
+          element.style.bottom = '0';
+          element.style.right = '0';
+        }
+        if (typeof document !== 'undefined' && document.body && !element.parentNode) {
+          try {
+            document.body.appendChild(element);
+          } catch {}
+        }
         element.autoplay = true;
         element.preload = 'auto';
+        element.muted = false;
+        element.volume = 1.0;
+        if ('preservesPitch' in element) {
+          element.preservesPitch = true;
+        } else if ('webkitPreservesPitch' in element) {
+          element.webkitPreservesPitch = true;
+        }
         element.srcObject = this.outputStreamDestination.stream;
         this.outputRoutingElement = element;
       } else if (this.outputRoutingElement.srcObject !== this.outputStreamDestination.stream) {
         this.outputRoutingElement.srcObject = this.outputStreamDestination.stream;
       }
 
-      await applySinkIdToMediaElement(this.outputRoutingElement, this.currentOutputDeviceId);
+      if (this.currentOutputDeviceId && !isDefaultAudioOutputDeviceId(this.currentOutputDeviceId)) {
+        await applySinkIdToMediaElement(this.outputRoutingElement, this.currentOutputDeviceId);
+      }
       await this.resumeOutputRoutingElement();
 
       return this.outputStreamDestination;
@@ -1936,13 +2093,64 @@ export class AudioManager {
     }
   }
 
+  refreshOutputRoutingStream() {
+    if (!this.audioContext || !this.outputRoutingElement) return;
+    try {
+      const oldDestination = this.outputStreamDestination;
+      const newDestination = typeof this.audioContext.createMediaStreamDestination === 'function'
+        ? this.audioContext.createMediaStreamDestination()
+        : null;
+      if (!newDestination) return;
+
+      this.outputStreamDestination = newDestination;
+      this.outputRoutingElement.srcObject = newDestination.stream;
+
+      const outputNode = this.getMasterOutputNode();
+      if (outputNode) {
+        if (oldDestination) {
+          try {
+            outputNode.disconnect(oldDestination);
+          } catch {}
+        }
+        this.outputTargetNode = newDestination;
+        outputNode.connect(newDestination);
+      }
+
+      const playPromise = this.outputRoutingElement.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {});
+      }
+    } catch (err) {
+      console.warn('Failed to refresh output routing stream:', err);
+    }
+  }
+
   async resumeOutputRoutingElement() {
     if (!this.outputRoutingElement) return;
     try {
-      await this.outputRoutingElement.play();
+      const playPromise = this.outputRoutingElement.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        await playPromise;
+      }
     } catch {
       // Ignore autoplay-related routing element failures.
     }
+  }
+
+  async primeOutputRouting() {
+    const AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AudioContextCtor) return;
+    try {
+      if (!this.audioContext) {
+        await this.init();
+      }
+      if (this.audioContext && shouldRoutePlaybackThroughMediaElement({
+        outputDeviceId: this.currentOutputDeviceId,
+        audioContextSinkApplied: false,
+      })) {
+        await this.ensureOutputRoutingTarget();
+      }
+    } catch {}
   }
 }
 

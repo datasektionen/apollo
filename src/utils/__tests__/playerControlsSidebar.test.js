@@ -9,16 +9,28 @@ import {
   clampControlsSidebarWidth,
   commitControlsSidebarDrag,
   controlsSidebarProgress,
+  formatPercentValue,
   formatPlaybackSpeed,
+  formatPlaybackSpeedDisplay,
   formatPlaybackTranspose,
+  formatPracticeFocusValue,
   getNextPlaybackSpeed,
   normalizeControlsSidebarMode,
   normalizeControlsSidebarSettings,
   normalizePlaybackTransposeValue,
+  parsePercentInput,
   parsePlaybackSpeedInput,
   parsePlaybackTransposeInput,
+  parsePracticeFocusInput,
   resolveControlsSidebarDrag,
 } from '../playerControlsSidebar';
+import {
+  dbToVolume,
+  formatDawPan,
+  formatDawVolumeDb,
+  parseDawPanInput,
+  parseDawVolumeDbInput,
+} from '../audio';
 
 describe('playerControlsSidebar utils', () => {
   it('normalizes modes properly', () => {
@@ -212,6 +224,61 @@ describe('playerControlsSidebar utils', () => {
       expect(parsePlaybackTransposeInput('-25')).toBe(-12);
       expect(parsePlaybackTransposeInput('')).toBeNull();
       expect(parsePlaybackTransposeInput('abc')).toBeNull();
+    });
+  });
+
+  describe('canonical control and DAW value formatters/parsers', () => {
+    it('formats canonical speed, focus, and percent values with units', () => {
+      expect(formatPlaybackSpeedDisplay(1)).toBe('1.00x');
+      expect(formatPlaybackSpeedDisplay(0.8)).toBe('0.80x');
+      expect(formatPlaybackSpeedDisplay(5 / 6)).toBe('0.83x');
+      expect(formatPlaybackSpeedDisplay(1.5)).toBe('1.50x');
+      expect(formatPracticeFocusValue('omitted')).toBe('Omitted');
+      expect(formatPracticeFocusValue('solo')).toBe('Solo');
+      expect(formatPracticeFocusValue(0)).toBe('0 dB');
+      expect(formatPracticeFocusValue(4)).toBe('+4 dB');
+      expect(formatPracticeFocusValue(-6)).toBe('-6 dB');
+      expect(formatPercentValue(80)).toBe('80%');
+      expect(formatPercentValue(0, { muted: true })).toBe('Muted');
+      expect(formatPercentValue(100, { fixed: true, max: 200 })).toBe('Fixed');
+    });
+
+    it('parses percent and focus inputs with optional units', () => {
+      expect(parsePercentInput('80%')).toBe(80);
+      expect(parsePercentInput('150%', { max: 200 })).toBe(150);
+      expect(parsePercentInput('250%', { max: 200 })).toBe(200);
+      expect(parsePercentInput('abc')).toBeNull();
+
+      const focusCfg = {
+        steps: ['omitted', -4, -2, 0, 2, 4, 'solo'],
+        numericSteps: [-4, -2, 0, 2, 4],
+        minIndex: 0,
+        maxIndex: 6,
+      };
+      expect(parsePracticeFocusInput('Solo', focusCfg)).toBe(6);
+      expect(parsePracticeFocusInput('omitted', focusCfg)).toBe(0);
+      expect(parsePracticeFocusInput('+4 dB', focusCfg)).toBe(5);
+      expect(parsePracticeFocusInput('-1.8db', focusCfg)).toBe(2);
+    });
+
+    it('formats and parses DAW volume dB and L/C/R pan strings cleanly', () => {
+      expect(formatDawVolumeDb(0)).toBe('-∞ dB');
+      expect(formatDawVolumeDb(dbToVolume(0))).toBe('0.0 dB');
+      expect(formatDawVolumeDb(dbToVolume(-6))).toBe('-6.0 dB');
+      expect(parseDawVolumeDbInput('-∞ dB')).toBe(0);
+      expect(parseDawVolumeDbInput('-inf')).toBe(0);
+      expect(parseDawVolumeDbInput('-6.0 dB')).toBeCloseTo(dbToVolume(-6), 4);
+      expect(parseDawVolumeDbInput('')).toBeCloseTo(dbToVolume(0), 4);
+
+      expect(formatDawPan(0)).toBe('C');
+      expect(formatDawPan(-35)).toBe('35L');
+      expect(formatDawPan(42)).toBe('42R');
+      expect(parseDawPanInput('C')).toBe(0);
+      expect(parseDawPanInput('35L')).toBe(-35);
+      expect(parseDawPanInput('L 35')).toBe(-35);
+      expect(parseDawPanInput('42R')).toBe(42);
+      expect(parseDawPanInput('-25')).toBe(-25);
+      expect(parseDawPanInput('+60')).toBe(60);
     });
   });
 });

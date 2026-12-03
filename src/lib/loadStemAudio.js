@@ -16,6 +16,7 @@ import {
 } from './loadProgress';
 
 import { mediaWaveformRevision, rememberMediaRevision } from './mediaBufferCache';
+import { isOfflinePersistenceEnabled, touchMediaUsage } from './offlineStorage';
 
 export const STEM_LOAD_CONCURRENCY = 4;
 
@@ -188,6 +189,7 @@ export async function ensureStemInMediaCache({
   throwIfCancelled(isCancelled);
 
   if (mediaCache?.has(blobId)) {
+    void touchMediaUsage([blobId]);
     logLoadProgress(`RAM AudioBuffer cache hit (${shortLoadId(blobId)})`, {
       depth: 1,
       level: 'ok',
@@ -246,8 +248,9 @@ export async function ensureStemInMediaCache({
       }
     );
     throwIfCancelled(isCancelled);
+    void touchMediaUsage([blobId]);
     rememberMediaRevision(audioBuffer, mediaWaveformRevision(media));
-    if (typeof storeMediaBlob === 'function' && !isPlanarPcmMediaEntry(media)) {
+    if (typeof storeMediaBlob === 'function' && !isPlanarPcmMediaEntry(media) && isOfflinePersistenceEnabled()) {
       scheduleLocalPcmPersist({
         blobId,
         audioBuffer,
@@ -319,14 +322,16 @@ export async function ensureStemInMediaCache({
       reportPlayStemEvent('server-cached', progressSessionId);
     }
 
-    scheduleLocalPcmPersist({
-      blobId,
-      audioBuffer,
-      storeMediaBlob,
-      fileName: localPcmFileName(blobId),
-      onPersistFailed,
-      defer: deferPersist,
-    });
+    if (isOfflinePersistenceEnabled()) {
+      scheduleLocalPcmPersist({
+        blobId,
+        audioBuffer,
+        storeMediaBlob,
+        fileName: localPcmFileName(blobId),
+        onPersistFailed,
+        defer: deferPersist,
+      });
+    }
 
     return {
       source: 'download',

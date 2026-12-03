@@ -1,3 +1,5 @@
+import { notifyError } from '../lib/notifications';
+
 const shownErrorKeys = new Set();
 
 function toErrorDetail(error) {
@@ -13,7 +15,6 @@ function toErrorDetail(error) {
 export function reportUserError(message, error = null, options = {}) {
   const { onceKey = null } = options;
   const detail = toErrorDetail(error);
-  const fullMessage = detail ? `${message}\n${detail}` : message;
 
   if (onceKey) {
     if (shownErrorKeys.has(onceKey)) {
@@ -33,8 +34,8 @@ export function reportUserError(message, error = null, options = {}) {
     console.error(message);
   }
 
-  if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-    window.alert(fullMessage);
-  }
+  notifyError(message, detail, {
+    dedupeKey: onceKey || undefined,
+  });
 }
 

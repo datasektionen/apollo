@@ -1,26 +1,36 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
   AudioLines,
+  ChevronDown,
+  ChevronsLeft,
   ChevronsLeftRightEllipsis,
+  ChevronsRight,
   Circle,
   Download,
   FileText,
   HeadphoneOff,
   Headphones,
+  Loader2,
   Lock,
   Pause,
   Play,
+  Radio,
+  RefreshCw,
   Scale,
   Settings,
   SkipBack,
   SkipForward,
   Square,
   Upload,
+  Users,
   Volume2,
   WifiOff,
 } from 'lucide-react';
+import '../styles/player-theme.css';
+import '../styles/daw-theme.css';
 import useStore from '../store/useStore';
 import { audioManager } from '../lib/audioManager';
 import { recordingManager } from '../lib/recordingManager';
@@ -32,11 +42,29 @@ import Timeline from './Timeline';
 import { TIMELINE_RULER_HEIGHT } from '../utils/timelineViewport';
 import ExportDialog from './ExportDialog';
 import CreditsEditorDialog from './CreditsEditorDialog';
+import ResourceAccessModal from './ResourceAccessModal';
 import LyricsEditorDialog from './LyricsEditorDialog';
 import { LatencyCorrectionDialog } from './LatencyCorrectionDialog';
-import { dbToVolume, volumeToDb } from '../utils/audio';
+import {
+  clearMediaSession,
+  setMediaSessionPlaybackState,
+  setupMediaSession,
+  unlockAudioSession,
+  updateMediaSessionMetadata,
+  updateMediaSessionPositionState,
+} from '../lib/mediaSessionService';
+import { dbToVolume, formatDawVolumeDb, parseDawVolumeDbInput, volumeToDb } from '../utils/audio';
+import {
+  formatPercentValue,
+  formatPracticeFocusValue,
+  parsePercentInput,
+  parsePracticeFocusInput,
+} from '../utils/playerControlsSidebar';
+import PlayerRangeSlider from './PlayerRangeSlider';
+import PracticeFocusSlider from './PracticeFocusSlider';
 import { applyChoirAutoPanToProject } from '../utils/choirAutoPan';
-import { DawSettingsPanel, PlaybackDevicesSettingsPanel, ProjectSettingsPanel } from './SettingsPanels';
+import { DawSettingsPanel, OfflineStorageSettingsPanel, PlaybackDevicesSettingsPanel, ProjectSettingsPanel } from './SettingsPanels';
+import { isOfflinePersistenceEnabled, recordProjectMediaUsage, registerActiveOfflineProject } from '../lib/offlineStorage';
 import { useDawViewSettings } from '../hooks/useDawViewSettings';
 import { measureRecordingRoundTrip } from '../lib/recordingLatencyCalibration';
 import {
@@ -49,6 +77,7 @@ import useKeyboardShortcuts from '../utils/useKeyboardShortcuts';
 import { processRecordingOverwrites } from '../utils/clipCollision';
 import { isPrimaryModifierPressed } from '../utils/keyboard';
 import { reportUserError } from '../utils/errorReporter';
+import { dismissNotification, notifyError, notifyInfo, notifyWarning } from '../lib/notifications';
 import { buildBlobReferenceErrorMessage } from '../utils/mediaErrors';
 import { measureTuttiPeak, resolveAdvancedMixRealtimeTrackMix } from '../lib/exportEngine';
 import useRealtimeProjectSync from '../hooks/useRealtimeProjectSync';
@@ -248,38 +277,23 @@ const getSupportedAudioFiles = (dataTransfer) => {
 
 function formatAdvancedMixSliderValue(kind, value) {
   if (kind === 'focus') {
-    const step = getAdvancedMixPracticeFocusStep(value);
-    if (step === 'omitted') return 'Omitted';
-    if (step === 'solo') return 'Solo';
-    return `${step > 0 ? '+' : ''}${step}`;
+    return formatPracticeFocusValue(getAdvancedMixPracticeFocusStep(value));
   }
-  return `${Math.round(value)}`;
+  return formatPercentValue(value, { min: 0, max: 200 });
 }
 
 function parseAdvancedMixSliderInput(kind, rawText) {
   const text = String(rawText || '').trim();
   if (!text) return null;
   if (kind === 'focus') {
-    const normalized = text.toLowerCase();
-    if (normalized === 'omitted') return ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX;
-    if (normalized === 'solo') return ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX;
-    const parsed = Number.parseFloat(text);
-    if (!Number.isFinite(parsed)) return null;
-    let nearest = ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS[0];
-    let nearestDistance = Math.abs(parsed - nearest);
-    ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS.forEach((candidate) => {
-      const distance = Math.abs(parsed - candidate);
-      if (distance < nearestDistance) {
-        nearest = candidate;
-        nearestDistance = distance;
-      }
+    return parsePracticeFocusInput(text, {
+      steps: ADVANCED_MIX_PRACTICE_FOCUS_STEPS,
+      numericSteps: ADVANCED_MIX_PRACTICE_FOCUS_NUMERIC_STEPS,
+      minIndex: ADVANCED_MIX_PRACTICE_FOCUS_MIN_INDEX,
+      maxIndex: ADVANCED_MIX_PRACTICE_FOCUS_MAX_INDEX,
     });
-    const nextIndex = ADVANCED_MIX_PRACTICE_FOCUS_STEPS.findIndex((step) => step === nearest);
-    return nextIndex >= 0 ? nextIndex : null;
   }
-  const parsed = Number.parseFloat(text);
-  if (!Number.isFinite(parsed)) return null;
-  return Math.max(0, Math.min(200, Math.round(parsed)));
+  return parsePercentInput(text, { min: 0, max: 200 });
 }
 
 function loadAdvancedMixControlsForSession(session) {
@@ -321,6 +335,7 @@ function waitForOpenedWaveforms(isCancelled, expectNodes) {
 function Editor({
   onBackToDashboard,
   onSwitchToPlayerMode = null,
+  onSwitchToNormalSession = null,
   remoteSession = null,
   advancedMixSession = null,
   onSaveAdvancedMix = null,
@@ -352,6 +367,10 @@ function Editor({
   const pendingRecordAfterLatencyRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState('playback');
+  const [accessModal, setAccessModal] = useState(null);
+  const [mobileTrackListCompact, setMobileTrackListCompact] = useState(true);
+  const [mobileMasterVolumeOpen, setMobileMasterVolumeOpen] = useState(false);
+  const mobileMasterVolumeRef = useRef(null);
   const [dawView, setDawView] = useDawViewSettings();
   const [masterVolume, setMasterVolume] = useState(() => toFiniteNumber(project?.masterVolume, 100));
   const [masterEditTooltip, setMasterEditTooltip] = useState(null);
@@ -363,6 +382,9 @@ function Editor({
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [selectedRowKind, setSelectedRowKind] = useState(null);
   const masterDragRef = useRef(null);
+  const masterSliderContainerRef = useRef(null);
+  const advancedFocusContainerRef = useRef(null);
+  const advancedPanContainerRef = useRef(null);
   const masterVolumeRef = useRef(toFiniteNumber(project?.masterVolume, 100));
   const masterAnimationFrameRef = useRef(null);
   const [mediaMap, setMediaMap] = useState(new Map());
@@ -404,7 +426,16 @@ function Editor({
   const lockByTrackIdRef = useRef({});
   const onSaveAdvancedMixRef = useRef(onSaveAdvancedMix);
   const [localRecordingSession, setLocalRecordingSession] = useState(null);
+  const [localSessionMenuOpen, setLocalSessionMenuOpen] = useState(false);
+  const [localCommitStatus, setLocalCommitStatus] = useState('synced');
+  const [localCommitError, setLocalCommitError] = useState('');
+  const [localSwitchConfirmMode, setLocalSwitchConfirmMode] = useState(null);
+  const [switchingToNormal, setSwitchingToNormal] = useState(false);
+  const localSessionMenuRef = useRef(null);
   const localRecordingCommitRef = useRef({ signature: '', requestId: 0 });
+  const localCommitTimerRef = useRef(null);
+  const localCommitInFlightRef = useRef(null);
+  const pendingRecordingPersistsRef = useRef(0);
   const isLocalRecordingSession = Boolean(localRecordingSession?.id);
   const isAdvancedMixEditorSession = Boolean(advancedMixSession?.mix?.id);
   const isAdvancedMixSession = isAdvancedMixEditorSession && !isLocalRecordingSession;
@@ -755,6 +786,10 @@ function Editor({
     setShowExportDialog(false);
     setSettingsOpen(false);
     setShowFileImport(false);
+    setLocalCommitStatus('synced');
+    setLocalCommitError('');
+    setLocalSessionMenuOpen(false);
+    setLocalSwitchConfirmMode(null);
     setLocalRecordingSession({
       id: sessionId,
       sourceProjectId,
@@ -848,7 +883,11 @@ function Editor({
       blobId = uploaded.mediaId;
     }
 
-    await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId);
+    if (!canPersistRemoteMedia || isOfflinePersistenceEnabled()) {
+      await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId, {
+        remoteBacked: canPersistRemoteMedia,
+      });
+    }
     audioManager.mediaCache.set(blobId, audioBuffer);
 
     return {
@@ -858,28 +897,37 @@ function Editor({
   }, [canPersistRemoteMedia, remoteMediaProjectId, remoteSession?.session]);
 
   const persistRecordedMedia = useCallback(async (audioBuffer, fileNameBase) => {
-    const prepared = await prepareRecordedMedia({ audioBuffer, fileNameBase });
+    pendingRecordingPersistsRef.current += 1;
+    try {
+      const prepared = await prepareRecordedMedia({ audioBuffer, fileNameBase });
 
-    let blobId = createId();
-    if (canPersistRemoteMedia) {
-      const uploaded = await registerAndUploadMediaBlob({
-        mediaId: blobId,
-        blob: prepared.serverUploadBlob,
-        fileName: prepared.serverUploadFileName,
-        mimeType: prepared.serverUploadMimeType,
-        session: remoteSession.session,
-        projectId: remoteMediaProjectId,
-      });
-      blobId = uploaded.mediaId;
+      let blobId = createId();
+      if (canPersistRemoteMedia) {
+        const uploaded = await registerAndUploadMediaBlob({
+          mediaId: blobId,
+          blob: prepared.serverUploadBlob,
+          fileName: prepared.serverUploadFileName,
+          mimeType: prepared.serverUploadMimeType,
+          session: remoteSession.session,
+          projectId: remoteMediaProjectId,
+        });
+        blobId = uploaded.mediaId;
+      }
+
+      if (!canPersistRemoteMedia || isOfflinePersistenceEnabled()) {
+        await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId, {
+          remoteBacked: canPersistRemoteMedia,
+        });
+      }
+      audioManager.mediaCache.set(blobId, audioBuffer);
+
+      return {
+        blobId,
+        durationMs: audioBuffer.duration * 1000,
+      };
+    } finally {
+      pendingRecordingPersistsRef.current = Math.max(0, pendingRecordingPersistsRef.current - 1);
     }
-
-    await storeMediaBlob(prepared.localCacheFileName, audioBuffer, prepared.localCacheBlob, blobId);
-    audioManager.mediaCache.set(blobId, audioBuffer);
-
-    return {
-      blobId,
-      durationMs: audioBuffer.duration * 1000,
-    };
   }, [canPersistRemoteMedia, remoteMediaProjectId, remoteSession?.session]);
 
   const {
@@ -899,7 +947,162 @@ function Editor({
   useEffect(() => {
     lockErrorByTrackIdRef.current = lockErrorByTrackId || {};
   }, [lockErrorByTrackId]);
+
+  useEffect(() => {
+    if (isHostedSession && syncError) {
+      notifyError('Sync error', syncError, { id: 'daw-sync-error', durationMs: 0 });
+    } else {
+      dismissNotification('daw-sync-error');
+    }
+    return () => dismissNotification('daw-sync-error');
+  }, [isHostedSession, syncError]);
   const viewProject = localProject || project;
+
+  const runLocalRecordingCommit = useCallback(async ({ sessionSnapshot = null, force = false } = {}) => {
+    if (!localRecordingSession?.id || !localRecordingSession?.sourceProjectId || !remoteSession?.session) {
+      return { ok: true, skipped: true };
+    }
+    const baseSnapshot = localRecordingSession.baseSnapshot;
+    const currentSnapshot = sessionSnapshot || projectRef.current;
+    if (!baseSnapshot || !currentSnapshot) return { ok: true, skipped: true };
+
+    const projectedSnapshot = buildLocalRecordingSaveSnapshot(baseSnapshot, currentSnapshot);
+    const signature = getLocalRecordingSaveSignature(projectedSnapshot);
+    if (!projectedSnapshot || (!force && signature === localRecordingCommitRef.current.signature)) {
+      setLocalCommitStatus('synced');
+      setLocalCommitError('');
+      return { ok: true, skipped: true };
+    }
+
+    const requestId = localRecordingCommitRef.current.requestId + 1;
+    localRecordingCommitRef.current.requestId = requestId;
+    setLocalCommitStatus('saving');
+    setLocalCommitError('');
+
+    const promise = (async () => {
+      try {
+        const result = await commitLocalProjectSession(
+          localRecordingSession.sourceProjectId,
+          projectedSnapshot,
+          remoteSession.session
+        );
+        if (localRecordingCommitRef.current.requestId === requestId) {
+          localRecordingCommitRef.current.signature = signature;
+          setLocalCommitStatus('synced');
+          setLocalCommitError('');
+          if (result?.snapshot) {
+            setLocalRecordingSession((previous) => (
+              previous?.id === localRecordingSession.id
+                ? { ...previous, baseSnapshot: result.snapshot }
+                : previous
+            ));
+          }
+        }
+        return { ok: true };
+      } catch (error) {
+        const message = error?.message || 'Failed to save local recording session changes.';
+        if (localRecordingCommitRef.current.requestId === requestId) {
+          setLocalCommitStatus('error');
+          setLocalCommitError(message);
+        }
+        reportUserError(
+          'Failed to save local recording session changes.',
+          error,
+          { onceKey: `local-recording-session-save:${localRecordingSession.sourceProjectId}` }
+        );
+        return { ok: false, error: message };
+      } finally {
+        if (localCommitInFlightRef.current === promise) {
+          localCommitInFlightRef.current = null;
+        }
+      }
+    })();
+
+    localCommitInFlightRef.current = promise;
+    return promise;
+  }, [
+    localRecordingSession?.baseSnapshot,
+    localRecordingSession?.id,
+    localRecordingSession?.sourceProjectId,
+    remoteSession?.session,
+  ]);
+
+  const flushLocalRecordingSession = useCallback(async () => {
+    if (localCommitTimerRef.current) {
+      clearTimeout(localCommitTimerRef.current);
+      localCommitTimerRef.current = null;
+    }
+    const deadline = Date.now() + 15000;
+    while (pendingRecordingPersistsRef.current > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    if (pendingRecordingPersistsRef.current > 0) {
+      return { ok: false, error: 'Recordings are still uploading. Please wait a moment and try again.' };
+    }
+    if (localCommitInFlightRef.current) {
+      const prior = await localCommitInFlightRef.current;
+      if (!prior?.ok) return prior;
+    }
+    return runLocalRecordingCommit({ sessionSnapshot: projectRef.current });
+  }, [runLocalRecordingCommit]);
+
+  const handleRequestSwitchToNormalSession = useCallback(async ({ forceDiscard = false, targetAction = 'normal' } = {}) => {
+    if (!isLocalRecordingSession || switchingToNormal) return;
+    if (isRecording) {
+      reportUserError('Stop recording before switching sessions.', null, { onceKey: 'editor:stop-rec-before-switch' });
+      return;
+    }
+
+    setLocalSessionMenuOpen(false);
+    setSwitchingToNormal(true);
+    try {
+      audioManager.stop();
+      stop();
+
+      if (!forceDiscard) {
+        const flushed = await flushLocalRecordingSession();
+        if (!flushed?.ok) {
+          setLocalSwitchConfirmMode(targetAction);
+          return;
+        }
+      }
+
+      setLocalSwitchConfirmMode(null);
+      setSettingsOpen(false);
+      setShowExportDialog(false);
+      setShowFileImport(false);
+
+      if (targetAction === 'back') {
+        onBackToDashboard?.();
+        return;
+      }
+
+      if (typeof onSwitchToNormalSession === 'function') {
+        await onSwitchToNormalSession(localRecordingSession.sourceProjectId);
+      } else {
+        setLocalRecordingSession(null);
+      }
+    } catch (error) {
+      reportUserError('Failed to switch to Normal session.', error, { onceKey: 'editor:switch-normal-failed' });
+    } finally {
+      setSwitchingToNormal(false);
+    }
+  }, [
+    flushLocalRecordingSession,
+    isLocalRecordingSession,
+    isRecording,
+    localRecordingSession?.sourceProjectId,
+    onBackToDashboard,
+    onSwitchToNormalSession,
+    stop,
+    switchingToNormal,
+  ]);
+
+  useEffect(() => {
+    const activeId = remoteMediaProjectId || project?.projectId;
+    if (!activeId) return undefined;
+    return registerActiveOfflineProject(activeId);
+  }, [remoteMediaProjectId, project?.projectId]);
 
   useEffect(() => {
     if (!isLocalRecordingSession) return undefined;
@@ -910,50 +1113,63 @@ function Editor({
     const projectedSnapshot = buildLocalRecordingSaveSnapshot(localRecordingSession.baseSnapshot, project);
     const signature = getLocalRecordingSaveSignature(projectedSnapshot);
     if (!projectedSnapshot || signature === localRecordingCommitRef.current.signature) {
+      if (localCommitStatus === 'pending') setLocalCommitStatus('synced');
       return undefined;
     }
 
-    const requestId = localRecordingCommitRef.current.requestId + 1;
-    localRecordingCommitRef.current.requestId = requestId;
-    let cancelled = false;
-    const timeoutId = setTimeout(async () => {
-      try {
-        const result = await commitLocalProjectSession(
-          localRecordingSession.sourceProjectId,
-          projectedSnapshot,
-          remoteSession.session
-        );
-        if (cancelled || localRecordingCommitRef.current.requestId !== requestId) return;
-        localRecordingCommitRef.current.signature = signature;
-        if (result?.snapshot) {
-          setLocalRecordingSession((previous) => (
-            previous?.id === localRecordingSession.id
-              ? { ...previous, baseSnapshot: result.snapshot }
-              : previous
-          ));
-        }
-      } catch (error) {
-        reportUserError(
-          'Failed to save local recording session changes.',
-          error,
-          { onceKey: `local-recording-session-save:${localRecordingSession.sourceProjectId}` }
-        );
-      }
+    setLocalCommitStatus('pending');
+    const timeoutId = setTimeout(() => {
+      localCommitTimerRef.current = null;
+      void runLocalRecordingCommit({ sessionSnapshot: project });
     }, 700);
+    localCommitTimerRef.current = timeoutId;
 
     return () => {
-      cancelled = true;
       clearTimeout(timeoutId);
+      if (localCommitTimerRef.current === timeoutId) {
+        localCommitTimerRef.current = null;
+      }
     };
   }, [
     isLocalRecordingSession,
     isRecording,
+    localCommitStatus,
     localRecordingSession?.baseSnapshot,
     localRecordingSession?.id,
     localRecordingSession?.sourceProjectId,
     project,
     remoteSession?.session,
+    runLocalRecordingCommit,
   ]);
+
+  useEffect(() => {
+    if (!localSessionMenuOpen) return undefined;
+    const handleOutsideClick = (event) => {
+      if (localSessionMenuRef.current && !localSessionMenuRef.current.contains(event.target)) {
+        setLocalSessionMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setLocalSessionMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick, true);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick, true);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [localSessionMenuOpen]);
+
+  useEffect(() => {
+    if (!isLocalRecordingSession) return undefined;
+    if (localCommitStatus === 'synced' && pendingRecordingPersistsRef.current === 0) return undefined;
+    const onBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isLocalRecordingSession, localCommitStatus]);
 
   useEffect(() => {
     lockByTrackIdRef.current = lockByTrackId || {};
@@ -1138,6 +1354,16 @@ function Editor({
       }
       return;
     }
+
+    void recordProjectMediaUsage({
+      projectId: remoteMediaProjectId || currentProject.projectId,
+      projectName: remoteSession?.projectName || currentProject.projectName || '',
+      musicalNumber: remoteSession?.musicalNumber || currentProject.musicalNumber || '',
+      showId: remoteSession?.showId || currentProject.showId || null,
+      showName: remoteSession?.showName || currentProject.showName || '',
+      snapshot: currentProject,
+      isLocalOnly: !canUseRemoteMedia,
+    });
 
     const blobIds = requestedBlobIds ? [...requestedBlobIds] : [];
     if (!requestedBlobIds) {
@@ -1558,6 +1784,13 @@ function Editor({
             setCurrentTime(newTime);
             previousTimeRef.current = newTime;
           }
+          if (playbackEndMs > 0) {
+            updateMediaSessionPositionState({
+              durationSec: playbackEndMs / 1000,
+              positionSec: (newTime || 0) / 1000,
+              playbackRate: audioManager.getPlaybackRate(),
+            });
+          }
         }
       }, 50);
     } else {
@@ -1573,6 +1806,69 @@ function Editor({
       }
     };
   }, [applyAdvancedMixRealtimeSettings, applyEditorPlaybackOutputConfig, applyProjectLiveMix, isPlaying, project.projectId]);
+
+  useEffect(() => {
+    setMediaSessionPlaybackState(isPlaying);
+  }, [isPlaying]);
+
+  useEffect(() => {
+    updateMediaSessionMetadata({
+      title: project?.name || 'Untitled Project',
+      artist: project?.artist || 'Apollo',
+      album: 'Apollo DAW',
+    });
+  }, [project?.artist, project?.name]);
+
+  const playRef = useRef(play);
+  const pauseRef = useRef(pause);
+  const stopRef = useRef(stop);
+  const setCurrentTimeRef = useRef(setCurrentTime);
+
+  useEffect(() => {
+    playRef.current = play;
+  }, [play]);
+
+  useEffect(() => {
+    pauseRef.current = pause;
+  }, [pause]);
+
+  useEffect(() => {
+    stopRef.current = stop;
+  }, [stop]);
+
+  useEffect(() => {
+    setCurrentTimeRef.current = setCurrentTime;
+  }, [setCurrentTime]);
+
+  useEffect(() => {
+    const cleanup = setupMediaSession({
+      onPlay: () => {
+        unlockAudioSession();
+        playRef.current?.();
+      },
+      onPause: () => {
+        pauseRef.current?.();
+      },
+      onStop: () => {
+        stopRef.current?.();
+        audioManager.stop();
+      },
+      onSeekTo: (seekTimeSec) => {
+        setCurrentTimeRef.current?.(seekTimeSec * 1000);
+      },
+      onPrevious: () => {
+        setCurrentTimeRef.current?.(0);
+      },
+      onNext: () => {},
+    });
+    return cleanup;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearMediaSession();
+    };
+  }, []);
 
   // Separate effect for handling recording overwrite
   useEffect(() => {
@@ -1816,15 +2112,18 @@ function Editor({
     () => (treeProject ? getVisibleTimelineRows(treeProject) : []),
     [treeProject]
   );
+  const effectiveTrackMix = useMemo(
+    () => (treeProject ? getEffectiveTrackMix(treeProject) : null),
+    [treeProject]
+  );
   const trackEffectiveRoleById = useMemo(() => {
-    if (!treeProject) return {};
-    const mix = getEffectiveTrackMix(treeProject);
+    if (!effectiveTrackMix) return {};
     const map = {};
-    mix.statesByTrackId.forEach((state, trackId) => {
+    effectiveTrackMix.statesByTrackId.forEach((state, trackId) => {
       map[trackId] = state.effectiveRole;
     });
     return map;
-  }, [treeProject]);
+  }, [effectiveTrackMix]);
   const advancedMixExpandedTrackIds = useMemo(() => (
     isAdvancedMixSession
       ? new Set(expandAdvancedMixFocusTrackIds(treeProject, advancedMixFocus))
@@ -2504,7 +2803,7 @@ function Editor({
       console.log(`Recording finalized: ${finalSegments.length} segment(s)`);
     } catch (error) {
       console.error('Recording failed:', error);
-      alert('Recording failed: ' + error.message);
+      notifyError('Recording failed', error.message || String(error));
       recordingManager.cancelRecording();
       stopRecording();
       setRecordingSegments([]);
@@ -2528,12 +2827,12 @@ function Editor({
     }
 
     if (selectedRowKind === 'group') {
-      alert('Cannot record to a group. Select a track first.');
+      notifyWarning('Cannot record to a group', 'Select a track first.');
       return;
     }
 
     if (!selectedTrackId) {
-      alert('Please select a track to record to.');
+      notifyWarning('No track selected', 'Select a track to record to.');
       return;
     }
 
@@ -2566,32 +2865,32 @@ function Editor({
 
         if (isHostedSession) {
           if (!caps.canRecordTo(selectedTrackId)) {
-            alert('You do not have permission to record to this track.');
+            notifyError('Recording unavailable', 'You do not have permission to record to this track.');
             return;
           }
           if (!syncConnected) {
-            alert('Cannot record while disconnected from server.');
+            notifyWarning('Disconnected from server', 'Cannot record while disconnected from server.');
             return;
           }
           if (selectedTrackLockedByOther) {
-            alert(`Track is locked by ${selectedTrackLockOwnerName}.`);
+            notifyWarning('Track locked', `Track is locked by ${selectedTrackLockOwnerName}.`);
             return;
           }
 
           const lockSent = lockHelpers.acquire(selectedTrackId);
           if (!lockSent) {
-            alert('Could not request recording lock. Try again.');
+            notifyError('Could not request recording lock', 'Please try again.');
             return;
           }
 
           const lockResult = await waitForOwnTrackLock(selectedTrackId);
           if (lockResult !== true) {
             if (lockResult?.code === 'NO_WRITE_PERMISSION' || lockResult?.code === 'NO_TRACK_WRITE_PERMISSION') {
-              alert(lockResult.message || 'You do not have permission to record to this track.');
+              notifyError('Recording unavailable', lockResult.message || 'You do not have permission to record to this track.');
             } else if (lockResult?.code === 'TRACK_LOCKED' || selectedTrackLockedByOther || lockByTrackIdRef.current?.[selectedTrackId]?.ownerUserId) {
-              alert(`Track is locked by ${lockByTrackIdRef.current?.[selectedTrackId]?.ownerName || 'another user'}.`);
+              notifyWarning('Track locked', `Track is locked by ${lockByTrackIdRef.current?.[selectedTrackId]?.ownerName || 'another user'}.`);
             } else {
-              alert(lockResult?.message || 'Could not acquire the recording lock. Try again.');
+              notifyError('Could not acquire recording lock', lockResult?.message || 'Please try again.');
             }
             return;
           }
@@ -2640,7 +2939,7 @@ function Editor({
         setRecordingSegments([{ startTimeMs: timelineStartMs, offsetMs: effectiveOffsetMs }]);
       } catch (error) {
         console.error('Failed to start recording:', error);
-        alert('Failed to start recording: ' + error.message);
+        notifyError('Failed to start recording', error.message || String(error));
         recordingManager.cancelRecording();
         stopRecording();
         setRecordingSegments([]);
@@ -2992,7 +3291,7 @@ function Editor({
       const safeUpdates = resolveUpdates();
       if (!safeUpdates || !Object.keys(safeUpdates).length) return;
       if (!canSoloTracksInProject && Object.prototype.hasOwnProperty.call(safeUpdates, 'soloed')) {
-        window.alert('Solo requires permission to edit every track in the project.');
+        notifyWarning('Solo unavailable', 'Solo requires permission to edit every track in the project.');
         return;
       }
     }
@@ -3203,7 +3502,7 @@ function Editor({
       : updates;
     if (!safeUpdates || !Object.keys(safeUpdates).length) return;
     if (!canSoloTracksInProject && Object.prototype.hasOwnProperty.call(safeUpdates, 'soloed')) {
-      window.alert('Solo requires permission to edit every track in the project.');
+      notifyWarning('Solo unavailable', 'Solo requires permission to edit every track in the project.');
       return;
     }
 
@@ -3734,8 +4033,7 @@ function Editor({
   const handleMasterVolumeDoubleClick = () => {
     if (!caps.canEditProjectSettings) return;
     const currentValue = toFiniteNumber(masterVolumeRef.current, masterVolume);
-    const display = currentValue <= 0 ? '-∞' : volumeToDb(currentValue).toFixed(1);
-    setMasterEditTooltip({ text: display });
+    setMasterEditTooltip({ text: formatDawVolumeDb(currentValue) });
   };
 
   const handleNormalizeMasterVolume = async () => {
@@ -3751,7 +4049,7 @@ function Editor({
       await loadProjectAudio();
       const { peak } = await measureTuttiPeak(projectRef.current, audioManager.mediaCache);
       if (!Number.isFinite(peak) || peak <= 0) {
-        alert('Nothing to normalize (no audible audio found).');
+        notifyInfo('Nothing to normalize', 'No audible audio found.');
         return;
       }
 
@@ -3769,11 +4067,11 @@ function Editor({
       });
 
       if (gainFactor > 1 && nextVolume >= 100) {
-        alert('Master volume is already at maximum; could not reach 0 dBFS peak without exceeding limits.');
+        notifyWarning('Master volume at maximum', 'Could not reach 0 dBFS peak without exceeding limits.');
       }
     } catch (error) {
       console.error('Master normalize failed:', error);
-      alert(`Normalize failed: ${error.message || error}`);
+      notifyError('Normalize failed', error.message || String(error));
     } finally {
       isNormalizingMasterRef.current = false;
     }
@@ -3834,19 +4132,9 @@ function Editor({
     [caps, startMasterVolumeAnimation, stopMasterVolumeAnimation, updateProject]
   );
 
-  const parseMasterVolumeInput = useCallback((rawText) => {
-    const text = String(rawText || '').trim();
-    if (!text) return dbToVolume(0);
-
-    const normalized = text.toLowerCase();
-    if (normalized === '-∞' || normalized === '-inf' || normalized === '-infinity') {
-      return 0;
-    }
-
-    const parsed = parseFloat(text);
-    if (Number.isNaN(parsed)) return null;
-    return dbToVolume(Math.min(6, Math.max(-60, parsed)));
-  }, []);
+  const parseMasterVolumeInput = useCallback((rawText) => (
+    parseDawVolumeDbInput(rawText)
+  ), []);
 
   const commitMasterEditTooltip = useCallback(() => {
     if (!masterEditTooltip) return;
@@ -4073,7 +4361,7 @@ function Editor({
     const sourceTrack = project.tracks.find((t) => t.id === trackId);
     if (!sourceTrack) return;
     if ((sourceTrack.clips?.length || 0) > 0) {
-      alert('Create new subtrack only works from an empty track.');
+      notifyWarning('Cannot create subtrack', 'Create new subtrack only works from an empty track.');
       return;
     }
 
@@ -4171,7 +4459,7 @@ function Editor({
       ? timelineRows.find((row) => row.nodeId === selectedNodeId)
       : null;
     if (!selectedRow) {
-      alert('Select a track or group first.');
+      notifyInfo('Select a track or group first');
       return;
     }
     if (selectedRow.kind === 'group') {
@@ -4273,12 +4561,19 @@ function Editor({
   });
 
   if (!timelineReady) {
-    return <div className="h-full w-full bg-gray-950" data-editor-preparing="" />;
+    return (
+      <div
+        className="player-theme daw-theme h-full w-full bg-[var(--daw-bg-canvas)] text-[var(--player-text-primary)]"
+        data-player-theme="dark-gold"
+        data-editor-preparing=""
+      />
+    );
   }
 
   return (
     <div
-      className="h-full flex flex-col"
+      className="player-theme daw-theme h-full flex flex-col bg-[var(--daw-bg-canvas)] text-[var(--player-text-primary)]"
+      data-player-theme="dark-gold"
       onDragOver={(e) => {
         if (isAdvancedMixSession) return;
         if (!isFileDragEvent(e)) return;
@@ -4310,20 +4605,27 @@ function Editor({
             }
           }
         } catch (error) {
-          alert(`Import failed: ${error.message}`);
+          notifyError('Import failed', error.message || String(error));
         }
       }}
     >
-      {/* Header */}
-      <div className="bg-gray-800 border-b border-gray-700 px-4 py-3">
-        <div className="grid grid-cols-[384px_minmax(0,1fr)] items-center">
-          <div className="flex items-center gap-3 min-w-0 pr-4">
+      {/* Header (extends obsidian header behind Android status bar) */}
+      <div className="bg-[var(--daw-bg-header)] border-b border-[var(--player-border-subtle)] pt-safe">
+        <div className="px-3 py-2.5 md:px-4 md:py-2.5">
+        <div className="flex flex-col gap-2 md:grid md:grid-cols-[384px_minmax(0,1fr)] md:gap-0 items-stretch md:items-center">
+          <div className="flex items-center gap-2.5 min-w-0 md:pr-4">
             <button
-              onClick={onBackToDashboard}
-              className="text-gray-400 hover:text-white transition-colors flex-shrink-0"
+              onClick={() => {
+                if (isLocalRecordingSession) {
+                  void handleRequestSwitchToNormalSession({ targetAction: 'back' });
+                  return;
+                }
+                onBackToDashboard?.();
+              }}
+              className="rounded-lg p-1.5 text-[var(--player-text-body)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors flex-shrink-0"
               title="Back to Dashboard"
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft size={19} strokeWidth={2.1} />
             </button>
             {!isAdvancedMixSession && !isLocalRecordingSession ? (
               <button
@@ -4332,101 +4634,244 @@ function Editor({
                   setSettingsOpen(true);
                   refreshAudioDevices();
                 }}
-                className="text-gray-400 hover:text-white transition-colors flex-shrink-0"
+                className="rounded-lg p-1.5 text-[var(--player-text-body)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors flex-shrink-0"
                 title="Settings"
               >
                 <Settings size={18} />
               </button>
             ) : null}
-            <h1 className="text-lg font-semibold truncate" title={headerProjectTitle}>
+            {!isAdvancedMixSession && !isLocalRecordingSession && isHostedSession && caps.canManageAccess ? (
+              <button
+                type="button"
+                onClick={() => setAccessModal({
+                  type: 'project',
+                  id: remoteSession.serverProjectId,
+                  title: headerProjectTitle,
+                })}
+                className="rounded-lg p-1.5 text-[var(--player-text-body)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors flex-shrink-0"
+                title="Manage project access"
+                aria-label="Manage project access"
+              >
+                <Users size={17} />
+              </button>
+            ) : null}
+            <h1 className="text-base md:text-lg font-semibold tracking-tight text-[var(--player-text-primary)] truncate" title={headerProjectTitle}>
               {headerProjectTitle}
             </h1>
             {isLocalRecordingSession ? (
-              <span
-                className="rounded border border-emerald-400/50 bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold uppercase text-emerald-100"
-                title={LOCAL_RECORDING_BADGE_TOOLTIP}
-              >
-                local
-              </span>
+              <div className="relative flex-shrink-0" ref={localSessionMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setLocalSessionMenuOpen((open) => !open)}
+                  aria-expanded={localSessionMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--player-success-border)] bg-[var(--player-success-soft)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--player-success-text)] hover:brightness-110 transition-all cursor-pointer"
+                  title="Local recording session — click for session options"
+                >
+                  <span
+                    className={`inline-block h-1.5 w-1.5 rounded-full ${
+                      localCommitStatus === 'error'
+                        ? 'bg-[var(--player-danger)]'
+                        : localCommitStatus === 'saving' || localCommitStatus === 'pending'
+                          ? 'bg-[var(--player-accent)] animate-pulse'
+                          : 'bg-[var(--player-success)]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>local</span>
+                  <ChevronDown size={11} className="opacity-80" />
+                </button>
+                {localSessionMenuOpen ? (
+                  <div className="player-menu absolute left-0 top-full z-[130] mt-2 w-80 overflow-hidden rounded-xl">
+                    <div className="border-b border-[var(--player-border-subtle)] px-3.5 py-2.5">
+                      <div className="text-sm font-semibold text-[var(--player-text-primary)]">Local recording session</div>
+                      <div className="mt-0.5 text-xs text-[var(--player-text-muted)]">
+                        Recordings and track order sync to the project. Local mixer tweaks stay on this device.
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                        <span className={`inline-flex items-center gap-1.5 font-medium ${
+                          localCommitStatus === 'error'
+                            ? 'text-[var(--player-danger)]'
+                            : localCommitStatus === 'saving' || localCommitStatus === 'pending'
+                              ? 'text-[var(--player-accent-text)]'
+                              : 'text-[var(--player-success-text)]'
+                        }`}>
+                          {localCommitStatus === 'saving' ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : null}
+                          <span>
+                            {localCommitStatus === 'error'
+                              ? 'Upload failed'
+                              : localCommitStatus === 'saving'
+                                ? 'Saving recordings…'
+                                : localCommitStatus === 'pending'
+                                  ? 'Pending save…'
+                                  : 'All recordings saved'}
+                          </span>
+                        </span>
+                        {localCommitStatus === 'error' ? (
+                          <button
+                            type="button"
+                            onClick={() => { void runLocalRecordingCommit({ force: true }); }}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--player-text-primary)] hover:bg-[var(--player-hover)]"
+                          >
+                            <RefreshCw size={11} />
+                            <span>Retry</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="p-1.5">
+                      <button
+                        type="button"
+                        disabled={isRecording || switchingToNormal || remoteSession?.projectAccess?.canOpenProject === false}
+                        title={
+                          isRecording
+                            ? 'Stop recording before switching sessions'
+                            : 'Reconnect live sync and load the shared project'
+                        }
+                        onClick={() => { void handleRequestSwitchToNormalSession({ targetAction: 'normal' }); }}
+                        className="player-menu-item flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <Radio size={15} className="mt-0.5 shrink-0 text-[var(--player-accent-text)]" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium text-[var(--player-text-primary)]">
+                            {switchingToNormal ? 'Switching to Normal session…' : 'Switch to Normal session'}
+                          </span>
+                          <span className="block text-xs text-[var(--player-text-muted)]">
+                            Reconnect live sync and load the shared project mix.
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
             {isAdvancedMixSession ? (
               <div className="relative flex-shrink-0">
                 <button
                   type="button"
                   onClick={() => setAdvancedDeviationsOpen((open) => !open)}
-                  className="rounded border border-blue-500/50 bg-blue-500/15 px-2 py-0.5 text-xs font-semibold uppercase text-blue-100 hover:bg-blue-500/25"
+                  className="rounded-md border border-[var(--player-accent-border)] bg-[var(--player-accent-soft)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--player-accent-text)] hover:bg-[var(--player-accent)] hover:text-[var(--player-accent-foreground)] transition-colors"
                   title="Show mix deviations"
                 >
                   mix
                 </button>
                 {advancedDeviationsOpen ? (
-                  <div className="absolute left-0 top-full z-[130] mt-2 w-80 overflow-hidden rounded-lg border border-gray-700 bg-gray-900 shadow-2xl">
-                    <div className="border-b border-gray-800 px-3 py-2">
-                      <div className="text-sm font-semibold text-gray-100">Mix deviations</div>
-                      <div className="text-xs text-gray-500">{advancedDeviationItems.length} change{advancedDeviationItems.length === 1 ? '' : 's'}</div>
+                  <div className="player-menu absolute left-0 top-full z-[130] mt-2 w-80 overflow-hidden rounded-xl">
+                    <div className="border-b border-[var(--player-border-subtle)] px-3.5 py-2.5">
+                      <div className="text-sm font-semibold text-[var(--player-text-primary)]">Mix deviations</div>
+                      <div className="text-xs text-[var(--player-text-muted)]">
+                        {advancedDeviationItems.length} change{advancedDeviationItems.length === 1 ? '' : 's'} · Personal mix overrides stay private to this mix.
+                      </div>
                     </div>
                     <div className="max-h-80 overflow-auto py-1">
                       {advancedDeviationItems.length ? advancedDeviationItems.map((item) => (
-                        <div key={item.id} className="flex items-start gap-2 px-3 py-2 hover:bg-gray-800">
+                        <div key={item.id} className="flex items-start gap-2 px-3.5 py-2 hover:bg-[var(--player-hover)]">
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm text-gray-100" title={item.title}>{item.title}</div>
-                            <div className="truncate text-xs text-gray-500" title={item.detail}>{item.detail}</div>
+                            <div className="truncate text-sm text-[var(--player-text-primary)]" title={item.title}>{item.title}</div>
+                            <div className="truncate text-xs text-[var(--player-text-muted)]" title={item.detail}>{item.detail}</div>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleRemoveAdvancedDeviation(item)}
-                            className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+                            className="rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-2 py-1 text-xs text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]"
                           >
                             Remove
                           </button>
                         </div>
                       )) : (
-                        <div className="px-3 py-6 text-center text-sm text-gray-500">No deviations.</div>
+                        <div className="px-3 py-6 text-center text-sm text-[var(--player-text-muted)]">No deviations.</div>
                       )}
                     </div>
                   </div>
                 ) : null}
               </div>
             ) : null}
+            {!isAdvancedMixSession ? (
+              <div className="ml-auto flex items-center gap-1.5 flex-shrink-0 md:hidden">
+                {(caps.canCreateTracks || caps.canEditAnyTrack) ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowFileImport(true)}
+                    className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] p-1.5 transition-colors"
+                    title={caps.canCreateTracks ? 'Import audio files' : 'Import audio into tracks you can edit'}
+                    aria-label="Import audio files"
+                  >
+                    <Download size={15} />
+                  </button>
+                ) : null}
+                {!isLocalRecordingSession && caps.canExport ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (isHostedSession) {
+                        try {
+                          await forceCheckpoint(remoteSession.serverProjectId, remoteSession.session);
+                        } catch (error) {
+                          reportUserError(
+                            'Failed to create server checkpoint before export.',
+                            error,
+                            { onceKey: 'editor:force-checkpoint-before-export' }
+                          );
+                        }
+                      }
+                      setShowExportDialog(true);
+                    }}
+                    disabled={hasNoTracks}
+                    className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] disabled:opacity-40 disabled:pointer-events-none p-1.5 transition-colors"
+                    title="Export project"
+                    aria-label="Export project"
+                  >
+                    <Upload size={15} />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           <div className="relative min-w-0">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center justify-between gap-2 md:gap-4 overflow-x-auto scrollbar-hidden">
+              <div className="flex items-center gap-1 md:gap-1.5 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--daw-bg-dock)] p-1 flex-shrink-0">
                 <button
                   onClick={handleSkipBackward}
                   disabled={hasNoTracks}
-                  className="p-2 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:cursor-not-allowed text-white rounded transition-colors"
+                  className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
                   title="Skip to previous clip boundary"
                 >
-                  <SkipBack size={18} />
+                  <SkipBack size={17} />
                 </button>
 
                 <button
                   onClick={handleSkipForward}
                   disabled={hasNoTracks}
-                  className="p-2 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:cursor-not-allowed text-white rounded transition-colors"
+                  className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
                   title="Skip to next clip boundary"
                 >
-                  <SkipForward size={18} />
+                  <SkipForward size={17} />
                 </button>
 
                 <button
                   onClick={handleStop}
                   disabled={hasNoTracks}
-                  className="p-2 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:cursor-not-allowed text-white rounded transition-colors"
+                  className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
                   title="Stop"
                 >
-                  <Square size={18} />
+                  <Square size={17} />
                 </button>
 
                 <button
                   onClick={handlePlay}
                   disabled={hasNoTracks}
-                  className="p-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white rounded transition-colors"
+                  className={`daw-transport-play flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+                    isPlaying
+                      ? 'player-play-cta'
+                      : 'text-[var(--player-accent-text)] hover:bg-[var(--player-hover)] hover:text-[var(--player-accent-hover)]'
+                  }`}
                   title={isPlaying ? 'Pause' : 'Play'}
                 >
-                  {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+                  {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
                 </button>
 
                 {/* Wrapper carries the tooltip so it still shows while the button is disabled. */}
@@ -4458,200 +4903,266 @@ function Editor({
                     }}
                     disabled={recordButtonDisabled}
                     aria-label={recordBlockReason || (isRecording ? 'Stop recording' : 'Record')}
-                    className={`p-2 rounded transition-colors text-white ${
+                    className={`flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-colors ${
                       isRecording
-                        ? 'bg-red-600 hover:bg-red-700 animate-pulse'
-                        : 'bg-red-600 hover:bg-red-700'
-                    } disabled:bg-gray-700 disabled:cursor-not-allowed`}
+                        ? 'bg-[var(--daw-record-bg)] hover:bg-[var(--daw-record-hover)] text-white shadow-[var(--daw-record-glow)] animate-pulse'
+                        : 'text-[#ef4444] hover:bg-[var(--daw-record-bg)] hover:text-white'
+                    } disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#ef4444] disabled:shadow-none disabled:cursor-not-allowed`}
                   >
                     {!isRecording && selectedTrackLockedByOther ? (
-                      <Lock size={18} />
+                      <Lock size={15} />
                     ) : (
-                      <Circle size={18} fill={isRecording ? 'currentColor' : 'none'} />
+                      <Circle
+                        size={15}
+                        fill="currentColor"
+                        style={!isRecording && !recordButtonDisabled ? { filter: 'drop-shadow(0 0 4px rgba(239, 68, 68, 0.45))' } : undefined}
+                      />
                     )}
                   </button>
                 </span>
 
                 {isHostedSession && showDisconnectedIndicator && !syncConnected && (
-                  <div className="p-1 text-red-500" title="Disconnected from server">
-                    <WifiOff size={18} />
-                  </div>
-                )}
-
-                {isHostedSession && syncError && (
-                  <div className="text-xs text-red-300 max-w-56 truncate" title={syncError}>
-                    Sync error: {syncError}
+                  <div className="p-1.5 text-[var(--player-danger)]" title="Disconnected from server">
+                    <WifiOff size={17} />
                   </div>
                 )}
               </div>
 
               <div className="flex-shrink-0 flex flex-col items-center">
-                <div className="text-xl font-mono bg-gray-900 px-3 py-1 rounded">
+                <div
+                  className={`text-sm md:text-lg font-mono tabular-nums tracking-tight bg-[var(--daw-bg-lcd)] border px-2 py-1 md:px-3 md:py-1 rounded-lg transition-colors ${
+                    isRecording
+                      ? 'border-[var(--daw-record-border)] text-red-300'
+                      : isPlaying
+                        ? 'border-[var(--player-accent-border)] text-[var(--player-accent-text)]'
+                        : 'border-[var(--player-border-default)] text-[var(--player-text-primary)]'
+                  }`}
+                >
                   {formatTime(currentTimeMs)}
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 flex-shrink-0">
+              <div className="flex items-center gap-2.5 md:gap-3.5 flex-shrink-0">
                 {isAdvancedMixSession ? (
                   <div className="flex items-center gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="text-gray-400" title="Practice focus">
+                      <span className="text-[var(--player-text-secondary)]" title="Practice focus">
                         <AdvancedFocusIcon size={18} />
                       </span>
-                      <div
-                        className="relative w-40 h-7 cursor-pointer"
-                        onMouseDown={(event) => {
-                          if (event.detail > 1) return;
-                          const rect = event.currentTarget.getBoundingClientRect();
-                          const relative = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100;
-                          const clamped = Math.max(0, Math.min(100, relative));
-                          const nextFocusIndex = resolveAdvancedMixPracticeFocusIndexFromSlider(clamped);
-                          setAdvancedMixControls((previous) => ({
-                            ...normalizeAdvancedMixControls(previous),
-                            practiceFocusControl: nextFocusIndex,
-                          }));
-                          beginAdvancedMixSliderDrag(event, {
-                            kind: 'focus',
-                            value: getAdvancedMixPracticeFocusSliderPosition(nextFocusIndex),
-                            min: 0,
-                            max: 100,
-                            step: 1,
-                            disabled: false,
-                          });
-                        }}
-                        onDoubleClick={() => openAdvancedMixSliderEdit('focus', advancedMixControls.practiceFocusControl, false)}
-                        title="Practice focus"
-                      >
-                        <div className="absolute left-[13px] right-[13px] top-1/2 -translate-y-1/2 h-[26px] rounded-full bg-gray-800 border border-gray-600 pointer-events-none z-0" />
-                        <div className={`absolute left-0 top-1/2 -translate-y-1/2 h-[26px] w-[26px] rounded-full bg-gray-800 border pointer-events-none z-10 ${
-                          advancedFocusStep === 'omitted' ? 'border-blue-400' : 'border-gray-600'
-                        }`} />
-                        <div className={`absolute right-0 top-1/2 -translate-y-1/2 h-[26px] w-[26px] rounded-full bg-gray-800 border pointer-events-none z-10 ${
-                          advancedFocusStep === 'solo' ? 'border-blue-400' : 'border-gray-600'
-                        }`} />
-                        <div className="absolute top-0 bottom-0 left-[13px] right-[13px] pointer-events-none z-20">
-                          <div
-                            className="absolute top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gray-600"
-                            style={{ left: `${advancedFocusSliderPosition}%` }}
-                          />
-                        </div>
-                        {advancedSliderDragTooltip?.kind === 'focus' ? (
-                          <div
-                            className="absolute top-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50"
-                            style={{ marginTop: '1px' }}
-                          >
-                            {formatAdvancedMixSliderValue('focus', Number(advancedSliderDragTooltip.value))}
-                          </div>
-                        ) : null}
-                        {advancedSliderEditTooltip?.kind === 'focus' ? (
-                          <input
-                            type="text"
-                            value={advancedSliderEditTooltip.text}
-                            onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
-                              previous ? { ...previous, text: event.target.value } : previous
-                            ))}
-                            onFocus={(event) => event.target.select()}
-                            onBlur={commitAdvancedMixSliderEdit}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                event.currentTarget.blur();
-                              } else if (event.key === 'Escape') {
-                                event.preventDefault();
-                                setAdvancedSliderEditTooltip(null);
-                              }
-                            }}
-                            className="absolute top-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50"
-                            style={{ marginTop: '1px' }}
-                            autoFocus
-                          />
-                        ) : null}
+                      <div ref={advancedFocusContainerRef} className="relative w-40 h-7 flex items-center">
+                        <PracticeFocusSlider
+                          valueIndex={advancedMixControls.practiceFocusControl}
+                          onChangeIndex={(nextFocusIndex) => {
+                            setAdvancedMixControls((previous) => ({
+                              ...normalizeAdvancedMixControls(previous),
+                              practiceFocusControl: nextFocusIndex,
+                            }));
+                          }}
+                          onDragIndexChange={(nextIndex) => {
+                            setAdvancedSliderDragTooltip(
+                              nextIndex == null ? null : { kind: 'focus', value: nextIndex }
+                            );
+                          }}
+                          onDoubleClick={(restoredIndex) => openAdvancedMixSliderEdit(
+                            'focus',
+                            restoredIndex ?? advancedMixControls.practiceFocusControl,
+                            false
+                          )}
+                          title="Practice focus (double-click for numeric input)"
+                          className="w-40"
+                        />
+                        {advancedSliderDragTooltip?.kind === 'focus' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedFocusContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
+                            <div
+                              className="player-theme daw-theme pointer-events-none fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <div className="player-menu player-menu-active block h-[22px] min-w-[4rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
+                                {formatAdvancedMixSliderValue('focus', Number(advancedSliderDragTooltip.value))}
+                              </div>
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
+                        {advancedSliderEditTooltip?.kind === 'focus' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedFocusContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
+                            <div
+                              className="player-theme daw-theme fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <input
+                                type="text"
+                                value={advancedSliderEditTooltip.text}
+                                onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
+                                  previous ? { ...previous, text: event.target.value } : previous
+                                ))}
+                                onFocus={(event) => event.target.select()}
+                                onBlur={commitAdvancedMixSliderEdit}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    event.currentTarget.blur();
+                                  } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    setAdvancedSliderEditTooltip(null);
+                                  }
+                                }}
+                                className="player-menu player-menu-editing block h-[22px] w-16 px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                                autoFocus
+                              />
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
                       </div>
                     </div>
 
                     <div className={`flex items-center gap-2 ${advancedPanControlDisabled ? 'opacity-40' : ''}`}>
-                      <span className="text-gray-400" title="Transformed pan range">
+                      <span className="text-[var(--player-text-secondary)]" title="Transformed pan range">
                         <ChevronsLeftRightEllipsis size={18} />
                       </span>
-                      <div
-                        className={`relative w-40 h-7 ${advancedPanControlDisabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-                        onMouseDown={(event) => {
-                          if (event.detail > 1) return;
-                          beginAdvancedMixSliderDrag(event, {
-                            kind: 'pan',
-                            value: advancedMixControls.practicePanRange,
-                            min: 0,
-                            max: 200,
-                            step: 1,
-                            disabled: advancedPanControlDisabled,
-                          });
-                        }}
-                        onDoubleClick={() => openAdvancedMixSliderEdit('pan', advancedMixControls.practicePanRange, advancedPanControlDisabled)}
-                        title={advancedPanControlDisabled ? 'Transformed pan range disabled for Omitted/Solo focus' : 'Transformed pan range'}
-                      >
-                        <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[26px] rounded-full bg-gray-800 border border-gray-600 overflow-hidden pointer-events-none" />
-                        <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[26px] rounded-full overflow-hidden pointer-events-none">
-                          <div
-                            className={`absolute left-0 top-0 bottom-0 bg-gray-600 ${advancedSliderDragTooltip?.kind === 'pan' && !advancedPanControlDisabled ? 'opacity-70' : 'opacity-0'}`}
-                            style={{ width: `${advancedPanHighlightPixel}px` }}
-                          />
-                        </div>
-                        <div className="absolute top-0 bottom-0 left-[13px] right-[13px] pointer-events-none">
-                          <div
-                            className="absolute top-1/2 h-6 w-6 -translate-y-1/2 rounded-full bg-gray-600 z-20"
-                            style={{ left: `${advancedPanKnobPixel - 12}px` }}
-                          />
-                          {advancedSliderDragTooltip?.kind === 'pan' && !advancedPanControlDisabled ? (
+                      <div ref={advancedPanContainerRef} className="relative w-40 h-7 flex items-center">
+                        <PlayerRangeSlider
+                          min={0}
+                          max={200}
+                          step={1}
+                          value={advancedMixControls.practicePanRange}
+                          percent={(Math.max(0, Math.min(200, Number(advancedMixControls.practicePanRange) || 0)) / 200) * 100}
+                          secondaryDotPercent={
+                            advancedPanControlDisabled
+                              ? null
+                              : ((200 - (Math.max(0, Math.min(200, Number(advancedMixControls.practicePanRange) || 0)) / 2)) / 200) * 100
+                          }
+                          disabled={advancedPanControlDisabled}
+                          isDragging={advancedSliderDragTooltip?.kind === 'pan'}
+                          readOnly
+                          onMouseDown={(event) => {
+                            if (event.detail > 1 || advancedPanControlDisabled) return;
+                            beginAdvancedMixSliderDrag(event, {
+                              kind: 'pan',
+                              value: advancedMixControls.practicePanRange,
+                              min: 0,
+                              max: 200,
+                              step: 1,
+                              disabled: advancedPanControlDisabled,
+                            });
+                          }}
+                          onDoubleClick={() => openAdvancedMixSliderEdit('pan', advancedMixControls.practicePanRange, advancedPanControlDisabled)}
+                          title={advancedPanControlDisabled ? 'Transformed pan range disabled for Omitted/Solo focus' : 'Transformed pan range (double-click for numeric input)'}
+                          className="w-40 h-5"
+                        />
+                        {advancedSliderDragTooltip?.kind === 'pan' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedPanContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
                             <div
-                              className="absolute h-[10px] w-[10px] rounded-full bg-gray-200 z-30 pointer-events-none"
-                              style={{
-                                left: `${advancedPanFocusAxisPixel}px`,
-                                top: '50%',
-                                transform: 'translate3d(-50%, -50%, 0)',
-                                backfaceVisibility: 'hidden',
-                                willChange: 'left',
-                              }}
-                            />
-                          ) : null}
-                        </div>
-                        {advancedSliderDragTooltip?.kind === 'pan' ? (
-                          <div
-                            className="absolute top-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50"
-                            style={{ marginTop: '1px' }}
-                          >
-                            {formatAdvancedMixSliderValue('pan', Number(advancedSliderDragTooltip.value))}
-                          </div>
-                        ) : null}
-                        {advancedSliderEditTooltip?.kind === 'pan' ? (
-                          <input
-                            type="text"
-                            value={advancedSliderEditTooltip.text}
-                            onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
-                              previous ? { ...previous, text: event.target.value } : previous
-                            ))}
-                            onFocus={(event) => event.target.select()}
-                            onBlur={commitAdvancedMixSliderEdit}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                event.currentTarget.blur();
-                              } else if (event.key === 'Escape') {
-                                event.preventDefault();
-                                setAdvancedSliderEditTooltip(null);
-                              }
-                            }}
-                            className="absolute top-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50"
-                            style={{ marginTop: '1px' }}
-                            autoFocus
-                          />
-                        ) : null}
+                              className="player-theme daw-theme pointer-events-none fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <div className="player-menu player-menu-active block h-[22px] min-w-[3.5rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap">
+                                {formatAdvancedMixSliderValue('pan', Number(advancedSliderDragTooltip.value))}
+                              </div>
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
+                        {advancedSliderEditTooltip?.kind === 'pan' && typeof document !== 'undefined' ? (() => {
+                          const rect = advancedPanContainerRef.current?.getBoundingClientRect?.();
+                          if (!rect || rect.width <= 0) return null;
+                          return createPortal(
+                            <div
+                              className="player-theme daw-theme fixed z-[80]"
+                              data-player-theme="dark-gold"
+                              style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                            >
+                              <input
+                                type="text"
+                                value={advancedSliderEditTooltip.text}
+                                onChange={(event) => setAdvancedSliderEditTooltip((previous) => (
+                                  previous ? { ...previous, text: event.target.value } : previous
+                                ))}
+                                onFocus={(event) => event.target.select()}
+                                onBlur={commitAdvancedMixSliderEdit}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    event.currentTarget.blur();
+                                  } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    setAdvancedSliderEditTooltip(null);
+                                  }
+                                }}
+                                className="player-menu player-menu-editing block h-[22px] w-14 px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                                autoFocus
+                              />
+                            </div>,
+                            document.body
+                          );
+                        })() : null}
                       </div>
                     </div>
                   </div>
                 ) : null}
-                <div className="flex items-center gap-2">
-                  <Volume2 size={18} className="text-gray-400" />
-                  <div className="relative">
+                <div className="relative flex items-center gap-2" ref={mobileMasterVolumeRef}>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMasterVolumeOpen((open) => !open)}
+                    aria-label="Master Volume"
+                    aria-expanded={mobileMasterVolumeOpen}
+                    title="Master Volume"
+                    className={`flex md:hidden h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                      mobileMasterVolumeOpen
+                        ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
+                        : 'border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                    }`}
+                  >
+                    <Volume2 size={17} />
+                  </button>
+                  {mobileMasterVolumeOpen ? (
+                    <>
+                      <div
+                        className="fixed inset-0 z-[75] md:hidden"
+                        aria-hidden="true"
+                        onMouseDown={() => setMobileMasterVolumeOpen(false)}
+                      />
+                      <div className="player-menu fixed right-3 top-[106px] z-[80] flex w-[228px] items-center gap-3 rounded-xl px-3.5 py-2.5 md:hidden">
+                        <span className="text-xs font-semibold text-[var(--player-text-secondary)] whitespace-nowrap">
+                          Master
+                        </span>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value={masterVolume}
+                          disabled={!caps.canEditProjectSettings}
+                          onChange={(e) => {
+                            if (!caps.canEditProjectSettings) return;
+                            const nextVal = Math.max(0, Math.min(100, Number(e.target.value)));
+                            masterVolumeRef.current = nextVal;
+                            setMasterVolume(nextVal);
+                            audioManager.setMasterVolume(nextVal);
+                            updateMasterVolume?.(nextVal);
+                          }}
+                          style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, masterVolume))}%` }}
+                          className="volume-slider volume-slider-mobile-touch flex-1 cursor-pointer"
+                          aria-label="Mobile Master Volume"
+                        />
+                        <span className="w-11 text-right text-xs font-semibold tabular-nums text-[var(--player-text-primary)]">
+                          {Math.round(masterVolume)}%
+                        </span>
+                      </div>
+                    </>
+                  ) : null}
+                  <Volume2 size={17} className="hidden md:block text-[var(--player-text-secondary)]" />
+                  <div ref={masterSliderContainerRef} className="relative hidden md:block">
                     <input
                       type="range"
                       min="0"
@@ -4659,6 +5170,8 @@ function Editor({
                       step="1"
                       value={masterVolume}
                       readOnly
+                      data-dragging={masterDragTooltip !== null ? 'true' : 'false'}
+                      style={{ '--daw-vol-pct': `${Math.max(0, Math.min(100, masterVolume))}%` }}
                       onMouseDown={handleMasterVolumeMouseDown}
                       onDoubleClick={handleMasterVolumeDoubleClick}
                       onContextMenu={handleMasterVolumeContextMenu}
@@ -4667,35 +5180,57 @@ function Editor({
                         ? 'Master Volume (double-click for numeric input)'
                         : 'Master volume is a project setting (project manager access required)'}
                     />
-                    {masterDragTooltip !== null && (
-                      <div
-                        className="absolute top-full left-1/2 -translate-x-1/2 w-16 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50"
-                        style={{ marginTop: '1px' }}
-                      >
-                        {masterDragTooltip <= 0 ? '-∞' : volumeToDb(masterDragTooltip).toFixed(1)}
-                      </div>
-                    )}
-                    {masterEditTooltip && (
-                      <input
-                        type="text"
-                        value={masterEditTooltip.text}
-                        onChange={(e) => setMasterEditTooltip({ text: e.target.value })}
-                        onFocus={(e) => e.target.select()}
-                        onBlur={commitMasterEditTooltip}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            e.currentTarget.blur();
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            setMasterEditTooltip(null);
-                          }
-                        }}
-                        className="absolute top-full left-1/2 -translate-x-1/2 w-16 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50"
-                        style={{ marginTop: '1px' }}
-                        autoFocus
-                      />
-                    )}
+                    {masterDragTooltip !== null && typeof document !== 'undefined' ? (() => {
+                      const rect = masterSliderContainerRef.current?.getBoundingClientRect?.();
+                      if (!rect || rect.width <= 0) return null;
+                      return createPortal(
+                        <div
+                          className="player-theme daw-theme pointer-events-none fixed z-[80]"
+                          data-player-theme="dark-gold"
+                          style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                        >
+                          <div
+                            data-testid="daw-master-volume-tooltip"
+                            className="player-menu player-menu-active block h-[22px] min-w-[4.5rem] px-2 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center whitespace-nowrap"
+                          >
+                            {formatDawVolumeDb(masterDragTooltip)}
+                          </div>
+                        </div>,
+                        document.body
+                      );
+                    })() : null}
+                    {masterEditTooltip && typeof document !== 'undefined' ? (() => {
+                      const rect = masterSliderContainerRef.current?.getBoundingClientRect?.();
+                      if (!rect || rect.width <= 0) return null;
+                      return createPortal(
+                        <div
+                          className="player-theme daw-theme fixed z-[80]"
+                          data-player-theme="dark-gold"
+                          style={{ left: rect.left + (rect.width / 2), top: rect.bottom + 6, transform: 'translateX(-50%)' }}
+                        >
+                          <input
+                            type="text"
+                            value={masterEditTooltip.text}
+                            onChange={(e) => setMasterEditTooltip({ text: e.target.value })}
+                            onFocus={(e) => e.target.select()}
+                            onBlur={commitMasterEditTooltip}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                e.currentTarget.blur();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setMasterEditTooltip(null);
+                              }
+                            }}
+                            data-testid="daw-master-volume-edit"
+                            className="player-menu player-menu-editing block h-[22px] w-[4.5rem] px-1.5 py-0.5 text-xs leading-4 font-semibold tabular-nums rounded-md text-center focus:outline-none"
+                            autoFocus
+                          />
+                        </div>,
+                        document.body
+                      );
+                    })() : null}
                   </div>
                 </div>
 
@@ -4704,11 +5239,11 @@ function Editor({
                     {(caps.canCreateTracks || caps.canEditAnyTrack) ? (
                       <button
                         onClick={() => setShowFileImport(true)}
-                        className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded transition-colors"
+                        className="hidden md:flex items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] px-3 py-1.5 text-sm font-medium transition-colors"
                         title={caps.canCreateTracks ? 'Import audio files' : 'Import audio into tracks you can edit'}
                       >
-                        <Download size={16} />
-                        <span className="text-sm">Import</span>
+                        <Download size={15} />
+                        <span>Import</span>
                       </button>
                     ) : null}
 
@@ -4729,10 +5264,10 @@ function Editor({
                           setShowExportDialog(true);
                         }}
                         disabled={hasNoTracks}
-                        className="flex items-center gap-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white px-3 py-2 rounded transition-colors"
+                        className="hidden md:flex items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-sm font-medium transition-colors"
                       >
-                        <Upload size={16} />
-                        <span className="text-sm">Export</span>
+                        <Upload size={15} />
+                        <span>Export</span>
                       </button>
                     ) : null}
                   </>
@@ -4740,6 +5275,7 @@ function Editor({
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -4782,6 +5318,7 @@ function Editor({
           showRms={dawView.showRms}
           stereo={dawView.stereo}
           scaleWaveformsByGain={dawView.scaleWaveformsByGain}
+          trackEffectiveRoleById={trackEffectiveRoleById}
           onAddTrack={structuralEditsAllowed && caps.canCreateTracks ? handleAddEmptyTrack : null}
           onToggleGroupCollapse={handleToggleGroupCollapse}
         >
@@ -4794,46 +5331,57 @@ function Editor({
             onToggleGroupCollapse: boundToggleGroup,
             onPreloadGroupCollapse,
             pendingGroupCollapseId,
-          }) => (
+          }) => {
+            const dawGridColsClass = mobileTrackListCompact
+              ? 'grid-cols-[84px_1fr] md:grid-cols-[384px_1fr]'
+              : 'grid-cols-[232px_1fr] md:grid-cols-[384px_1fr]';
+            return (
+            <div className="flex h-full min-h-0 flex-col">
             <div
-              className="relative grid h-full min-h-0 min-w-0 grid-cols-[384px_1fr] overscroll-none"
+              className={`relative grid flex-1 min-h-0 min-w-0 ${dawGridColsClass} overscroll-none`}
               style={{
                 gridTemplateRows: lyricsTrackShown ? `${TIMELINE_RULER_HEIGHT}px 44px minmax(0,1fr)` : `${TIMELINE_RULER_HEIGHT}px minmax(0,1fr)`,
                 overscrollBehavior: 'none',
               }}
             >
-              <div className="flex min-w-0 items-stretch border-b border-r border-gray-700 bg-gray-800">{rulerTools}</div>
-              <div className="relative z-50 min-w-0 overflow-hidden">{header}</div>
+              <div className="flex min-w-0 items-stretch border-b border-r border-[var(--daw-border-row)] bg-[var(--daw-bg-ruler-top)]">
+                <div className="min-w-0 flex-1 flex items-stretch">{rulerTools}</div>
+              </div>
+              <div className="relative z-20 min-w-0 overflow-visible">{header}</div>
               {lyricsTrackShown ? (
                 <>
                   <div
-                    className="flex h-11 items-center justify-between border-b border-r border-gray-700 bg-gray-850 px-3"
+                    className="flex h-11 items-center justify-between border-b border-r border-[var(--daw-border-row)] bg-[var(--daw-bg-sidebar)] px-2 md:px-3"
                     onContextMenu={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
                       setLyricsTrackContextMenu({ x: event.clientX, y: event.clientY });
                     }}
                   >
-                    <span className="truncate text-xs font-semibold uppercase tracking-wide text-gray-300">Lyrics</span>
-                    <div className="ml-2 flex shrink-0 items-center gap-1">
+                    <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-[var(--player-text-secondary)]">Lyrics</span>
+                    <div className="ml-1 flex shrink-0 items-center gap-1">
                       <button
                         type="button"
-                        className={`rounded p-1.5 ${lyricsSyncActive ? 'bg-indigo-600 text-white' : 'text-gray-300 hover:bg-gray-700 hover:text-white'} disabled:cursor-not-allowed disabled:opacity-40`}
+                        className={`rounded-md p-1.5 transition-colors ${
+                          lyricsSyncActive
+                            ? 'bg-[var(--player-accent-soft)] text-[var(--player-accent-text)] border border-[var(--player-accent-border)]'
+                            : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                        } disabled:cursor-not-allowed disabled:opacity-40`}
                         onClick={handleToggleLyricsSync}
                         disabled={!caps.canEditLyrics}
                         title="Use synced lyrics"
                         aria-label="Use synced lyrics"
                         aria-pressed={lyricsSyncActive}
                       >
-                        <AudioLines size={16} />
+                        <AudioLines size={15} />
                       </button>
                       <button
                         type="button"
-                        className="rounded p-1.5 text-gray-300 hover:bg-gray-700 hover:text-white"
+                        className="rounded-md p-1.5 text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
                         onClick={() => setShowLyricsDialog(true)}
                         title="Edit lyrics"
                         aria-label="Edit lyrics"
-                      ><FileText size={16} /></button>
+                      ><FileText size={15} /></button>
                     </div>
                   </div>
                   <div className="h-11 min-w-0 overflow-hidden">{lyricsLane}</div>
@@ -4851,14 +5399,14 @@ function Editor({
                       <div
                         role="menu"
                         aria-label="Lyrics track options"
-                        className="fixed z-[120] min-w-[160px] overflow-hidden rounded-md border border-gray-700 bg-gray-800 py-1 shadow-lg"
+                        className="player-menu fixed z-[120] min-w-[168px] overflow-hidden rounded-xl py-1"
                         style={{ left: lyricsTrackContextMenu.x, top: lyricsTrackContextMenu.y }}
                         onMouseDown={(event) => event.stopPropagation()}
                       >
                         <button
                           type="button"
                           role="menuitem"
-                          className="w-full px-3 py-1.5 text-left text-sm text-gray-200 hover:bg-gray-700"
+                          className="player-menu-item w-full px-3.5 py-1.5 text-left text-sm"
                           onClick={() => {
                             setLyricsLaneVisible(false);
                             setLyricsTrackContextMenu(null);
@@ -4870,9 +5418,14 @@ function Editor({
                 </>
               ) : null}
               <div
-                className="pointer-events-auto absolute right-3 z-[60] -translate-y-1/2"
-                style={{ top: `${TIMELINE_RULER_HEIGHT / 2}px` }}
-              >{zoomOverlay}</div>
+                className="hidden md:flex items-center pointer-events-none absolute right-0 top-0 z-30 pl-8 pr-4"
+                style={{
+                  height: `${TIMELINE_RULER_HEIGHT - 1}px`,
+                  background: 'linear-gradient(to right, transparent 0%, var(--daw-bg-ruler-top) 28px, var(--daw-bg-ruler-top) 100%)',
+                }}
+              >
+                <div className="pointer-events-auto">{zoomOverlay}</div>
+              </div>
               <div
                 ref={timelineRowsScrollAreaRef}
                 className="col-span-2 min-h-0 overflow-y-auto scrollbar-hidden relative z-10 overscroll-none"
@@ -4898,9 +5451,9 @@ function Editor({
                   }
                 }}
               >
-                <div className="grid grid-cols-[384px_1fr] min-w-0 min-h-full">
+                <div className={`grid ${dawGridColsClass} min-w-0 min-h-full`}>
                   <div
-                    className="bg-gray-850 border-r border-gray-700 min-h-full"
+                    className={`bg-[var(--daw-bg-sidebar)] border-r border-[var(--daw-border-row)] min-h-full min-w-0 overflow-hidden ${mobileTrackListCompact ? 'daw-tracklist-compact' : ''}`}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       setTrackListContextMenu({
@@ -4915,6 +5468,7 @@ function Editor({
                       rows={timelineRows}
                       remoteAnimation={remoteAnimation}
                       trackEffectiveRoleById={trackEffectiveRoleById}
+                      trackStateById={effectiveTrackMix?.statesByTrackId || null}
                       onUpdateTrack={handleUpdateTrack}
                       onUpdateGroup={handleUpdateGroup}
                       onCreateSubtrack={structuralEditsAllowed && caps.canManageGroups && caps.canCreateTracks ? handleCreateSubtrackFromTrack : null}
@@ -4955,14 +5509,14 @@ function Editor({
                       onClearEmptyContextMenu={() => setTrackListContextMenu(null)}
                     />
                   </div>
-                  <div className="min-w-0 bg-gray-900 relative overflow-hidden min-h-full">
+                  <div className="min-w-0 bg-[var(--daw-bg-lane)] relative overflow-hidden min-h-full">
                     {tracks}
                     {hasNoTracks && !isAdvancedMixSession && (
                       <div className="absolute inset-0 flex items-center justify-center">
-                        <div className="text-center text-gray-500">
-                          <Download size={48} className="mx-auto mb-4 opacity-50" />
-                          <p className="text-lg mb-2">No tracks yet</p>
-                          <p className="text-sm">
+                        <div className="text-center text-[var(--player-text-muted)] px-4">
+                          <Download size={44} className="mx-auto mb-3 opacity-45" />
+                          <p className="text-base font-medium text-[var(--player-text-secondary)] mb-1">No tracks yet</p>
+                          <p className="text-xs">
                             {caps.canCreateTracks
                               ? 'Click Import to add audio files'
                               : 'You do not have permission to add tracks to this project'}
@@ -4974,7 +5528,24 @@ function Editor({
                 </div>
               </div>
             </div>
-          )}
+            <div className="daw-mobile-footer-bar md:hidden border-t border-[var(--daw-border-row)] bg-[var(--daw-bg-header)] pb-safe shrink-0">
+              <div className="flex items-center justify-between gap-3 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileTrackListCompact((c) => !c)}
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3 text-xs font-medium text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
+                  title={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
+                  aria-label={mobileTrackListCompact ? 'Expand track controls' : 'Compact track rail'}
+                >
+                  {mobileTrackListCompact ? <ChevronsRight size={13} /> : <ChevronsLeft size={13} />}
+                  <span>{mobileTrackListCompact ? 'Mixer' : 'Tracks'}</span>
+                </button>
+                {zoomOverlay}
+              </div>
+            </div>
+            </div>
+            );
+          }}
         </Timeline>
       </div>
 
@@ -5039,6 +5610,16 @@ function Editor({
         />
       ) : null}
 
+      <ResourceAccessModal
+        isOpen={Boolean(accessModal)}
+        resourceType={accessModal?.type}
+        resourceId={accessModal?.id}
+        resourceTitle={accessModal?.title || ''}
+        session={remoteSession?.session || null}
+        onClose={() => setAccessModal(null)}
+        onSwitchToShowAccess={(show) => setAccessModal({ type: 'show', id: show.id, title: show.name })}
+      />
+
       <LatencyCorrectionDialog
         isOpen={latencyDialogOpen}
         onClose={() => {
@@ -5050,27 +5631,74 @@ function Editor({
         initialOffsetMs={audioSettings.recordingOffsetMs || 65}
       />
 
-      {settingsOpen && !isAdvancedMixSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-800 shadow-xl">
-            <div className="flex items-center justify-between border-b border-gray-700 px-4 py-3">
-              <div className="text-sm font-semibold">Settings</div>
+      {localSwitchConfirmMode ? (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm p-4">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--player-border-strong)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)]">
+            <div className="flex items-start gap-3 border-b border-[var(--player-border-subtle)] px-5 py-4">
+              <AlertTriangle size={20} className="mt-0.5 shrink-0 text-[var(--player-warning-text)]" />
+              <div>
+                <h3 className="text-base font-semibold tracking-tight">Unuploaded local changes</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--player-text-secondary)]">
+                  {localCommitError || 'Your latest local recording session changes could not be saved to the server yet.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3.5">
               <button
-                className="text-gray-400 hover:text-gray-200"
+                type="button"
+                onClick={() => setLocalSwitchConfirmMode(null)}
+                className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors"
+              >
+                Stay in Local
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = localSwitchConfirmMode;
+                  setLocalSwitchConfirmMode(null);
+                  void handleRequestSwitchToNormalSession({ forceDiscard: true, targetAction: target });
+                }}
+                className="rounded-lg border border-[var(--player-danger-border)] bg-[var(--player-danger-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--player-danger)] hover:bg-[var(--player-danger-surface)] transition-colors"
+              >
+                Discard &amp; switch
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = localSwitchConfirmMode;
+                  setLocalSwitchConfirmMode(null);
+                  void handleRequestSwitchToNormalSession({ forceDiscard: false, targetAction: target });
+                }}
+                className="player-play-cta rounded-lg px-3.5 py-2 text-xs font-semibold"
+              >
+                Retry upload
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {settingsOpen && !isAdvancedMixSession && (
+        <div className="fixed inset-0 z-[80] flex items-start justify-center bg-[var(--player-bg-scrim)] backdrop-blur-sm px-4 pt-4 sm:pt-[min(10vh,72px)] pb-4">
+          <div className="flex flex-col w-full max-w-xl h-[min(640px,calc(100dvh-2rem))] sm:h-[min(640px,calc(100dvh-min(20vh,144px)))] rounded-2xl border border-[var(--player-border-strong)] bg-[var(--player-bg-surface)] text-[var(--player-text-primary)] shadow-[var(--player-shadow-popover)] overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between border-b border-[var(--player-border-subtle)] px-5 py-3.5">
+              <div className="text-xl font-semibold tracking-tight">Settings</div>
+              <button
+                className="rounded-lg p-1 text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)] transition-colors"
                 onClick={() => setSettingsOpen(false)}
               >
                 ✕
               </button>
             </div>
-            <div className="px-4 py-3">
-              <div className="mb-4 flex items-center gap-2 rounded-lg bg-gray-900 p-1">
+            <div className="shrink-0 border-b border-[var(--player-border-subtle)] px-5 pt-3.5 pb-3">
+              <div className="flex items-center gap-1 rounded-xl border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface-subtle)] p-1 overflow-x-auto scrollbar-hidden">
                 <button
                   type="button"
                   onClick={() => setSettingsTab('playback')}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  className={`flex-[1.55] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'playback'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
                   Playback and Devices
@@ -5078,10 +5706,10 @@ function Editor({
                 <button
                   type="button"
                   onClick={() => setSettingsTab('daw')}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  className={`flex-1 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                     settingsTab === 'daw'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                   }`}
                 >
                   DAW
@@ -5090,19 +5718,33 @@ function Editor({
                   <button
                     type="button"
                     onClick={() => setSettingsTab('project')}
-                    className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                    className={`flex-1 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
                       settingsTab === 'project'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                        ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                        : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
                     }`}
                   >
                     Project
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  onClick={() => setSettingsTab('storage')}
+                  className={`flex-1 shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors ${
+                    settingsTab === 'storage'
+                      ? 'bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)] font-semibold'
+                      : 'text-[var(--player-text-secondary)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+                  }`}
+                >
+                  Storage
+                </button>
               </div>
-
+            </div>
+            <div key={settingsTab} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 [scrollbar-gutter:stable]">
               {settingsTab === 'daw' ? (
                 <DawSettingsPanel settings={dawView} setSettings={setDawView} />
+              ) : settingsTab === 'storage' ? (
+                <OfflineStorageSettingsPanel />
               ) : settingsTab === 'project' && caps.canEditProjectSettings && !isLocalRecordingSession ? (
                 <ProjectSettingsPanel
                   project={project}
@@ -5113,6 +5755,14 @@ function Editor({
                     'Update inverted auto-pan'
                   )}
                   onSetAutoPanManualChoirParts={handleSetAutoPanManualChoirParts}
+                  onManageAccess={isHostedSession && caps.canManageAccess ? () => {
+                    setSettingsOpen(false);
+                    setAccessModal({
+                      type: 'project',
+                      id: remoteSession.serverProjectId,
+                      title: headerProjectTitle,
+                    });
+                  } : null}
                 />
               ) : (
                 <PlaybackDevicesSettingsPanel
@@ -5130,9 +5780,9 @@ function Editor({
                 />
               )}
             </div>
-            <div className="border-t border-gray-700 px-4 py-3 flex justify-end">
+            <div className="shrink-0 border-t border-[var(--player-border-subtle)] px-5 py-3 flex justify-end">
               <button
-                className="bg-gray-700 hover:bg-gray-600 text-white rounded px-3 py-2 text-sm"
+                className="rounded-lg border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] hover:bg-[var(--player-hover)] text-[var(--player-text-primary)] px-3.5 py-1.5 text-sm font-medium transition-colors"
                 onClick={() => setSettingsOpen(false)}
               >
                 Close

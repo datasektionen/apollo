@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Plus, VolumeX } from 'lucide-react';
+import { Plus, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   clipGainDbToPosition,
   positionToClipGainDb,
@@ -34,6 +34,13 @@ import { reportUserError } from '../utils/errorReporter';
 import { createId } from '../utils/id';
 import { isClipMediaMissing } from '../utils/mediaErrors';
 import {
+  getDawRolePalette,
+  isGroupParentRole,
+  isTrackRole,
+  mapGroupParentRoleToTrackRole,
+  normalizeGroupRole,
+} from '../utils/trackRoles';
+import {
   calculateLyricStartMovePreview,
   getLyricLineEndMs,
   getLyricLineRange,
@@ -48,9 +55,13 @@ const MIN_VISIBLE_DURATION_MS = 8000; // Minimum duration to show when zoomed ou
 const MIN_CLIP_DURATION_MS = 100;
 const MIN_CLIP_GAIN_DB = -24;
 const MAX_CLIP_GAIN_DB = 24;
-const CLIP_BACKGROUND_COLOR = 'rgba(79, 142, 247, 0.3)';
-const CLIP_WAVEFORM_COLOR = 'rgba(79, 142, 247, 0.8)';
-const MISSING_CLIP_BACKGROUND_COLOR = 'rgba(220, 38, 38, 0.55)';
+const CLIP_BACKGROUND_COLOR = 'rgba(161, 161, 170, 0.12)';
+const CLIP_WAVEFORM_COLOR = 'rgba(212, 212, 216, 0.84)';
+const MUTED_CLIP_BACKGROUND_COLOR = 'rgba(161, 161, 170, 0.07)';
+const MUTED_CLIP_BORDER_COLOR = 'rgba(161, 161, 170, 0.22)';
+const MUTED_CLIP_WAVEFORM_COLOR = 'rgba(161, 161, 170, 0.42)';
+const MISSING_CLIP_BACKGROUND_COLOR = 'rgba(220, 38, 38, 0.26)';
+const MISSING_CLIP_BORDER_COLOR = 'rgba(248, 113, 113, 0.65)';
 const MISSING_CLIP_WAVEFORM_COLOR = 'rgba(248, 113, 113, 0.9)';
 
 const REMOTE_CLIP_ANIMATION_MS = 800;
@@ -107,6 +118,7 @@ function Timeline({
   showRms = false,
   stereo = false,
   scaleWaveformsByGain = true,
+  trackEffectiveRoleById = null,
   onAddTrack = null,
   onToggleGroupCollapse = null,
   children,
@@ -178,6 +190,8 @@ function Timeline({
   const timelineSelectionPointRef = useRef(null);
   const timelineSelectionSuppressClickRef = useRef(false);
   const selectionClickResetRafRef = useRef(null);
+  const preserveClipsForGroupNodeRef = useRef(null);
+  const timelineSelectionEnvRef = useRef(null);
   const prevProjectDurationRef = useRef(null);
   const pendingZoomAnchorRef = useRef(null);
   const [containerWidth, setContainerWidth] = useState(TIMELINE_VIEWPORT_WIDTH);
@@ -377,6 +391,35 @@ function Timeline({
   const effectiveMix = useMemo(() => getEffectiveTrackMix(project), [project]);
   const trackStateById = effectiveMix.statesByTrackId;
 
+  const groupEffectiveRoleByNodeId = useMemo(() => {
+    const map = new Map();
+    const tree = project?.trackTree || [];
+    const groupById = new Map();
+    for (const node of tree) {
+      if (node.kind === 'group') groupById.set(node.id, node);
+    }
+    for (const [nodeId, node] of groupById) {
+      let forcedRole = null;
+      let parentId = node.parentId || null;
+      while (parentId) {
+        const parent = groupById.get(parentId);
+        if (!parent) break;
+        const parentRole = normalizeGroupRole(parent.role);
+        if (isGroupParentRole(parentRole)) {
+          forcedRole = mapGroupParentRoleToTrackRole(parentRole);
+          break;
+        }
+        if (isTrackRole(parentRole)) {
+          forcedRole = parentRole;
+          break;
+        }
+        parentId = parent.parentId || null;
+      }
+      map.set(nodeId, forcedRole || normalizeGroupRole(node.role));
+    }
+    return map;
+  }, [project?.trackTree]);
+
   const trackRowByTrackId = useMemo(() => {
     const map = new Map();
     timelineRows.forEach((row) => {
@@ -539,14 +582,15 @@ function Timeline({
 
   const getSelectedClipEntries = (clipIds = selectedClipIds) => {
     const entries = [];
-    project.tracks.forEach((track) => {
-      const rowIndex = visibleTrackIndexByTrackId.get(track.id);
-      if (rowIndex === undefined) return;
+    project.tracks.forEach((track, projectTrackIndex) => {
+      const visibleRowIndex = visibleTrackIndexByTrackId.get(track.id);
+      const rowIndex = visibleRowIndex !== undefined ? visibleRowIndex : (10000 + projectTrackIndex);
       track.clips.forEach((clip) => {
         if (!clipIds.includes(clip.id)) return;
         entries.push({
           trackId: track.id,
           trackRowIndex: rowIndex,
+          isVisibleRow: visibleRowIndex !== undefined,
           clip,
         });
       });
@@ -661,6 +705,7 @@ function Timeline({
       byGroupNodeId.set(groupNodeId, {
         clips,
         activeSegments,
+        descendantTrackIds: trackIds,
       });
     }
 
@@ -1076,6 +1121,29 @@ function Timeline({
   const activePreloadRef = useRef(null);
   const pendingTimeoutRef = useRef(null);
 
+  const getGroupWaveformColor = useCallback((groupNodeId, fallbackRole) => {
+    const effectiveRole = groupEffectiveRoleByNodeId.get(groupNodeId) || fallbackRole;
+    return getDawRolePalette(effectiveRole).groupWaveform;
+  }, [groupEffectiveRoleByNodeId]);
+
+  const getClipWaveformColor = useCallback((track, clip) => {
+    if (!track || !clip) return CLIP_WAVEFORM_COLOR;
+    const missingMedia = isClipMediaMissing(clip, missingMediaBlobIds, audioManager.mediaCache);
+    if (missingMedia) return MISSING_CLIP_WAVEFORM_COLOR;
+    const trackState = trackStateById.get(track.id);
+    const trackClips = renderedClipsByTrackId.get(track.id) || track.clips || [];
+    const hasAnyAudibleClip = trackClips.some((entry) => !entry.muted);
+    const trackInactive = Boolean(
+      !trackState?.audible || (trackClips.length > 0 && !hasAnyAudibleClip)
+    );
+    const trackRole = (trackEffectiveRoleById && trackEffectiveRoleById[track.id]) || track.role;
+    const rolePalette = getDawRolePalette(trackRole);
+    if (trackInactive || Boolean(clip.muted)) {
+      return rolePalette.mutedWaveform || MUTED_CLIP_WAVEFORM_COLOR;
+    }
+    return rolePalette.waveform;
+  }, [missingMediaBlobIds, trackStateById, renderedClipsByTrackId, trackEffectiveRoleById]);
+
   const getChildViewsForGroup = useCallback((groupNodeId) => {
     if (!project?.trackTree || !project?.tracks || !(containerWidth > 0) || !(pixelsPerMs > 0)) {
       return { views: [], expectedCount: 0 };
@@ -1109,8 +1177,32 @@ function Timeline({
       }
     }
 
-    const groupNode = (project.trackTree || []).find((node) => node.kind === 'group' && node.id === groupNodeId);
-    const groupRows = groupNode ? [{ kind: 'group', nodeId: groupNodeId, height: 80 }] : [];
+    const groupNodesById = new Map(
+      (project.trackTree || [])
+        .filter((node) => node.kind === 'group')
+        .map((node) => [node.id, node])
+    );
+    const groupRows = [];
+    const targetGroupNode = groupNodesById.get(groupNodeId);
+    if (targetGroupNode) {
+      const queue = [targetGroupNode];
+      const visited = new Set([targetGroupNode.id]);
+      while (queue.length) {
+        const current = queue.shift();
+        groupRows.push({
+          kind: 'group',
+          nodeId: current.id,
+          role: groupEffectiveRoleByNodeId.get(current.id) || current.role,
+          height: 80,
+        });
+        for (const candidate of groupNodesById.values()) {
+          if (candidate.parentId === current.id && !visited.has(candidate.id)) {
+            visited.add(candidate.id);
+            queue.push(candidate);
+          }
+        }
+      }
+    }
     const allRows = [...groupRows, ...childRows];
 
     const views = visibleZoomViews({
@@ -1126,12 +1218,15 @@ function Timeline({
       display: {
         displayMode,
         showRms,
+        stereo,
         globalPeakAmplitude,
         scaleWaveformsByGain,
         getTrackGain: (tId) => effectiveMix?.statesByTrackId?.get(tId)?.effectiveGain ?? 1,
         clipColor: CLIP_WAVEFORM_COLOR,
+        getClipColor: getClipWaveformColor,
         missingColor: MISSING_CLIP_WAVEFORM_COLOR,
-        groupColor: 'rgba(123, 173, 255, 0.75)',
+        groupColor: getGroupWaveformColor(groupNodeId, targetGroupNode?.role),
+        getGroupColor: (row) => getGroupWaveformColor(row.nodeId, row.role),
         groupMissingColor: 'rgba(248, 113, 113, 0.55)',
         missingIds: missingMediaBlobIds,
       },
@@ -1139,7 +1234,7 @@ function Timeline({
     });
 
     return { views, expectedCount };
-  }, [project, containerWidth, pixelsPerMs, scrollLeft, timelineWidthPx, renderedClipsByTrackId, groupTimelinePreviewByNodeId, displayMode, showRms, globalPeakAmplitude, missingMediaBlobIds, mediaRevision, scaleWaveformsByGain, effectiveMix]);
+  }, [project, containerWidth, pixelsPerMs, scrollLeft, timelineWidthPx, renderedClipsByTrackId, groupTimelinePreviewByNodeId, displayMode, showRms, stereo, globalPeakAmplitude, missingMediaBlobIds, mediaRevision, scaleWaveformsByGain, effectiveMix, groupEffectiveRoleByNodeId, getClipWaveformColor, getGroupWaveformColor]);
 
   const areChildViewsReady = useCallback((childState) => {
     if (!childState) return true;
@@ -1148,7 +1243,7 @@ function Timeline({
       : childState;
     if (expectedCount > 0 && views.length < expectedCount) return false;
     if (!views.length) return true;
-    return views.every((v) => hasZoomBitmap(v.key, pixelsPerMs, v.cropStartMs));
+    return views.every((v) => hasZoomBitmap(v.key, pixelsPerMs, v.cropStartMs, v.clips?.[0]?.color, v.stereo));
   }, [pixelsPerMs]);
 
   const handlePreloadGroupCollapse = useCallback((groupNodeId, onDone) => {
@@ -1586,20 +1681,87 @@ function Timeline({
     const point = getTimelineContentPoint(e.clientX, e.clientY);
     if (!point) return;
 
+    const segEl = e.target?.closest?.('[data-group-segment]');
+    const originGroupSegment = segEl
+      ? {
+          nodeId: segEl.dataset.groupSegment,
+          startMs: Number(segEl.dataset.startMs),
+          endMs: Number(segEl.dataset.endMs),
+        }
+      : null;
+
+    const clampedX = Math.max(0, Math.min(timelineWidthPx, point.x));
+    const clampedY = Math.max(0, Math.min(totalTimelineHeight, point.y));
+
     cancelledGestureRef.current = false;
     const nextState = {
       startClientX: e.clientX,
       startClientY: e.clientY,
       currentClientX: e.clientX,
       currentClientY: e.clientY,
-      startX: point.x,
-      startY: point.y,
-      currentX: point.x,
-      currentY: point.y,
+      startX: clampedX,
+      startY: clampedY,
+      currentX: clampedX,
+      currentY: clampedY,
+      originGroupSegment,
       moved: false,
     };
+    timelineSelectionPointRef.current = { clientX: e.clientX, clientY: e.clientY };
     timelineSelectionRef.current = nextState;
     setTimelineSelectionState(nextState);
+  };
+
+  const getGroupSegmentClipIds = (groupNodeId, startMs, endMs) => {
+    const preview = groupTimelinePreviewByNodeId.get(groupNodeId);
+    const descendantTrackIds = preview?.descendantTrackIds;
+    if (!descendantTrackIds?.length) return [];
+    const trackById = new Map(project.tracks.map((track) => [track.id, track]));
+    const EPSILON_MS = 0.001;
+    const matching = [];
+    for (const trackId of descendantTrackIds) {
+      const track = trackById.get(trackId);
+      if (!track) continue;
+      const trackClips = renderedClipsByTrackId.get(trackId) || track.clips || [];
+      for (const clip of trackClips) {
+        const clipStartMs = clip.timelineStartMs;
+        const clipEndMs = clipStartMs + Math.max(0, getClipDurationMs(clip));
+        if (clipEndMs > startMs + EPSILON_MS && clipStartMs < endMs - EPSILON_MS) {
+          matching.push(clip.id);
+        }
+      }
+    }
+    return Array.from(new Set(matching));
+  };
+
+  const selectGroupSegmentClips = (row, segment, eventLike = {}) => {
+    const segmentClipIds = getGroupSegmentClipIds(row.nodeId, segment.startMs, segment.endMs);
+    clearSelectedLyrics();
+    preserveClipsForGroupNodeRef.current = row.nodeId;
+    selectRow(row);
+    if (!segmentClipIds.length) return;
+
+    const isToggleSelect = isPrimaryModifierPressed(eventLike) && !eventLike.shiftKey;
+    const isAdditiveSelect = Boolean(eventLike.shiftKey);
+
+    let nextSelected;
+    if (isToggleSelect) {
+      const allAlreadySelected = segmentClipIds.every((id) => selectedClipIdSet.has(id));
+      nextSelected = allAlreadySelected
+        ? selectedClipIds.filter((id) => !segmentClipIds.includes(id))
+        : Array.from(new Set([...selectedClipIds, ...segmentClipIds]));
+    } else if (isAdditiveSelect) {
+      nextSelected = Array.from(new Set([...selectedClipIds, ...segmentClipIds]));
+    } else {
+      nextSelected = segmentClipIds;
+    }
+
+    const nextHistory = [
+      ...selectedClipHistory.filter((id) => nextSelected.includes(id) && !segmentClipIds.includes(id)),
+      ...segmentClipIds.filter((id) => nextSelected.includes(id)),
+    ];
+    setSelectedClipIds(nextSelected);
+    setSelectedClipHistory(nextHistory);
+    setSelectedClipId(nextSelected[nextSelected.length - 1] || null);
   };
 
   const handleClipClick = (e, clip, trackId) => {
@@ -2204,29 +2366,48 @@ function Timeline({
     project.projectId,
   ]);
 
+  timelineSelectionEnvRef.current = {
+    timelineRows,
+    rowTops,
+    pixelsPerMs,
+    timelineWidthPx,
+    totalTimelineHeight,
+    projectDurationMs,
+    minZoomDurationMs,
+    containerWidth,
+    onSeek,
+    getTimelineContentPoint,
+    getClipIdsInSelectionRect,
+    selectGroupSegmentClips,
+  };
+
+  const isTimelineSelecting = Boolean(timelineSelectionState);
+
   useEffect(() => {
-    if (!timelineSelectionState) return;
+    if (!isTimelineSelecting) return;
 
-    const processSelectionPointerMove = () => {
-      timelineSelectionRafRef.current = null;
-      const pointer = timelineSelectionPointRef.current;
-      if (!pointer) return;
+    let lastFrameTime = null;
+    let pausedFollowForHorizontal = false;
 
+    const updateSelectionFromPointer = (pointer) => {
+      const env = timelineSelectionEnvRef.current;
       const current = timelineSelectionRef.current;
-      if (!current) return;
-      const point = getTimelineContentPoint(pointer.clientX, pointer.clientY);
-      if (!point) return;
+      if (!env || !current || !pointer) return null;
+      const rawPoint = env.getTimelineContentPoint(pointer.clientX, pointer.clientY);
+      if (!rawPoint) return null;
 
+      const clampedX = Math.max(0, Math.min(env.timelineWidthPx, rawPoint.x));
+      const clampedY = Math.max(0, Math.min(env.totalTimelineHeight, rawPoint.y));
       const movedNow = (
-        pointer.clientX !== current.startClientX ||
-        pointer.clientY !== current.startClientY
+        Math.abs(pointer.clientX - current.startClientX) >= 3 ||
+        Math.abs(pointer.clientY - current.startClientY) >= 3
       );
       const next = {
         ...current,
         currentClientX: pointer.clientX,
         currentClientY: pointer.clientY,
-        currentX: point.x,
-        currentY: point.y,
+        currentX: clampedX,
+        currentY: clampedY,
         moved: current.moved || movedNow,
       };
       if (next.moved) {
@@ -2235,49 +2416,146 @@ function Timeline({
       timelineSelectionRef.current = next;
       setTimelineSelectionState(next);
 
-      if (!next.moved) return;
-      const selectionRect = getSelectionRect(next);
-      const selectedIds = getClipIdsInSelectionRect(selectionRect);
-      setSelectedClipIds(selectedIds);
-      setSelectedClipHistory(selectedIds);
-      setSelectedClipId(selectedIds[selectedIds.length - 1] || null);
+      if (next.moved) {
+        const selectionRect = getSelectionRect(next);
+        const selectedIds = env.getClipIdsInSelectionRect(selectionRect);
+        setSelectedClipIds(selectedIds);
+        setSelectedClipHistory(selectedIds);
+        setSelectedClipId(selectedIds[selectedIds.length - 1] || null);
+      }
+      return next;
+    };
+
+    const stepSelectionFrame = (now) => {
+      timelineSelectionRafRef.current = null;
+      const env = timelineSelectionEnvRef.current;
+      const pointer = timelineSelectionPointRef.current;
+      const current = timelineSelectionRef.current;
+      if (!env || !pointer || !current) {
+        lastFrameTime = null;
+        return;
+      }
+
+      const deltaMs = lastFrameTime == null ? 0 : (now - lastFrameTime);
+      const dtSec = deltaMs > 0 ? Math.min(0.05, deltaMs / 1000) : (1 / 60);
+      lastFrameTime = now;
+
+      let scrolledThisFrame = false;
+      const isMoved = current.moved
+        || Math.abs(pointer.clientX - current.startClientX) >= 3
+        || Math.abs(pointer.clientY - current.startClientY) >= 3;
+
+      if (isMoved) {
+        // 1. Vertical edge auto-scroll (targets actual shared vertical scroll host)
+        const vHost = verticalScrollRef.current || tracksScrollRef.current;
+        if (vHost && vHost.scrollHeight > vHost.clientHeight + 1) {
+          const vRect = vHost.getBoundingClientRect();
+          const edgeV = Math.min(36, Math.max(16, vRect.height * 0.2));
+          const maxV = Math.max(0, vHost.scrollHeight - vHost.clientHeight);
+          let dy = 0;
+          if (pointer.clientY < vRect.top + edgeV && vHost.scrollTop > 0) {
+            const t = Math.min(1.4, (vRect.top + edgeV - pointer.clientY) / edgeV);
+            dy = -(100 + 1000 * t * t) * dtSec;
+          } else if (pointer.clientY > vRect.bottom - edgeV && vHost.scrollTop < maxV) {
+            const t = Math.min(1.4, (pointer.clientY - (vRect.bottom - edgeV)) / edgeV);
+            dy = (100 + 1000 * t * t) * dtSec;
+          }
+          if (dy !== 0) {
+            const prevTop = vHost.scrollTop;
+            vHost.scrollTop = Math.max(0, Math.min(maxV, prevTop + dy));
+            if (Math.abs(vHost.scrollTop - prevTop) > 0.01) {
+              scrolledThisFrame = true;
+            }
+          }
+        }
+
+        // 2. Horizontal edge auto-scroll (goes through virtual setLogicalScrollRef)
+        const hHost = tracksScrollRef.current;
+        const maxH = Math.max(0, env.timelineWidthPx - env.containerWidth);
+        if (hHost && maxH > 1) {
+          const hRect = hHost.getBoundingClientRect();
+          const edgeH = Math.min(44, Math.max(20, hRect.width * 0.2));
+          const curLeft = logicalScrollLeft();
+          let dx = 0;
+          if (pointer.clientX < hRect.left + edgeH && curLeft > 0) {
+            const t = Math.min(1.4, (hRect.left + edgeH - pointer.clientX) / edgeH);
+            dx = -(120 + 1300 * t * t) * dtSec;
+          } else if (pointer.clientX > hRect.right - edgeH && curLeft < maxH) {
+            const t = Math.min(1.4, (pointer.clientX - (hRect.right - edgeH)) / edgeH);
+            dx = (120 + 1300 * t * t) * dtSec;
+          }
+          if (dx !== 0) {
+            if (!pausedFollowForHorizontal) {
+              pausedFollowForHorizontal = true;
+              noteUserScrollRef.current?.();
+            }
+            const nextLeft = Math.max(0, Math.min(maxH, curLeft + dx));
+            if (Math.abs(nextLeft - curLeft) > 0.01) {
+              setLogicalScrollRef.current(nextLeft);
+              scrolledThisFrame = true;
+            }
+          }
+        }
+      }
+
+      updateSelectionFromPointer(pointer);
+
+      if (scrolledThisFrame) {
+        timelineSelectionRafRef.current = window.requestAnimationFrame(stepSelectionFrame);
+      } else {
+        lastFrameTime = null;
+      }
     };
 
     const handleMouseMove = (e) => {
       timelineSelectionPointRef.current = { clientX: e.clientX, clientY: e.clientY };
       if (timelineSelectionRafRef.current !== null) return;
-      timelineSelectionRafRef.current = window.requestAnimationFrame(processSelectionPointerMove);
+      timelineSelectionRafRef.current = window.requestAnimationFrame(stepSelectionFrame);
     };
 
     const handleMouseUp = (e) => {
       if (cancelledGestureRef.current) return;
-      if (timelineSelectionRafRef.current !== null) cancelAnimationFrame(timelineSelectionRafRef.current);
+      if (timelineSelectionRafRef.current !== null) {
+        window.cancelAnimationFrame(timelineSelectionRafRef.current);
+        timelineSelectionRafRef.current = null;
+      }
+      lastFrameTime = null;
       timelineSelectionPointRef.current = { clientX: e.clientX, clientY: e.clientY };
-      processSelectionPointerMove();
+      updateSelectionFromPointer(timelineSelectionPointRef.current);
+      const env = timelineSelectionEnvRef.current;
       const current = timelineSelectionRef.current;
-      if (!current) return;
+      if (!current || !env) return;
 
-      const noMovement = (
-        !current.moved &&
-        e.clientX === current.startClientX &&
-        e.clientY === current.startClientY
-      );
+      const noMovement = !current.moved;
 
       if (noMovement) {
-        const point = getTimelineContentPoint(e.clientX, e.clientY);
-        if (point) {
-          const timeMs = point.x / pixelsPerMs;
-          if (timeMs >= 0 && timeMs <= (projectDurationMs || minZoomDurationMs)) {
-            onSeek(timeMs);
+        if (current.originGroupSegment) {
+          const groupRow = env.timelineRows.find(
+            (candidate) => candidate.kind === 'group' && candidate.nodeId === current.originGroupSegment.nodeId
+          );
+          if (groupRow) {
+            env.selectGroupSegmentClips(groupRow, current.originGroupSegment, e);
+            timelineSelectionSuppressClickRef.current = true;
           }
+        } else {
+          const point = env.getTimelineContentPoint(e.clientX, e.clientY);
+          if (point) {
+            const timeMs = point.x / env.pixelsPerMs;
+            if (timeMs >= 0 && timeMs <= (env.projectDurationMs || env.minZoomDurationMs)) {
+              env.onSeek(timeMs);
+            }
+          }
+          clearSelectedClips();
         }
-        clearSelectedClips();
       } else {
         timelineSelectionSuppressClickRef.current = true;
       }
 
       timelineSelectionRef.current = null;
       setTimelineSelectionState(null);
+      if (selectionClickResetRafRef.current !== null) {
+        window.cancelAnimationFrame(selectionClickResetRafRef.current);
+      }
       selectionClickResetRafRef.current = window.requestAnimationFrame(() => {
         selectionClickResetRafRef.current = null;
         timelineSelectionSuppressClickRef.current = false;
@@ -2295,20 +2573,20 @@ function Timeline({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [
-    timelineSelectionState,
-    timelineRows,
-    pixelsPerMs,
-    projectDurationMs,
-    minZoomDurationMs,
-    onSeek,
-  ]);
+  }, [isTimelineSelecting]);
 
   useEffect(() => {
     if (selectedRowKind === 'group') {
+      if (preserveClipsForGroupNodeRef.current && preserveClipsForGroupNodeRef.current === selectedNodeId) {
+        preserveClipsForGroupNodeRef.current = null;
+        return;
+      }
+      preserveClipsForGroupNodeRef.current = null;
       clearSelectedClips();
+    } else {
+      preserveClipsForGroupNodeRef.current = null;
     }
-  }, [selectedRowKind]);
+  }, [selectedRowKind, selectedNodeId]);
 
   useEffect(() => {
     if (!dragState && dragPreviewRef.current) {
@@ -2395,14 +2673,33 @@ function Timeline({
       if (!advancedMixLocked && deleteClipShortcutEnabled && (e.code === 'Delete' || e.code === 'Backspace') && hasSelectedClips) {
         e.preventDefault();
         const selectedIdSet = new Set(selectedClipIds);
+        const removableIds = new Set();
+        project.tracks.forEach((candidateTrack) => {
+          if (!isTrackEditable(candidateTrack.id)) return;
+          candidateTrack.clips.forEach((candidateClip) => {
+            if (selectedIdSet.has(candidateClip.id)) removableIds.add(candidateClip.id);
+          });
+        });
+        if (!removableIds.size) return;
         updateProject((proj) => ({
           ...proj,
-          tracks: proj.tracks.map((candidateTrack) => ({
-            ...candidateTrack,
-            clips: candidateTrack.clips.filter((candidateClip) => !selectedIdSet.has(candidateClip.id)),
-          })),
+          tracks: proj.tracks.map((candidateTrack) => (
+            isTrackEditable(candidateTrack.id)
+              ? {
+                  ...candidateTrack,
+                  clips: candidateTrack.clips.filter((candidateClip) => !removableIds.has(candidateClip.id)),
+                }
+              : candidateTrack
+          )),
         }), 'Delete clips');
-        clearSelectedClips();
+        const remaining = selectedClipIds.filter((id) => !removableIds.has(id));
+        if (remaining.length) {
+          setSelectedClipIds(remaining);
+          setSelectedClipHistory((prev) => prev.filter((id) => remaining.includes(id)));
+          setSelectedClipId(remaining[remaining.length - 1] || null);
+        } else {
+          clearSelectedClips();
+        }
         return;
       }
 
@@ -3025,7 +3322,19 @@ function Timeline({
 
   const zoomOverlay = (
     <div className="zoom-minimal-overlay" onMouseDown={(event) => event.stopPropagation()} title="At deep zoom the native scroll rail covers a local segment. Press 0 to fit the project.">
-      <div className="zoom-minimal-shell">
+      <button
+        type="button"
+        onClick={handleZoomOut}
+        aria-label="Zoom out"
+        title="Zoom out (-)"
+        className="flex items-center justify-center rounded p-0.5 text-[var(--player-text-body)] hover:text-[var(--player-text-primary)] transition-colors"
+      >
+        <ZoomOut size={14} strokeWidth={2} />
+      </button>
+      <div
+        className="zoom-minimal-shell"
+        style={{ '--daw-zoom-pct': `${Math.max(0, Math.min(100, zoomSliderUiValue * 100))}%` }}
+      >
         <div className="zoom-minimal-stick" />
         <input
           type="range"
@@ -3040,12 +3349,21 @@ function Timeline({
           aria-valuetext={`${formatVisibleDuration(clampedVisibleMs)} visible`}
         />
       </div>
+      <button
+        type="button"
+        onClick={handleZoomIn}
+        aria-label="Zoom in"
+        title="Zoom in (+)"
+        className="flex items-center justify-center rounded p-0.5 text-[var(--player-text-body)] hover:text-[var(--player-text-primary)] transition-colors"
+      >
+        <ZoomIn size={14} strokeWidth={2} />
+      </button>
     </div>
   );
 
   const lyricsLane = showLyricsLane ? (
     <div
-      className="relative h-11 w-full overflow-hidden border-b border-gray-700 bg-gray-900"
+      className="relative h-11 w-full overflow-hidden border-b border-[var(--daw-border-row)] bg-[var(--daw-bg-lyrics-lane)]"
       aria-label="Lyrics timeline lane"
       onDoubleClick={(event) => {
         if (!event.shiftKey || !canEditLyrics) return;
@@ -3057,7 +3375,7 @@ function Timeline({
         className="absolute inset-y-0"
         style={{ left: `${originPx - scrollLeft}px`, width: `${segmentWidthPx}px` }}
       >
-        <div className="absolute inset-0 bg-gray-800/40" />
+        <div className="absolute inset-0 bg-white/[0.02]" />
         {(() => {
           const lyricLines = project.lyrics?.lines || [];
           const placedLines = getPlacedLyricLines(lyricLines);
@@ -3087,7 +3405,7 @@ function Timeline({
                   <div
                     key={line.id}
                     data-lyric-line="true"
-                    className={`absolute top-[5px] box-border h-[34px] overflow-hidden rounded border border-indigo-400 bg-indigo-900/80 text-xs shadow-sm ${selected ? 'ring-1 ring-white/80' : ''} ${canEditLyrics ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
+                    className={`absolute top-[5px] box-border h-[34px] overflow-hidden rounded-md border border-[var(--daw-lyric-clip-border)] bg-[var(--daw-lyric-clip-bg)] text-xs text-[var(--daw-lyric-clip-fg)] shadow-sm ${selected ? 'ring-1 ring-[var(--player-accent-hover)]' : ''} ${canEditLyrics ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
                     style={{ left: `${leftPx}px`, width: `${widthPx}px`, visibility: widthPx > 0 ? undefined : 'hidden' }}
                     title={line.text || '(empty lyric line)'}
                     onPointerDown={(event) => beginLyricDrag(event, line)}
@@ -3101,7 +3419,7 @@ function Timeline({
                           type="text"
                           value={editingLyricText}
                           aria-label={`Lyrics for ${line.text || 'lyric line'}`}
-                          className="h-full w-full min-w-0 bg-transparent text-xs text-white outline-none"
+                          className="h-full w-full min-w-0 bg-transparent text-xs text-[var(--player-text-primary)] outline-none"
                           onPointerDown={(event) => event.stopPropagation()}
                           onDoubleClick={(event) => event.stopPropagation()}
                           onChange={(event) => setEditingLyricText(event.target.value)}
@@ -3144,7 +3462,7 @@ function Timeline({
                 return (
                   <div
                     key="lyrics-placement-preview"
-                    className="absolute top-[5px] box-border h-[34px] overflow-hidden rounded border border-dashed border-indigo-200 bg-indigo-950 text-xs text-indigo-100"
+                    className="absolute top-[5px] box-border h-[34px] overflow-hidden rounded-md border border-dashed border-[var(--player-accent-border)] bg-[var(--player-accent-softer)] text-xs text-[var(--player-accent-text)]"
                     style={{ left: segmentRange(pendingStartMs * pixelsPerMs, (endMs - pendingStartMs) * pixelsPerMs).left,
                       width: segmentRange(pendingStartMs * pixelsPerMs, (endMs - pendingStartMs) * pixelsPerMs).width }}
                     title={'press "P" to place this line at playhead'}
@@ -3168,8 +3486,11 @@ function Timeline({
         <div
           ref={lyricsPlayheadRef}
           data-playhead="lyrics"
-          className="pointer-events-none absolute top-0 z-20 h-full w-px bg-gray-200"
-          style={{ left: shownPlayheadLeft }}
+          className="pointer-events-none absolute top-0 z-20 h-full w-px"
+          style={{
+            left: shownPlayheadLeft,
+            backgroundColor: isRecording ? 'var(--daw-playhead-recording)' : 'var(--daw-playhead)',
+          }}
         />
     </div>
   ) : null;
@@ -3200,23 +3521,27 @@ function Timeline({
   const loopBand = loopRange ? loopBandStyle(loopRange.startMs, loopRange.endMs) : null;
 
   const rulerTools = (
-    <div className="flex h-full w-full items-center justify-between px-1.5">
+    <div className="flex h-full w-full items-center justify-between pl-3 pr-1.5 md:pl-4 md:pr-3">
       <button
         type="button"
         aria-label="Add track"
         title="Add track"
         disabled={!onAddTrack}
-        className="flex h-6 w-6 items-center justify-center rounded text-gray-200 hover:bg-gray-700 disabled:invisible"
+        className="flex h-7 w-7 md:h-6 md:w-6 items-center justify-center rounded-lg md:rounded-md border border-[var(--player-border-default)] bg-[var(--player-bg-elevated)] text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] disabled:invisible transition-colors"
         onClick={() => onAddTrack?.()}
       >
-        <Plus size={16} strokeWidth={2.25} />
+        <Plus size={15} strokeWidth={2.25} />
       </button>
       <button
         type="button"
         aria-label="Follow playhead"
         title="Follow playhead"
         aria-pressed={followEnabled}
-        className={`flex h-6 w-6 items-center justify-center rounded ${followEnabled ? 'bg-gray-600 text-white' : 'text-gray-400 hover:bg-gray-700 hover:text-white'}`}
+        className={`flex h-7 w-7 md:h-6 md:w-6 items-center justify-center rounded-lg md:rounded-md border transition-colors ${
+          followEnabled
+            ? 'border-[var(--player-border-strong)] bg-[var(--player-bg-active-segment)] text-[var(--player-text-primary)]'
+            : 'border-transparent text-[var(--player-text-muted)] hover:bg-[var(--player-hover)] hover:text-[var(--player-text-primary)]'
+        }`}
         onClick={() => setFollowEnabled((enabled) => {
           followEnabledRef.current = !enabled;
           return !enabled;
@@ -3233,84 +3558,101 @@ function Timeline({
   const header = (
     <div
       ref={rulerViewportRef}
-      className="relative w-full min-w-0 overflow-hidden bg-gray-800 overscroll-none"
+      className="relative w-full min-w-0 overflow-visible bg-[var(--daw-bg-ruler-top)] border-b border-[var(--daw-border-row)] overscroll-none"
       style={{ height: TIMELINE_RULER_HEIGHT, overscrollBehavior: 'none' }}
     >
-      <div
-        ref={rulerScrollRef}
-        className="ruler-scrollbar-hidden absolute inset-0 overflow-x-scroll overflow-y-hidden"
-        onScroll={(event) => handleNativeScroll(event.currentTarget)}
-      >
-        <div style={{ width: `${segmentWidthPx}px`, height: 1 }} />
-      </div>
-      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gray-800" style={{ height: RULER_LABEL_HEIGHT }} />
-      <div
-        className="pointer-events-none absolute inset-x-0 bg-gray-900/80"
-        style={{ top: RULER_LABEL_HEIGHT, height: RULER_SEEK_HEIGHT }}
-      />
-      {loopBand ? (
+      <div className="absolute inset-0 overflow-hidden">
         <div
-          className={`pointer-events-none absolute top-0 ${loopRange.enabled ? 'bg-yellow-600' : 'bg-[#121a28]'}`}
-          style={{ ...loopBand, height: RULER_LABEL_HEIGHT }}
-        />
-      ) : null}
-      {rulerTicks.map((timeMs) => (
-        <div
-          key={timeMs}
-          data-ruler-tick={timeMs}
-          className="pointer-events-none absolute top-0 z-[1] w-px bg-gray-500"
-          style={{ left: `${viewportX(timeMs)}px`, height: RULER_LABEL_HEIGHT + 14 }}
+          ref={rulerScrollRef}
+          className="ruler-scrollbar-hidden absolute inset-0 overflow-x-scroll overflow-y-hidden"
+          onScroll={(event) => handleNativeScroll(event.currentTarget)}
         >
-          <span className="absolute left-1 top-2 select-none whitespace-nowrap text-[11px] leading-none text-gray-200" style={{ textShadow: '0 1px 1px rgba(0,0,0,0.9)' }}>
-            {formatRulerLabel(timeMs, ruler.majorMs, ruler.unit, sampleRate)}
-          </span>
+          <div style={{ width: `${segmentWidthPx}px`, height: 1 }} />
         </div>
-      ))}
-      {rulerFractions.map((timeMs) => (
-        onRulerStep(timeMs, ruler.majorMs) ? null : (
+        <div className="pointer-events-none absolute inset-x-0 top-0 bg-[var(--daw-bg-ruler-top)]" style={{ height: RULER_LABEL_HEIGHT }} />
+        <div
+          className="pointer-events-none absolute inset-x-0 bg-[var(--daw-bg-ruler-seek)] border-t border-white/[0.04]"
+          style={{ top: RULER_LABEL_HEIGHT, height: RULER_SEEK_HEIGHT }}
+        />
+        {loopBand && loopRange.enabled ? (
           <div
-            key={timeMs}
-            data-ruler-fraction={timeMs}
-            className="pointer-events-none absolute z-[1] w-px bg-gray-500"
+            className="pointer-events-none absolute top-0"
             style={{
-              left: `${viewportX(timeMs)}px`,
-              top: RULER_LABEL_HEIGHT,
-              height: onRulerStep(timeMs, ruler.minorMs) ? 8 : 4,
-              opacity: 0.7,
+              ...loopBand,
+              height: RULER_LABEL_HEIGHT,
+              backgroundColor: 'var(--daw-loop-active)',
+              borderTop: '2px solid var(--daw-loop-active-edge)',
+              borderLeft: '1px solid var(--daw-loop-active-edge)',
+              borderRight: '1px solid var(--daw-loop-active-edge)',
             }}
           />
-        )
-      ))}
+        ) : null}
+        {rulerTicks.map((timeMs) => (
+          <div
+            key={timeMs}
+            data-ruler-tick={timeMs}
+            className="pointer-events-none absolute top-0 z-[1] w-px bg-[var(--daw-ruler-tick-major)]"
+            style={{ left: `${viewportX(timeMs)}px`, height: RULER_LABEL_HEIGHT + 14 }}
+          >
+            <span className="absolute left-1.5 top-2 select-none whitespace-nowrap text-[11px] font-medium tabular-nums leading-none text-[var(--daw-ruler-text)]" style={{ textShadow: '0 1px 1px rgba(0,0,0,0.9)' }}>
+              {formatRulerLabel(timeMs, ruler.majorMs, ruler.unit, sampleRate)}
+            </span>
+          </div>
+        ))}
+        {rulerFractions.map((timeMs) => (
+          onRulerStep(timeMs, ruler.majorMs) ? null : (
+            <div
+              key={timeMs}
+              data-ruler-fraction={timeMs}
+              className="pointer-events-none absolute z-[1] w-px bg-[var(--daw-ruler-tick-minor)]"
+              style={{
+                left: `${viewportX(timeMs)}px`,
+                top: RULER_LABEL_HEIGHT,
+                height: onRulerStep(timeMs, ruler.minorMs) ? 8 : 4,
+                opacity: 0.85,
+              }}
+            />
+          )
+        ))}
+      </div>
       <div
-        ref={rulerPlayheadRef}
-        data-playhead="ruler"
-        className="pointer-events-none absolute z-10 w-px"
-        style={{
-          left: shownPlayheadLeft,
-          top: RULER_LABEL_HEIGHT,
-          height: RULER_SEEK_HEIGHT,
-        }}
+        className="pointer-events-none absolute inset-0 z-10"
+        style={{ clipPath: 'inset(0px -8px 0px 0px)' }}
       >
         <div
-          className="pointer-events-none absolute top-0 -translate-x-1/2"
-          style={{ left: '0.5px', width: 15, height: 16 }}
+          ref={rulerPlayheadRef}
+          data-playhead="ruler"
+          className="pointer-events-none absolute w-px"
+          style={{
+            left: shownPlayheadLeft,
+            top: RULER_LABEL_HEIGHT,
+            height: RULER_SEEK_HEIGHT,
+          }}
         >
-          <svg
-            width="15"
-            height="16"
-            viewBox="0 0 15 16"
-            style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}
+          <div
+            className="pointer-events-none absolute top-0 -translate-x-1/2"
+            style={{ left: '0.5px', width: 15, height: 16 }}
           >
-            <polygon
-              points="0.5,0.5 14.5,0.5 14.5,8.5 7.5,15.5 0.5,8.5"
-              fill="#e5e7eb"
-              stroke="#374151"
-              strokeWidth="1"
-              strokeLinejoin="round"
-            />
-          </svg>
+            <svg
+              width="15"
+              height="16"
+              viewBox="0 0 15 16"
+              style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.75))' }}
+            >
+              <polygon
+                points="0.5,0.5 14.5,0.5 14.5,8.5 7.5,15.5 0.5,8.5"
+                fill={isRecording ? '#ef4444' : '#d9b76d'}
+                stroke="#0a0a0c"
+                strokeWidth="1"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <div
+            className="h-full w-px"
+            style={{ backgroundColor: isRecording ? 'var(--daw-playhead-recording)' : 'var(--daw-playhead)' }}
+          />
         </div>
-        <div className="h-full w-px bg-gray-200" />
       </div>
       <div
         data-ruler-labels
@@ -3365,7 +3707,7 @@ function Timeline({
   const tracks = (
     <div
       ref={timelineRef}
-      className={`${sharedVerticalScroll ? 'relative' : 'flex-1 overflow-hidden relative'} h-full bg-gray-900 w-full min-w-0`}
+      className={`${sharedVerticalScroll ? 'relative' : 'flex-1 overflow-hidden relative'} h-full bg-[var(--daw-bg-lane)] w-full min-w-0`}
       onMouseDown={handleTimelineMouseDown}
       onDragStart={handleNativeDragStart}
       onContextMenu={handleContextMenu}
@@ -3379,8 +3721,8 @@ function Timeline({
         }}
         data-timeline-scroll="true"
         aria-label="Timeline tracks"
-        className={`${sharedVerticalScroll ? 'h-full overflow-x-auto overflow-y-hidden' : 'absolute inset-0 overflow-auto'} scrollbar-hidden w-full min-w-0 overscroll-none`}
-        style={{ overscrollBehavior: 'none', overscrollBehaviorX: 'none' }}
+        className={`${sharedVerticalScroll ? 'h-full overflow-x-auto overflow-y-hidden' : 'absolute inset-0 overflow-auto overscroll-none'} scrollbar-hidden w-full min-w-0`}
+        style={{ overscrollBehaviorX: 'none', overscrollBehaviorY: sharedVerticalScroll ? 'auto' : 'none' }}
         onScroll={(event) => {
           if (event.currentTarget.scrollTop < 0) {
             event.currentTarget.scrollTop = 0;
@@ -3390,11 +3732,25 @@ function Timeline({
         }}
       >
         <div style={{ width: `${segmentWidthPx}px`, height: `${totalTimelineHeight}px`, minHeight: '100%', position: 'relative', overflow: 'clip' }}>
+              <div data-timeline-grid="true" className="pointer-events-none absolute inset-0 z-[1]">
+                {rulerTicks.map((timeMs) => {
+                  if (timeMs <= 0) return null;
+                  const gridLeft = timeMs * pixelsPerMs - originPx;
+                  if (gridLeft < 0 || gridLeft > segmentWidthPx) return null;
+                  return (
+                    <div
+                      key={`grid-${timeMs}`}
+                      className="absolute top-0 bottom-0 w-px bg-white/[0.075]"
+                      style={{ left: `${gridLeft}px` }}
+                    />
+                  );
+                })}
+              </div>
               {timelineSelectionState?.moved && (() => {
                 const selectionRect = getSelectionRect(timelineSelectionState);
                 return (
                   <div
-                    className="absolute pointer-events-none z-40 border border-blue-400 bg-blue-500/20"
+                    className="absolute pointer-events-none z-40 border border-[var(--daw-marquee-border)] bg-[var(--daw-marquee-bg)] rounded-sm"
                     style={{
                       left: segmentRange(selectionRect.left, selectionRect.width).left,
                       top: `${selectionRect.top}px`,
@@ -3417,12 +3773,17 @@ function Timeline({
                 const returnNear = (left, width) => intersectsViewport(left, width, returnScrollLeft, containerWidth, containerWidth);
                 if (row.kind === 'group') {
                   const groupPreview = groupTimelinePreviewByNodeId.get(row.nodeId);
+                  const groupPalette = getDawRolePalette(groupEffectiveRoleByNodeId.get(row.nodeId) || row.role);
+                  const isSelectedLane = selectedNodeId === row.nodeId;
+                  const groupLaneBg = isSelectedLane
+                    ? `color-mix(in srgb, ${groupPalette.accent} 5.5%, var(--daw-bg-lane-group))`
+                    : 'var(--daw-bg-lane-group)';
                   const rowPadding = 8;
                   const rowInternalHeight = Math.max(0, row.height - (rowPadding * 2));
                   return (
                     <div
                       key={row.nodeId}
-                      className="border-b border-gray-700 relative bg-gray-900/80 overflow-hidden"
+                      className="border-b border-[var(--daw-border-row)] relative bg-[var(--daw-bg-lane-group)] overflow-hidden"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (timelineSelectionSuppressClickRef.current) return;
@@ -3434,6 +3795,12 @@ function Timeline({
                         top: `${trackY}px`,
                         position: 'absolute',
                         width: '100%',
+                        ...(isSelectedLane
+                          ? {
+                              backgroundColor: groupLaneBg,
+                              boxShadow: `inset 0 1px 0 color-mix(in srgb, ${groupPalette.accent} 24%, transparent), inset 0 -1px 0 color-mix(in srgb, ${groupPalette.accent} 20%, transparent)`,
+                            }
+                          : {}),
                       }}
                     >
                       {groupPreview?.activeSegments?.map((segment, idx) => {
@@ -3442,29 +3809,67 @@ function Timeline({
                         const leftPx = range.left;
                         const widthPx = range.width;
                         if (!widthPx) return null;
+                        const segClipIds = getGroupSegmentClipIds(row.nodeId, segment.startMs, segment.endMs);
+                        const selectedInSegCount = segClipIds.reduce((count, id) => count + (selectedClipIdSet.has(id) ? 1 : 0), 0);
+                        const segAllSelected = segClipIds.length > 0 && selectedInSegCount === segClipIds.length;
+                        const segPartSelected = selectedInSegCount > 0 && !segAllSelected;
                         return (
                           <div
                             key={`group-segment-${row.nodeId}-${idx}`}
-                            className="absolute rounded pointer-events-none"
+                            data-group-segment={row.nodeId}
+                            data-start-ms={segment.startMs}
+                            data-end-ms={segment.endMs}
+                            data-selected={segAllSelected ? 'true' : (segPartSelected ? 'partial' : 'false')}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`Select ${segClipIds.length} child clip${segClipIds.length === 1 ? '' : 's'} in ${row.name || 'group'}`}
+                            aria-pressed={segAllSelected}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                selectGroupSegmentClips(row, segment, event);
+                              }
+                            }}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                            }}
+                            className={`absolute z-[2] rounded pointer-events-auto cursor-pointer transition-shadow focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-white/55 ${
+                              segAllSelected ? '' : 'hover:ring-1 hover:ring-white/30'
+                            }`}
                             style={{
                               left: `${leftPx}px`,
                               top: `${rowPadding}px`,
                               width: `${widthPx}px`,
                               height: `${rowInternalHeight}px`,
-                              backgroundColor: 'rgba(79, 142, 247, 0.18)',
+                              backgroundColor: groupLaneBg,
+                              backgroundImage: segAllSelected
+                                ? `linear-gradient(var(--daw-clip-sel-lift), var(--daw-clip-sel-lift)), linear-gradient(${groupPalette.groupBg}, ${groupPalette.groupBg})`
+                                : `linear-gradient(${groupPalette.groupBg}, ${groupPalette.groupBg})`,
+                              border: `1px solid ${
+                                segAllSelected
+                                  ? 'rgba(244, 244, 242, 0.78)'
+                                  : segPartSelected
+                                    ? 'rgba(244, 244, 242, 0.38)'
+                                    : groupPalette.clipBorder
+                              }`,
+                              ...(segAllSelected
+                                ? { boxShadow: '0 0 0 1px var(--daw-clip-sel-halo)' }
+                                : {}),
                             }}
                           />
                         );
                       })}
 
                       {measuredRows && (rowOnScreen || rowNear) && (
-                        <div className="absolute inset-x-0 pointer-events-none" style={{ top: rowPadding }}>
+                        <div className="absolute inset-x-0 z-[3] pointer-events-none" style={{ top: rowPadding }}>
                           <GroupWaveform clips={groupSurfaceClipsByNodeId.get(row.nodeId)} pixelsPerMs={pixelsPerMs}
                             bitmapKey={`group:${row.nodeId}`}
                             viewportLeftPx={scrollLeft - originPx} viewportWidthPx={containerWidth} height={rowInternalHeight}
                             returnViewportLeftPx={startViewportLeftPx} scheduleTier={rowOnScreen ? 0 : 2}
                             globalPeakAmplitude={globalPeakAmplitude} displayMode={displayMode}
-                            showRms={showRms} stereo={stereo} missingMediaBlobIds={missingMediaBlobIds} />
+                            showRms={showRms} stereo={stereo} missingMediaBlobIds={missingMediaBlobIds}
+                            activityColor={groupPalette.groupWaveform} />
                         </div>
                       )}
 
@@ -3480,16 +3885,33 @@ function Timeline({
                 const trackInactive = Boolean(
                   !trackState?.audible || (trackClips.length > 0 && !hasAnyAudibleClip)
                 );
+                const trackRole = (trackEffectiveRoleById && trackEffectiveRoleById[track.id]) || track.role;
+                const rolePalette = getDawRolePalette(trackRole);
+                const isSelectedLane = selectedNodeId
+                  ? selectedNodeId === row.nodeId
+                  : (selectedRowKind !== 'group' && selectedTrackId === track.id);
+                const baseTrackLaneBg = trackInactive
+                  ? 'color-mix(in srgb, #ffffff 1.5%, var(--daw-bg-lane))'
+                  : 'var(--daw-bg-lane)';
+                const trackLaneBg = isSelectedLane
+                  ? `color-mix(in srgb, ${rolePalette.accent} 5.5%, ${baseTrackLaneBg})`
+                  : baseTrackLaneBg;
 
                 return (
                   <div
                     key={track.id}
-                    className={`border-b border-gray-700 relative ${trackInactive ? 'bg-gray-850' : ''}`}
+                    className={`border-b border-[var(--daw-border-row)] relative ${trackInactive ? 'bg-[var(--daw-bg-lane-inactive)]' : ''}`}
                     style={{
                       height: `${trackHeight}px`,
                       top: `${trackY}px`,
                       position: 'absolute',
-                      width: '100%'
+                      width: '100%',
+                      ...(isSelectedLane
+                        ? {
+                            backgroundColor: trackLaneBg,
+                            boxShadow: `inset 0 1px 0 color-mix(in srgb, ${rolePalette.accent} 24%, transparent), inset 0 -1px 0 color-mix(in srgb, ${rolePalette.accent} 20%, transparent)`,
+                          }
+                        : {}),
                     }}
                   >
                     {trackClips.map(clip => {
@@ -3510,6 +3932,22 @@ function Timeline({
                       const drawCropStartMs = clip.cropStartMs + shell.skipped / drawScale;
                       const audioBuffer = audioManager.mediaCache.get(clip.blobId);
                       const missingMedia = isClipMediaMissing(clip, missingMediaBlobIds, audioManager.mediaCache);
+                      const clipAttenuated = trackInactive || Boolean(clip.muted);
+                      const clipBgColor = missingMedia
+                        ? MISSING_CLIP_BACKGROUND_COLOR
+                        : clipAttenuated
+                          ? (rolePalette.mutedClipBg || MUTED_CLIP_BACKGROUND_COLOR)
+                          : rolePalette.clipBg;
+                      const clipBorderColor = missingMedia
+                        ? MISSING_CLIP_BORDER_COLOR
+                        : clipAttenuated
+                          ? (rolePalette.mutedClipBorder || MUTED_CLIP_BORDER_COLOR)
+                          : rolePalette.clipBorder;
+                      const clipWaveformColor = missingMedia
+                        ? MISSING_CLIP_WAVEFORM_COLOR
+                        : clipAttenuated
+                          ? (rolePalette.mutedWaveform || MUTED_CLIP_WAVEFORM_COLOR)
+                          : rolePalette.waveform;
                       const clipPadding = 8;
                       const clipInternalHeight = trackHeight - (clipPadding * 2);
                       const labelPadding = 8;
@@ -3530,14 +3968,17 @@ function Timeline({
                       const clipGainScale = trackGain * clipGainMultiplier;
                       const clipBitmapKey = scaleWaveformsByGain ? `${clip.id}:${clipGainScale.toFixed(3)}` : clip.id;
 
+                      const isClipSelected = selectedClipIdSet.has(clip.id);
+
                       return (
                         <div
                           key={clip.id}
                           data-clip-id={clip.id}
+                          data-selected={isClipSelected ? 'true' : 'false'}
                           role="button"
                           tabIndex={0}
                           aria-label={`Audio clip ${clip.name || clip.id}. Arrow keys move by 1ms, Shift by 10ms; Alt trims start, Alt Shift trims end.`}
-                          aria-pressed={selectedClipIdSet.has(clip.id)}
+                          aria-pressed={isClipSelected}
                           onKeyDown={(event) => handleClipKeyDown(event, clip, track.id)}
                           onFocus={() => setFocusedClipId(clip.id)}
                           onBlur={() => setFocusedClipId((id) => (id === clip.id ? null : id))}
@@ -3546,10 +3987,10 @@ function Timeline({
                               ? 'Missing media — click to reload'
                               : (!advancedMixLocked && !isTrackEditable(track.id) ? trackAccessTitle(track.id) : undefined)
                           }
-                          className={`absolute rounded overflow-clip ${
-                            selectedClipIds.includes(clip.id)
-                              ? (missingMedia ? 'ring-2 ring-red-500' : 'ring-2 ring-blue-500')
-                              : (missingMedia ? 'hover:ring-2 hover:ring-red-400' : 'hover:ring-2 hover:ring-gray-500')
+                          className={`absolute rounded-md overflow-clip transition-shadow focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-white/55 ${
+                            isClipSelected
+                              ? 'z-[15]'
+                              : (missingMedia ? 'z-[2] hover:ring-1 hover:ring-[var(--player-danger)]/70' : 'z-[2] hover:ring-1 hover:ring-white/25')
                           }`}
                           style={{
                             display: shell.width > 0 ? undefined : 'none',
@@ -3557,7 +3998,28 @@ function Timeline({
                             top: `${clipPadding}px`,
                             width: `${shell.width}px`,
                             height: `${clipInternalHeight}px`,
-                            backgroundColor: missingMedia ? MISSING_CLIP_BACKGROUND_COLOR : CLIP_BACKGROUND_COLOR,
+                            backgroundColor: trackLaneBg,
+                            backgroundImage: isClipSelected && !clipAttenuated && !missingMedia
+                              ? `linear-gradient(var(--daw-clip-sel-lift), var(--daw-clip-sel-lift)), linear-gradient(${clipBgColor}, ${clipBgColor})`
+                              : `linear-gradient(${clipBgColor}, ${clipBgColor})`,
+                            border: `1px solid ${
+                              isClipSelected
+                                ? (missingMedia
+                                  ? 'var(--daw-clip-sel-border-missing)'
+                                  : clipAttenuated
+                                    ? 'var(--daw-clip-sel-border-muted)'
+                                    : 'var(--daw-clip-sel-border)')
+                                : clipBorderColor
+                            }`,
+                            boxShadow: isClipSelected
+                              ? (missingMedia
+                                ? '0 0 0 1px var(--daw-clip-sel-halo), inset 0 0 0 1px rgba(248, 113, 113, 0.45)'
+                                : clipAttenuated
+                                  ? '0 0 0 1px var(--daw-clip-sel-halo)'
+                                  : '0 0 0 1px var(--daw-clip-sel-halo), inset 0 1px 0 rgba(255, 255, 255, 0.12)')
+                              : (clipAttenuated || missingMedia
+                                ? undefined
+                                : 'inset 0 1px 0 rgba(255, 255, 255, 0.08)'),
                           }}
                           onClick={(e) => handleClipClick(e, clip, track.id)}
                           onMouseDown={(e) => handleClipMouseDown(e, clip, track)}
@@ -3595,7 +4057,7 @@ function Timeline({
                               cropEndMs={drawCropStartMs + shell.width / drawScale}
                               sourceDurationMs={clip.sourceDurationMs}
                               height={clipInternalHeight}
-                              color={missingMedia ? MISSING_CLIP_WAVEFORM_COLOR : CLIP_WAVEFORM_COLOR}
+                              color={clipWaveformColor}
                               globalPeakAmplitude={globalPeakAmplitude}
                             />
                           )}
@@ -3613,7 +4075,11 @@ function Timeline({
                             <div className="absolute top-1 left-0 right-0 text-xs font-medium pointer-events-none"
                               style={{ paddingLeft: labelPadding, paddingRight: labelPadding }}>
                               <span
-                                className="sticky text-yellow-400 whitespace-nowrap overflow-hidden text-ellipsis inline-flex items-center max-w-full"
+                                className={`sticky whitespace-nowrap overflow-hidden text-ellipsis inline-flex items-center max-w-full rounded border px-1.5 py-px text-[11px] font-semibold tabular-nums leading-tight bg-[#08080a]/85 shadow-[0_1px_2px_rgba(0,0,0,0.65)] ${
+                                  clipAttenuated
+                                    ? 'border-[rgba(217,183,109,0.34)] text-[#d9b76d]'
+                                    : 'border-[var(--player-accent-border)] text-[var(--player-accent-text)]'
+                                }`}
                                 style={{ left: labelPadding }}
                               >
                                 {clip.muted ? <VolumeX size={12} /> : Math.abs(clip.gainDb) >= 0.1 ? gainLabelText : null}
@@ -3631,7 +4097,7 @@ function Timeline({
                                 zIndex: 10,
                               }}
                             >
-                              <div className={`absolute left-0 top-0 bottom-0 w-1 ${missingMedia ? 'bg-red-400' : 'bg-blue-400'} opacity-0 group-hover:opacity-70 transition-opacity`}></div>
+                              <div className={`absolute left-0 top-0 bottom-0 w-1 ${missingMedia ? 'bg-[var(--player-danger)]' : 'bg-[var(--player-accent-hover)]'} opacity-0 group-hover:opacity-85 transition-opacity`}></div>
                             </div>
                             <div
                               className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize group"
@@ -3641,7 +4107,7 @@ function Timeline({
                                 zIndex: 10,
                               }}
                             >
-                              <div className={`absolute right-0 top-0 bottom-0 w-1 ${missingMedia ? 'bg-red-400' : 'bg-blue-400'} opacity-0 group-hover:opacity-70 transition-opacity`}></div>
+                              <div className={`absolute right-0 top-0 bottom-0 w-1 ${missingMedia ? 'bg-[var(--player-danger)]' : 'bg-[var(--player-accent-hover)]'} opacity-0 group-hover:opacity-85 transition-opacity`}></div>
                             </div>
                           </>
                           )}
@@ -3663,14 +4129,15 @@ function Timeline({
                       return (
                         <div
                           key="recording-clip"
-                          className="absolute rounded overflow-hidden pointer-events-none"
+                          className="absolute z-[2] rounded-md overflow-hidden pointer-events-none"
                           data-recording-overlay="true"
                           style={{
                             left: `${recordingRange.left}px`,
                             top: `${clipPadding}px`,
                             width: `${recordingRange.width}px`,
                             height: `${clipInternalHeight}px`,
-                            backgroundColor: 'rgba(239, 68, 68, 0.3)',
+                            backgroundColor: trackLaneBg,
+                            backgroundImage: 'linear-gradient(rgba(220, 38, 38, 0.28), rgba(220, 38, 38, 0.28))',
                             boxShadow: 'inset 0 0 0 2px rgb(239, 68, 68)',
                         }}
                       >
@@ -3693,7 +4160,7 @@ function Timeline({
                               />
                             </div>
                           )}
-                          <div className="absolute top-1 left-2 text-xs text-red-500 font-bold pointer-events-none flex items-center gap-1">
+                          <div className="absolute top-1 left-2 text-xs text-red-400 font-bold pointer-events-none flex items-center gap-1">
                             <span className="inline-block w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
                             REC {recordingSegments.length > 1 && `(${recordingSegments.length})`}
                           </div>
@@ -3705,12 +4172,15 @@ function Timeline({
               })}
             </div>
           </div>
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
         <div
           ref={tracksPlayheadRef}
           data-playhead="tracks"
-          className="absolute top-0 bottom-0 w-px bg-gray-200"
-          style={{ left: shownPlayheadLeft }}
+          className="absolute top-0 bottom-0 w-px"
+          style={{
+            left: shownPlayheadLeft,
+            backgroundColor: isRecording ? 'var(--daw-playhead-recording)' : 'var(--daw-playhead)',
+          }}
         />
       </div>
     </div>
@@ -3731,10 +4201,10 @@ function Timeline({
 
   return (
     <div
-      className={`${sharedVerticalScroll ? '' : 'flex-1'} flex flex-col bg-gray-900 ${sharedVerticalScroll ? '' : 'overflow-hidden'} relative overscroll-none`}
-      style={{ minWidth: 0, overscrollBehavior: 'none' }}
+      className={`${sharedVerticalScroll ? '' : 'flex-1'} flex flex-col bg-[var(--daw-bg-lane)] ${sharedVerticalScroll ? '' : 'overflow-hidden overscroll-none'} relative`}
+      style={{ minWidth: 0, overscrollBehaviorX: 'none', overscrollBehaviorY: sharedVerticalScroll ? 'auto' : 'none' }}
     >
-      <div className="absolute right-3 z-50 -translate-y-1/2" style={{ top: `${TIMELINE_RULER_HEIGHT / 2}px` }}>{zoomOverlay}</div>
+      <div className="absolute right-3 z-30 -translate-y-1/2" style={{ top: `${TIMELINE_RULER_HEIGHT / 2}px` }}>{zoomOverlay}</div>
       {header}
       {lyricsLane}
       {tracks}

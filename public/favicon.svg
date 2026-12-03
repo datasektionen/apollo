@@ -1,20 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 270.93333 270.93333">
   <defs>
-    <linearGradient id="swatch18">
-      <stop style="stop-color:#887037;stop-opacity:1;" offset="0.06" id="stop18" />
-      <stop style="stop-color:#c69b39;stop-opacity:1;" offset="0.38523316" id="stop20" />
-      <stop style="stop-color:#887037;stop-opacity:1;" offset="0.88999999" id="stop21" />
-      <stop style="stop-color:#aa893c;stop-opacity:1;" offset="1" id="stop1" />
-    </linearGradient>
-    <linearGradient
-       xlink:href="#swatch18"
+    <style>
+      @media (prefers-color-scheme: light) {
+        .s0 { stop-color: #e2bd5f; }
+        .s1 { stop-color: #d3aa47; }
+        .s2 { stop-color: #a67c26; }
+        .s3 { stop-color: #d9b14e; }
+        .s4 { stop-color: #c69b39; }
+        .s5 { stop-color: #966f22; }
+      }
+    </style>
+    <radialGradient
        id="linearGradient19"
-       gradientUnits="userSpaceOnUse"
-       x1="72.012238"
-       y1="245.37292"
-       x2="198.92111"
-       y2="25.560312" />
+       cx="265.85645"
+       cy="65.866364"
+       fx="265.85645"
+       fy="65.866364"
+       r="107.0592"
+       gradientTransform="matrix(-2.1638323,0,0,-4.227996,710.83676,103.94913)"
+       gradientUnits="userSpaceOnUse">
+      <stop class="s0" offset="0.41" stop-color="#edd28e" />
+      <stop class="s1" offset="0.53" stop-color="#dbba68" />
+      <stop class="s2" offset="0.66" stop-color="#ac822f" />
+      <stop class="s3" offset="0.81" stop-color="#e2c06e" />
+      <stop class="s4" offset="0.86" stop-color="#d0a84f" />
+      <stop class="s5" offset="0.94" stop-color="#946d25" />
+    </radialGradient>
   </defs>
   <path
      id="path92"

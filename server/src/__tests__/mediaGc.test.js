@@ -9,6 +9,7 @@ import {
   fileNameFromStoredPath,
   getFollowingMediaGcRunAt,
   isLocalDatabaseUrl,
+  parseDfPosixOutput,
   parseMountInfo,
 } from '../mediaGc.js';
 
@@ -171,5 +172,41 @@ describe('storage layout', () => {
       databaseDevice: 16777232,
       databaseHostKind: 'remote',
     })).toBe('split');
+  });
+
+  it('parses POSIX df -kP output across virtiofs, Linux overlay/ext4, macOS APFS, and wrapped lines', () => {
+    // Docker Desktop virtiofs mount (avoids 256x statfs f_bsize inflation to 57.1 TB)
+    expect(parseDfPosixOutput([
+      'Filesystem           1024-blocks    Used Available Capacity Mounted on',
+      'virtiofs0            239362496 228424916  10937580      95% /data/media',
+    ].join('\n'))).toEqual({
+      totalBytes: 239362496 * 1024,
+      availableBytes: 10937580 * 1024,
+      usedBytes: (239362496 - 10937580) * 1024,
+    });
+
+    // Standard Linux prod ext4 / overlay mount (bit-for-bit parity with statfs bsize=frsize=4096)
+    expect(parseDfPosixOutput([
+      'Filesystem     1024-blocks      Used Available Capacity Mounted on',
+      '/dev/sda1        102685624  41234560  56213240      43% /',
+    ].join('\n'))).toEqual({
+      totalBytes: 102685624 * 1024,
+      availableBytes: 56213240 * 1024,
+      usedBytes: (102685624 - 56213240) * 1024,
+    });
+
+    // Wrapped long filesystem name with spaces
+    expect(parseDfPosixOutput([
+      'Filesystem 1024-blocks Used Available Capacity Mounted on',
+      '//nas.local/Apollo Media',
+      '                     1048576 262144 786432 25% /mnt/apollo media',
+    ].join('\n'))).toEqual({
+      totalBytes: 1048576 * 1024,
+      availableBytes: 786432 * 1024,
+      usedBytes: 262144 * 1024,
+    });
+
+    expect(parseDfPosixOutput('')).toBeNull();
+    expect(parseDfPosixOutput('Filesystem 1024-blocks Used Available Capacity Mounted on')).toBeNull();
   });
 });

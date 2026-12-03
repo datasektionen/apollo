@@ -6,7 +6,7 @@ import {
   HeadphoneOff,
   Headphones,
   Metronome,
-  Music2,
+  Music,
   PanelRightClose,
   PanelRightOpen,
   Scale,
@@ -20,17 +20,25 @@ import {
   clampControlsSidebarWidth,
   commitControlsSidebarDrag,
   controlsSidebarProgress,
+  formatPercentValue,
   formatPlaybackSpeed,
+  formatPlaybackSpeedDisplay,
   formatPlaybackTranspose,
+  formatPracticeFocusValue,
   getNextPlaybackSpeed,
   lerp,
   readControlsSidebarSettings,
   resolveControlsSidebarDrag,
   writeControlsSidebarSettings,
 } from '../utils/playerControlsSidebar';
+import PlayerRangeSlider from './PlayerRangeSlider';
+import PracticeFocusSlider from './PracticeFocusSlider';
 
 const HEADER_ICON_SIZE = 20;
-const RESIZE_GAP_PX = 12;
+const RESIZE_GAP_PX = 10;
+const EXPANDED_PULSE_MS = 650;
+const COLLAPSED_FLASH_HOLD_MS = 900;
+const COLLAPSED_FLASH_FADE_MS = 250;
 
 function HeaderToggleIcon({ progress, hovering, instant, animating }) {
   const showHover = hovering && !instant;
@@ -38,8 +46,8 @@ function HeaderToggleIcon({ progress, hovering, instant, animating }) {
   const minimized = progress <= 0;
 
   const slidersOpacity = snap
-    ? (minimized ? 1 : 0)
-    : (showHover ? 0 : 1 - progress);
+    ? (minimized ? 1 : 0.72)
+    : (showHover ? 0 : Math.max(0.72, 1 - progress));
   const openOpacity = snap
     ? 0
     : (showHover ? 1 - progress : 0);
@@ -69,6 +77,79 @@ function HeaderToggleIcon({ progress, hovering, instant, animating }) {
   );
 }
 
+function ControlValueReadout({
+  kind,
+  label,
+  displayValue,
+  muted = false,
+  disabled = false,
+  isDragging = false,
+  isPulsing = false,
+  isEditing = false,
+  editText = '',
+  onStartEdit,
+  onEditChange,
+  onCommitEdit,
+  onCancelEdit,
+}) {
+  if (isEditing) {
+    return (
+      <input
+        type="text"
+        value={editText}
+        onChange={(event) => onEditChange?.(event.target.value)}
+        onFocus={(event) => event.target.select()}
+        onBlur={onCommitEdit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            onCancelEdit?.();
+          }
+        }}
+        aria-label={`Edit ${label}`}
+        data-control-edit-input={kind}
+        className="h-5 w-16 shrink-0 rounded border border-[var(--player-accent-border)] bg-[var(--player-bg-elevated)] px-1.5 text-right text-xs font-semibold tabular-nums text-[var(--player-text-primary)] focus:outline-none"
+        autoFocus
+      />
+    );
+  }
+
+  const isHighlighted = isDragging || isPulsing;
+  const colorClass = isHighlighted
+    ? 'text-[var(--player-accent-text)]'
+    : muted
+      ? 'text-[var(--player-text-muted)]'
+      : 'text-[var(--player-text-primary)]';
+
+  if (disabled || !onStartEdit) {
+    return (
+      <span
+        data-control-readout={kind}
+        data-active-feedback={isHighlighted ? 'true' : 'false'}
+        className={`shrink-0 tabular-nums font-semibold transition-colors duration-200 ${colorClass}`}
+      >
+        {displayValue}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onStartEdit}
+      data-control-readout={kind}
+      data-active-feedback={isHighlighted ? 'true' : 'false'}
+      title={`Click to enter exact ${label.toLowerCase()}`}
+      className={`shrink-0 rounded px-1 -mr-1 tabular-nums font-semibold transition-colors duration-200 cursor-text hover:bg-[var(--player-hover)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--player-focus-ring)] ${colorClass}`}
+    >
+      {displayValue}
+    </button>
+  );
+}
+
 export function PlayerControlsSidebar({
   speedControlsEnabled = true,
   playbackSpeed = 1,
@@ -87,8 +168,11 @@ export function PlayerControlsSidebar({
   focusStep = 0,
   focusSliderPosition = 50,
   onTogglePracticeFocus,
+  onSetPracticeFocusControl,
   onFocusSliderClick,
+  onFocusDragTooltipChange,
   practicePanRange = 100,
+  visualPanRangeValue,
   panControlDisabled = false,
   showPanRangeHighlight = false,
   practicePanHighlightPixel = 0,
@@ -104,6 +188,8 @@ export function PlayerControlsSidebar({
   commitSliderEdit,
   setSliderEditTooltip,
   formatSliderValue,
+  playerTheme = 'dark-gold',
+  onWidthChangingChange = null,
 }) {
   const saved = useMemo(() => readControlsSidebarSettings(), []);
   const [mode, setMode] = useState(saved.mode);
@@ -113,20 +199,20 @@ export function PlayerControlsSidebar({
   const [isAnimating, setIsAnimating] = useState(false);
   const [resizeHover, setResizeHover] = useState(false);
   const [headerHover, setHeaderHover] = useState(false);
-  const [flashSpeed, setFlashSpeed] = useState(null);
-  const [flashFading, setFlashFading] = useState(false);
-  const [flashTranspose, setFlashTranspose] = useState(null);
-  const [flashTransposeFading, setFlashTransposeFading] = useState(false);
+  const [expandedPulseKind, setExpandedPulseKind] = useState(null);
+  const [collapsedFlash, setCollapsedFlash] = useState(null);
+  const [collapsedHover, setCollapsedHover] = useState(null);
 
   const resizeRef = useRef(null);
   const animRef = useRef(null);
   const sidebarWidthRef = useRef(null);
   const sidebarRootRef = useRef(null);
   const resizingRef = useRef(false);
-  const flashTimerRef = useRef(null);
-  const fadeTimerRef = useRef(null);
-  const flashTransposeTimerRef = useRef(null);
-  const fadeTransposeTimerRef = useRef(null);
+  const expandedPulseTimerRef = useRef(null);
+  const collapsedFlashHoldTimerRef = useRef(null);
+  const collapsedFlashFadeTimerRef = useRef(null);
+  const lastNumericFocusReadoutRef = useRef('0 dB');
+  const lastNonZeroMetronomeRef = useRef(80);
 
   const committedWidth = mode === CONTROLS_SIDEBAR_MODES.MINIMIZED
     ? CONTROLS_SIDEBAR.MINIMIZED_WIDTH
@@ -173,52 +259,171 @@ export function PlayerControlsSidebar({
     animRef.current = window.requestAnimationFrame(step);
   }, [stopAnimation]);
 
+  const clearCollapsedFlashTimers = useCallback(() => {
+    if (collapsedFlashHoldTimerRef.current != null) {
+      clearTimeout(collapsedFlashHoldTimerRef.current);
+      collapsedFlashHoldTimerRef.current = null;
+    }
+    if (collapsedFlashFadeTimerRef.current != null) {
+      clearTimeout(collapsedFlashFadeTimerRef.current);
+      collapsedFlashFadeTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => () => {
     if (animRef.current != null) window.cancelAnimationFrame(animRef.current);
-    if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current);
-    if (fadeTimerRef.current != null) clearTimeout(fadeTimerRef.current);
-    if (flashTransposeTimerRef.current != null) clearTimeout(flashTransposeTimerRef.current);
-    if (fadeTransposeTimerRef.current != null) clearTimeout(fadeTransposeTimerRef.current);
+    if (expandedPulseTimerRef.current != null) clearTimeout(expandedPulseTimerRef.current);
+    clearCollapsedFlashTimers();
+  }, [clearCollapsedFlashTimers]);
+
+  useEffect(() => {
+    if (typeof focusStep === 'number') {
+      lastNumericFocusReadoutRef.current = formatPracticeFocusValue(focusStep);
+    }
+  }, [focusStep]);
+
+  useEffect(() => {
+    const numeric = Number(metronomeVolume);
+    if (!isMetronomeMuted && Number.isFinite(numeric) && numeric > 0) {
+      lastNonZeroMetronomeRef.current = Math.round(numeric);
+    }
+  }, [isMetronomeMuted, metronomeVolume]);
+
+  useEffect(() => {
+    if (!fullyMinimized) {
+      setCollapsedHover(null);
+      setCollapsedFlash(null);
+      clearCollapsedFlashTimers();
+    }
+  }, [clearCollapsedFlashTimers, fullyMinimized]);
+
+  const measureCollapsedFlyoutPosition = useCallback((buttonEl) => {
+    const btnRect = buttonEl?.getBoundingClientRect?.();
+    const sidebarRect = sidebarRootRef.current?.getBoundingClientRect?.();
+    const winW = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const top = btnRect && btnRect.height > 0 ? btnRect.top + (btnRect.height / 2) : 80;
+    const anchorLeft = sidebarRect && sidebarRect.width > 0
+      ? sidebarRect.left
+      : (btnRect?.left ?? (winW - CONTROLS_SIDEBAR.MINIMIZED_WIDTH));
+    const right = Math.max(8, winW - anchorLeft + 8);
+    return { top, right };
   }, []);
 
-  const triggerSpeedFlash = useCallback((formattedValue) => {
-    if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current);
-    if (fadeTimerRef.current != null) clearTimeout(fadeTimerRef.current);
-
-    setFlashSpeed(formattedValue);
-    setFlashFading(false);
-
-    flashTimerRef.current = setTimeout(() => {
-      setFlashFading(true);
-      fadeTimerRef.current = setTimeout(() => {
-        setFlashSpeed(null);
-        setFlashFading(false);
-      }, 350);
-    }, 650);
+  const triggerExpandedPulse = useCallback((kind) => {
+    if (expandedPulseTimerRef.current != null) {
+      clearTimeout(expandedPulseTimerRef.current);
+    }
+    setExpandedPulseKind(kind);
+    expandedPulseTimerRef.current = setTimeout(() => {
+      setExpandedPulseKind(null);
+      expandedPulseTimerRef.current = null;
+    }, EXPANDED_PULSE_MS);
   }, []);
+
+  const triggerCollapsedFlash = useCallback((kind, label, predictedValue, initialRawKey, buttonEl) => {
+    clearCollapsedFlashTimers();
+    const pos = measureCollapsedFlyoutPosition(buttonEl);
+    setCollapsedFlash({
+      kind,
+      label,
+      predictedValue,
+      initialRawKey,
+      top: pos.top,
+      right: pos.right,
+      fading: false,
+    });
+    collapsedFlashHoldTimerRef.current = setTimeout(() => {
+      setCollapsedFlash((prev) => (prev ? { ...prev, fading: true } : prev));
+      collapsedFlashFadeTimerRef.current = setTimeout(() => {
+        setCollapsedFlash(null);
+        collapsedFlashFadeTimerRef.current = null;
+      }, COLLAPSED_FLASH_FADE_MS);
+      collapsedFlashHoldTimerRef.current = null;
+    }, COLLAPSED_FLASH_HOLD_MS);
+  }, [clearCollapsedFlashTimers, measureCollapsedFlyoutPosition]);
+
+  const openCollapsedHover = useCallback((kind, label, value, muted, buttonEl) => {
+    if (!fullyMinimized) return;
+    const pos = measureCollapsedFlyoutPosition(buttonEl);
+    setCollapsedHover({
+      kind,
+      label,
+      value,
+      muted,
+      top: pos.top,
+      right: pos.right,
+    });
+  }, [fullyMinimized, measureCollapsedFlyoutPosition]);
+
+  const closeCollapsedHover = useCallback((kind) => {
+    setCollapsedHover((prev) => (prev?.kind === kind ? null : prev));
+  }, []);
+
+  const speedFormatted = formatPlaybackSpeed(playbackSpeed);
+  const speedDisplay = formatPlaybackSpeedDisplay(playbackSpeed);
+  const nextSpeedFormatted = formatPlaybackSpeed(getNextPlaybackSpeed(playbackSpeed));
+  const transposeFormatted = formatPlaybackTranspose(playbackTranspose);
+  const focusReadout = formatPracticeFocusValue(focusStep);
+  const metronomeReadout = formatPercentValue(metronomeVolume, { muted: isMetronomeMuted });
+  const panReadout = formatPercentValue(practicePanRange, { fixed: panControlDisabled, max: 200 });
+
+  const liveReadoutsByKind = {
+    metronome: { value: metronomeReadout, muted: isMetronomeMuted, rawKey: `${isMetronomeMuted}:${Math.round(Number(metronomeVolume) || 0)}` },
+    focus: { value: focusReadout, muted: false, rawKey: `${focusStep}:${practiceFocusControl}` },
+    pan: { value: panReadout, muted: panControlDisabled, rawKey: `${panControlDisabled}:${Math.round(Number(practicePanRange) || 0)}` },
+    speed: { value: speedDisplay, muted: false, rawKey: String(playbackSpeed) },
+    transpose: { value: transposeFormatted, muted: false, rawKey: String(playbackTranspose) },
+  };
+
+  const handleMetronomeButtonClick = useCallback((event) => {
+    if (isRendering) return;
+    const predictedNext = isMetronomeMuted
+      ? formatPercentValue(lastNonZeroMetronomeRef.current || 80)
+      : 'Muted';
+    if (fullyMinimized) {
+      triggerCollapsedFlash('metronome', 'Metronome', predictedNext, liveReadoutsByKind.metronome.rawKey, event.currentTarget);
+    } else {
+      triggerExpandedPulse('metronome');
+    }
+    onToggleMetronomeMute?.(event);
+  }, [fullyMinimized, isMetronomeMuted, isRendering, liveReadoutsByKind.metronome.rawKey, onToggleMetronomeMute, triggerCollapsedFlash, triggerExpandedPulse]);
+
+  const handleFocusButtonClick = useCallback((event) => {
+    if (focusControlDisabled) return;
+    let predictedNext = 'Solo';
+    if (focusStep === 'solo') predictedNext = 'Omitted';
+    else if (focusStep === 'omitted') predictedNext = lastNumericFocusReadoutRef.current || '0 dB';
+    if (fullyMinimized) {
+      triggerCollapsedFlash('focus', 'Focus', predictedNext, liveReadoutsByKind.focus.rawKey, event.currentTarget);
+    } else {
+      triggerExpandedPulse('focus');
+    }
+    onTogglePracticeFocus?.(event);
+  }, [focusControlDisabled, focusStep, fullyMinimized, liveReadoutsByKind.focus.rawKey, onTogglePracticeFocus, triggerCollapsedFlash, triggerExpandedPulse]);
+
+  const handlePanButtonClick = useCallback((event) => {
+    if (panControlDisabled || isRendering) return;
+    const current = Math.max(0, Math.min(200, Number(practicePanRange) || 0));
+    const predictedNext = (200 - current) >= current ? '200%' : '0%';
+    if (fullyMinimized) {
+      triggerCollapsedFlash('pan', 'Pan', predictedNext, liveReadoutsByKind.pan.rawKey, event.currentTarget);
+    } else {
+      triggerExpandedPulse('pan');
+    }
+    onTogglePracticePanRange?.(event);
+  }, [fullyMinimized, isRendering, liveReadoutsByKind.pan.rawKey, onTogglePracticePanRange, panControlDisabled, practicePanRange, triggerCollapsedFlash, triggerExpandedPulse]);
 
   const handleSpeedButtonClick = useCallback((event) => {
     if (isRendering) return;
     const nextSpeed = getNextPlaybackSpeed(playbackSpeed);
-    triggerSpeedFlash(formatPlaybackSpeed(nextSpeed));
+    const predictedNext = formatPlaybackSpeedDisplay(nextSpeed);
+    if (fullyMinimized) {
+      triggerCollapsedFlash('speed', 'Speed', predictedNext, liveReadoutsByKind.speed.rawKey, event.currentTarget);
+    } else {
+      triggerExpandedPulse('speed');
+    }
     onToggleSpeed?.(event);
-  }, [isRendering, onToggleSpeed, playbackSpeed, triggerSpeedFlash]);
-
-  const triggerTransposeFlash = useCallback((formattedValue) => {
-    if (flashTransposeTimerRef.current != null) clearTimeout(flashTransposeTimerRef.current);
-    if (fadeTransposeTimerRef.current != null) clearTimeout(fadeTransposeTimerRef.current);
-
-    setFlashTranspose(formattedValue);
-    setFlashTransposeFading(false);
-
-    flashTransposeTimerRef.current = setTimeout(() => {
-      setFlashTransposeFading(true);
-      fadeTransposeTimerRef.current = setTimeout(() => {
-        setFlashTranspose(null);
-        setFlashTransposeFading(false);
-      }, 350);
-    }, 650);
-  }, []);
+  }, [fullyMinimized, isRendering, liveReadoutsByKind.speed.rawKey, onToggleSpeed, playbackSpeed, triggerCollapsedFlash, triggerExpandedPulse]);
 
   const handleTransposeButtonClick = useCallback((event) => {
     if (isRendering) return;
@@ -226,13 +431,26 @@ export function PlayerControlsSidebar({
     const resolvedNext = next !== undefined
       ? next
       : (Math.abs(Number(playbackTranspose) || 0) > 1e-4 ? 0 : (lastPlaybackTranspose || 1));
-    triggerTransposeFlash(formatPlaybackTranspose(resolvedNext));
-  }, [isRendering, lastPlaybackTranspose, onToggleTranspose, playbackTranspose, triggerTransposeFlash]);
+    const predictedNext = formatPlaybackTranspose(resolvedNext);
+    if (fullyMinimized) {
+      triggerCollapsedFlash('transpose', 'Transpose', predictedNext, liveReadoutsByKind.transpose.rawKey, event.currentTarget);
+    } else {
+      triggerExpandedPulse('transpose');
+    }
+  }, [fullyMinimized, isRendering, lastPlaybackTranspose, liveReadoutsByKind.transpose.rawKey, onToggleTranspose, playbackTranspose, triggerCollapsedFlash, triggerExpandedPulse]);
 
   useEffect(() => {
     if (isResizing || isAnimating) return;
     writeControlsSidebarSettings({ mode, width });
   }, [isAnimating, isResizing, mode, width]);
+
+  useEffect(() => {
+    onWidthChangingChange?.(Boolean(isResizing || isAnimating));
+  }, [isAnimating, isResizing, onWidthChangingChange]);
+
+  useEffect(() => () => {
+    onWidthChangingChange?.(false);
+  }, [onWidthChangingChange]);
 
   useEffect(() => {
     if (!isResizing) return undefined;
@@ -347,10 +565,6 @@ export function PlayerControlsSidebar({
     ? HeadphoneOff
     : (focusStep === 'solo' ? Headphones : Scale);
 
-  const speedFormatted = formatPlaybackSpeed(playbackSpeed);
-  const nextSpeedFormatted = formatPlaybackSpeed(getNextPlaybackSpeed(playbackSpeed));
-  const transposeFormatted = formatPlaybackTranspose(playbackTranspose);
-
   const rowPaddingLeft = lerp(15, 16, progress);
   const rowGap = lerp(0, 12, progress);
   const sliderWidth = fullyMinimized ? 0 : lerp(0, 160, progress);
@@ -365,6 +579,84 @@ export function PlayerControlsSidebar({
     Math.min(PLAYBACK_TRANSPOSE_BOUNDS.MAX, Number(playbackTranspose) || 0)
   );
   const isTransposeActive = Math.abs(Number(playbackTranspose) || 0) > 1e-4;
+  const isSpeedActive = Math.abs((Number(playbackSpeed) || 1) - 1) > 0.005;
+  const isFocusActive = focusStep === 'omitted' || focusStep === 'solo' || Number(focusStep) !== 0;
+  const isPanActive = practicePanRange !== 100 && !panControlDisabled;
+  const labelRowHeight = fullyMinimized ? 0 : lerp(0, 20, progress);
+
+  const metronomePct = Math.max(0, Math.min(100, Number(metronomeVolume) || 0));
+  const effectivePanRange = sliderDragTooltip?.kind === 'pan'
+    ? Math.max(0, Math.min(200, Number(sliderDragTooltip.value) || 0))
+    : Math.max(0, Math.min(200, Number(visualPanRangeValue ?? practicePanRange) || 0));
+  const panPct = (effectivePanRange / 200) * 100;
+  const panFocusAxisPct = ((200 - (effectivePanRange / 2)) / 200) * 100;
+  const speedPct = Math.max(
+    0,
+    Math.min(
+      100,
+      ((speedRangeValue - PLAYBACK_SPEED_DRAG_BOUNDS.MIN)
+        / (PLAYBACK_SPEED_DRAG_BOUNDS.MAX - PLAYBACK_SPEED_DRAG_BOUNDS.MIN)) * 100
+    )
+  );
+  const transposePct = Math.max(
+    0,
+    Math.min(
+      100,
+      ((transposeRangeValue - PLAYBACK_TRANSPOSE_BOUNDS.MIN)
+        / (PLAYBACK_TRANSPOSE_BOUNDS.MAX - PLAYBACK_TRANSPOSE_BOUNDS.MIN)) * 100
+    )
+  );
+  const iconButtonClass = 'relative h-8 w-8 shrink-0 flex items-center justify-center rounded-md text-[var(--player-text-secondary)] hover:text-[var(--player-text-primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors';
+
+  const getExpandedDisplayValue = (kind, fallback) => {
+    if (sliderDragTooltip?.kind === kind) {
+      const formatted = formatSliderValue?.(kind, Number(sliderDragTooltip.value));
+      if (formatted) return formatted;
+    }
+    return fallback;
+  };
+
+  const handleInlineEditChange = useCallback((nextText) => {
+    setSliderEditTooltip?.((previous) => (
+      previous ? { ...previous, text: nextText } : previous
+    ));
+  }, [setSliderEditTooltip]);
+
+  const handleInlineEditCancel = useCallback(() => {
+    setSliderEditTooltip?.(null);
+  }, [setSliderEditTooltip]);
+
+  const activeCollapsedFlyout = useMemo(() => {
+    if (!fullyMinimized) return null;
+    if (collapsedFlash) {
+      const live = liveReadoutsByKind[collapsedFlash.kind];
+      const hasLiveUpdated = live && live.rawKey !== collapsedFlash.initialRawKey;
+      return {
+        mode: 'flash',
+        kind: collapsedFlash.kind,
+        label: collapsedFlash.label,
+        value: hasLiveUpdated ? live.value : collapsedFlash.predictedValue,
+        muted: false,
+        top: collapsedFlash.top,
+        right: collapsedFlash.right,
+        fading: collapsedFlash.fading,
+      };
+    }
+    if (collapsedHover) {
+      const live = liveReadoutsByKind[collapsedHover.kind];
+      return {
+        mode: 'hover',
+        kind: collapsedHover.kind,
+        label: collapsedHover.label,
+        value: live ? live.value : collapsedHover.value,
+        muted: live ? live.muted : collapsedHover.muted,
+        top: collapsedHover.top,
+        right: collapsedHover.right,
+        fading: false,
+      };
+    }
+    return null;
+  }, [collapsedFlash, collapsedHover, fullyMinimized, liveReadoutsByKind]);
 
   return (
     <div
@@ -372,9 +664,9 @@ export function PlayerControlsSidebar({
       className="relative shrink-0 min-h-0"
       style={{ width: sidebarWidth }}
     >
-      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-gray-700 bg-gray-800/80">
+      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[10px] border border-[var(--player-border-subtle)] bg-[var(--player-bg-surface)]">
         {/* Header */}
-        <div className={`relative z-10 flex h-11 min-h-11 max-h-11 shrink-0 items-center border-b border-gray-700 ${
+        <div className={`relative z-10 flex h-11 min-h-11 max-h-11 shrink-0 items-center border-b border-[var(--player-border-subtle)] ${
           fullyMinimized ? 'justify-center px-1' : 'pl-2 pr-[15px]'
         }`}>
           <button
@@ -382,7 +674,7 @@ export function PlayerControlsSidebar({
             onClick={toggleMode}
             onMouseEnter={() => setHeaderHover(true)}
             onMouseLeave={() => setHeaderHover(false)}
-            className={`group/toggle flex items-center rounded-md py-1 text-left hover:bg-gray-700 ${
+            className={`group/toggle flex items-center rounded-md py-1 text-left text-[var(--player-text-primary)] hover:bg-[var(--player-hover)] transition-colors ${
               fullyMinimized ? 'h-8 w-8 justify-center px-0' : 'min-w-0 flex-1 justify-between pl-2 pr-1.5'
             }`}
             title={fullyMinimized ? 'Expand Controls' : 'Collapse Controls'}
@@ -390,7 +682,7 @@ export function PlayerControlsSidebar({
           >
             {fullyMinimized ? null : (
               <span
-                className="truncate text-base font-semibold leading-none text-gray-200"
+                className="truncate text-[15px] font-bold leading-none tracking-tight text-[var(--player-text-primary)]"
                 style={{
                   opacity: progress,
                   maxWidth: lerp(0, 180, progress),
@@ -412,182 +704,172 @@ export function PlayerControlsSidebar({
           </button>
         </div>
 
-        {/* Content list: Horizontal rows with Icon to the left of the slider, no numbers displayed */}
-        <div className="relative z-30 flex-1 pt-2.5 pb-3 flex flex-col gap-3">
+        {/* Content list */}
+        <div className="relative z-30 flex-1 overflow-y-auto pt-3 pb-3 flex flex-col gap-3.5">
           {/* 1. Metronome */}
           {metronomeControlsEnabled ? (
-            <div
-              className="flex items-center h-8"
-              style={{
-                paddingLeft: rowPaddingLeft,
-                gap: rowGap,
-              }}
-            >
-              <button
-                type="button"
-                onClick={onToggleMetronomeMute}
-                disabled={isRendering}
-                className={`h-8 w-8 shrink-0 flex items-center justify-center rounded transition-colors disabled:opacity-50 hover:bg-gray-700/60 ${
-                  isMetronomeMuted ? 'text-gray-500' : 'text-gray-400 hover:text-gray-200'
-                }`}
-                title={isMetronomeMuted ? 'Unmute metronome' : 'Mute metronome'}
-                aria-label="Metronome"
-              >
-                <Metronome size={20} />
-              </button>
-
+            <div className="flex flex-col">
+              {!fullyMinimized ? (
+                <div
+                  className="flex items-center justify-between gap-2 overflow-hidden text-xs font-medium"
+                  style={{
+                    paddingLeft: rowPaddingLeft,
+                    paddingRight: 16,
+                    height: labelRowHeight,
+                    opacity: sliderOpacity,
+                  }}
+                >
+                  <span className="truncate text-[var(--player-text-secondary)]">Metronome</span>
+                  <ControlValueReadout
+                    kind="metronome"
+                    label="Metronome"
+                    displayValue={getExpandedDisplayValue('metronome', metronomeReadout)}
+                    muted={isMetronomeMuted && sliderDragTooltip?.kind !== 'metronome'}
+                    disabled={isRendering}
+                    isDragging={sliderDragTooltip?.kind === 'metronome'}
+                    isPulsing={expandedPulseKind === 'metronome'}
+                    isEditing={sliderEditTooltip?.kind === 'metronome'}
+                    editText={sliderEditTooltip?.text ?? ''}
+                    onStartEdit={() => openSliderEdit?.('metronome', metronomeVolume, isRendering)}
+                    onEditChange={handleInlineEditChange}
+                    onCommitEdit={commitSliderEdit}
+                    onCancelEdit={handleInlineEditCancel}
+                  />
+                </div>
+              ) : null}
               <div
-                className="relative h-7 shrink-0"
+                className="flex items-center h-8"
                 style={{
-                  width: sliderWidth,
-                  maxWidth: 160,
-                  opacity: sliderOpacity,
-                  overflow: progress < 1 ? 'hidden' : 'visible',
-                  pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  paddingLeft: rowPaddingLeft,
+                  gap: rowGap,
                 }}
               >
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={metronomeVolume}
-                  readOnly
-                  onMouseDown={(event) => beginSliderDrag?.(event, {
-                    kind: 'metronome',
-                    value: metronomeVolume,
-                    min: 0,
-                    max: 100,
-                    step: 1,
-                    disabled: isRendering,
-                  })}
-                  onDoubleClick={() => openSliderEdit?.('metronome', metronomeVolume, isRendering)}
-                  className="w-40 h-7 volume-slider volume-slider-lg cursor-pointer block"
-                  title="Metronome level (double-click for numeric input)"
-                />
-                {sliderDragTooltip?.kind === 'metronome' && (
-                  <div
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50"
-                    style={{ marginBottom: '1px' }}
-                  >
-                    {formatSliderValue?.('metronome', Number(sliderDragTooltip.value))}
-                  </div>
-                )}
-                {sliderEditTooltip?.kind === 'metronome' && (
-                  <input
-                    type="text"
-                    value={sliderEditTooltip.text}
-                    onChange={(event) => setSliderEditTooltip?.((previous) => (
-                      previous ? { ...previous, text: event.target.value } : previous
-                    ))}
-                    onFocus={(event) => event.target.select()}
-                    onBlur={commitSliderEdit}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        event.currentTarget.blur();
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        setSliderEditTooltip?.(null);
-                      }
-                    }}
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50"
-                    style={{ marginBottom: '1px' }}
-                    autoFocus
+                <button
+                  type="button"
+                  onClick={handleMetronomeButtonClick}
+                  onMouseEnter={(event) => openCollapsedHover('metronome', 'Metronome', metronomeReadout, isMetronomeMuted, event.currentTarget)}
+                  onMouseLeave={() => closeCollapsedHover('metronome')}
+                  onFocus={(event) => openCollapsedHover('metronome', 'Metronome', metronomeReadout, isMetronomeMuted, event.currentTarget)}
+                  onBlur={() => closeCollapsedHover('metronome')}
+                  disabled={isRendering}
+                  data-active={isMetronomeMuted ? 'false' : 'true'}
+                  className={`${iconButtonClass} ${fullyMinimized && isMetronomeMuted ? 'opacity-45 hover:opacity-100' : ''}`}
+                  title={fullyMinimized ? undefined : (isMetronomeMuted ? 'Unmute metronome' : 'Mute metronome')}
+                  aria-label="Metronome"
+                >
+                  <Metronome size={20} />
+                </button>
+
+                <div
+                  className="relative h-7 shrink-0 flex items-center"
+                  style={{
+                    width: sliderWidth,
+                    maxWidth: 160,
+                    opacity: sliderOpacity,
+                    overflow: progress < 1 ? 'hidden' : 'visible',
+                    pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  }}
+                >
+                  <PlayerRangeSlider
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={metronomeVolume}
+                    percent={metronomePct}
+                    disabled={isRendering}
+                    isDragging={sliderDragTooltip?.kind === 'metronome'}
+                    readOnly
+                    onMouseDown={(event) => beginSliderDrag?.(event, {
+                      kind: 'metronome',
+                      value: metronomeVolume,
+                      min: 0,
+                      max: 100,
+                      step: 1,
+                      disabled: isRendering,
+                    })}
+                    onDoubleClick={() => openSliderEdit?.('metronome', metronomeVolume, isRendering)}
+                    title="Metronome level (double-click for numeric input)"
+                    className="w-40 h-5"
                   />
-                )}
+                </div>
               </div>
             </div>
           ) : null}
 
           {/* 2. Practice Focus */}
           {practiceControlsEnabled ? (
-            <div
-              className="flex items-center h-8"
-              style={{
-                paddingLeft: rowPaddingLeft,
-                gap: rowGap,
-              }}
-            >
-              <button
-                type="button"
-                onClick={onTogglePracticeFocus}
-                disabled={focusControlDisabled}
-                className="h-8 w-8 shrink-0 flex items-center justify-center rounded text-gray-400 hover:text-gray-200 hover:bg-gray-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Cycle practice focus: stored dB → Solo → Omitted"
-                aria-label="Practice focus"
-              >
-                <FocusIcon size={20} />
-              </button>
-
+            <div className="flex flex-col">
+              {!fullyMinimized ? (
+                <div
+                  className="flex items-center justify-between gap-2 overflow-hidden text-xs font-medium"
+                  style={{
+                    paddingLeft: rowPaddingLeft,
+                    paddingRight: 16,
+                    height: labelRowHeight,
+                    opacity: sliderOpacity,
+                  }}
+                >
+                  <span className="truncate text-[var(--player-text-secondary)]">Practice Focus</span>
+                  <ControlValueReadout
+                    kind="focus"
+                    label="Practice Focus"
+                    displayValue={getExpandedDisplayValue('focus', focusReadout)}
+                    disabled={focusControlDisabled}
+                    isDragging={sliderDragTooltip?.kind === 'focus'}
+                    isPulsing={expandedPulseKind === 'focus'}
+                    isEditing={sliderEditTooltip?.kind === 'focus'}
+                    editText={sliderEditTooltip?.text ?? ''}
+                    onStartEdit={() => openSliderEdit?.('focus', practiceFocusControl, focusControlDisabled)}
+                    onEditChange={handleInlineEditChange}
+                    onCommitEdit={commitSliderEdit}
+                    onCancelEdit={handleInlineEditCancel}
+                  />
+                </div>
+              ) : null}
               <div
-                className="relative h-7 shrink-0"
+                className="flex items-center h-8"
                 style={{
-                  width: sliderWidth,
-                  maxWidth: 160,
-                  opacity: sliderOpacity,
-                  overflow: progress < 1 ? 'hidden' : 'visible',
-                  pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  paddingLeft: rowPaddingLeft,
+                  gap: rowGap,
                 }}
               >
-                <div
-                  className={`relative w-40 h-7 ${focusControlDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
-                  onMouseDown={(event) => {
-                    if (event.detail > 1) return;
-                    if (focusControlDisabled) return;
-                    onFocusSliderClick?.(event);
-                  }}
-                  onDoubleClick={() => openSliderEdit?.('focus', practiceFocusControl, focusControlDisabled)}
-                  title="Practice focus"
+                <button
+                  type="button"
+                  onClick={handleFocusButtonClick}
+                  onMouseEnter={(event) => openCollapsedHover('focus', 'Focus', focusReadout, false, event.currentTarget)}
+                  onMouseLeave={() => closeCollapsedHover('focus')}
+                  onFocus={(event) => openCollapsedHover('focus', 'Focus', focusReadout, false, event.currentTarget)}
+                  onBlur={() => closeCollapsedHover('focus')}
+                  disabled={focusControlDisabled}
+                  data-active={isFocusActive ? 'true' : 'false'}
+                  className={iconButtonClass}
+                  title={fullyMinimized ? undefined : 'Cycle practice focus: stored dB → Solo → Omitted'}
+                  aria-label="Practice focus"
                 >
-                  <div className="absolute left-[13px] right-[13px] top-1/2 -translate-y-1/2 h-[26px] rounded-full bg-gray-800 border border-gray-600 pointer-events-none z-0" />
-                  <div
-                    className={`absolute left-0 top-1/2 -translate-y-1/2 h-[26px] w-[26px] rounded-full bg-gray-800 border pointer-events-none z-10 ${
-                      focusStep === 'omitted' ? 'border-blue-400' : 'border-gray-600'
-                    }`}
-                  />
-                  <div
-                    className={`absolute right-0 top-1/2 -translate-y-1/2 h-[26px] w-[26px] rounded-full bg-gray-800 border pointer-events-none z-10 ${
-                      focusStep === 'solo' ? 'border-blue-400' : 'border-gray-600'
-                    }`}
-                  />
-                  <div className="absolute top-0 bottom-0 left-[13px] right-[13px] pointer-events-none z-20">
-                    <div
-                      className="absolute top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gray-600"
-                      style={{ left: `${focusSliderPosition}%` }}
+                  <FocusIcon size={20} />
+                </button>
+
+                <div
+                  className="relative h-7 shrink-0 flex items-center"
+                  style={{
+                    width: sliderWidth,
+                    maxWidth: 160,
+                    opacity: sliderOpacity,
+                    overflow: progress < 1 ? 'hidden' : 'visible',
+                    pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  }}
+                >
+                  <div className="relative w-40 h-7 flex items-center">
+                    <PracticeFocusSlider
+                      valueIndex={practiceFocusControl}
+                      disabled={focusControlDisabled}
+                      onChangeIndex={onSetPracticeFocusControl}
+                      onDragIndexChange={onFocusDragTooltipChange}
+                      onDoubleClick={(restoredIndex) => openSliderEdit?.('focus', restoredIndex ?? practiceFocusControl, focusControlDisabled)}
+                      title="Practice focus (double-click for numeric input)"
+                      className="w-40"
                     />
                   </div>
-                  {sliderDragTooltip?.kind === 'focus' && (
-                    <div
-                      className="absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50"
-                      style={{ marginBottom: '1px' }}
-                    >
-                      {formatSliderValue?.('focus', Number(sliderDragTooltip.value))}
-                    </div>
-                  )}
-                  {sliderEditTooltip?.kind === 'focus' && (
-                    <input
-                      type="text"
-                      value={sliderEditTooltip.text}
-                      onChange={(event) => setSliderEditTooltip?.((previous) => (
-                        previous ? { ...previous, text: event.target.value } : previous
-                      ))}
-                      onFocus={(event) => event.target.select()}
-                      onBlur={commitSliderEdit}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          event.currentTarget.blur();
-                        } else if (event.key === 'Escape') {
-                          event.preventDefault();
-                          setSliderEditTooltip?.(null);
-                        }
-                      }}
-                      className="absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50"
-                      style={{ marginBottom: '1px' }}
-                      autoFocus
-                    />
-                  )}
                 </div>
               </div>
             </div>
@@ -595,107 +877,93 @@ export function PlayerControlsSidebar({
 
           {/* 3. Transformed Pan Range */}
           {practiceControlsEnabled ? (
-            <div
-              className="flex items-center h-8"
-              style={{
-                paddingLeft: rowPaddingLeft,
-                gap: rowGap,
-              }}
-            >
-              <button
-                type="button"
-                onClick={onTogglePracticePanRange}
-                disabled={panControlDisabled || isRendering}
-                className="h-8 w-8 shrink-0 flex items-center justify-center rounded text-gray-400 hover:text-gray-200 hover:bg-gray-700/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Jump transformed pan range to the farthest extreme"
-                aria-label="Transformed pan range"
-              >
-                <ChevronsLeftRightEllipsis size={20} />
-              </button>
-
+            <div className="flex flex-col">
+              {!fullyMinimized ? (
+                <div
+                  className="flex items-center justify-between gap-2 overflow-hidden text-xs font-medium"
+                  style={{
+                    paddingLeft: rowPaddingLeft,
+                    paddingRight: 16,
+                    height: labelRowHeight,
+                    opacity: sliderOpacity,
+                  }}
+                >
+                  <span className="truncate text-[var(--player-text-secondary)]">Practice Pan</span>
+                  <ControlValueReadout
+                    kind="pan"
+                    label="Practice Pan"
+                    displayValue={getExpandedDisplayValue('pan', panReadout)}
+                    muted={panControlDisabled}
+                    disabled={panControlDisabled}
+                    isDragging={sliderDragTooltip?.kind === 'pan'}
+                    isPulsing={expandedPulseKind === 'pan'}
+                    isEditing={sliderEditTooltip?.kind === 'pan'}
+                    editText={sliderEditTooltip?.text ?? ''}
+                    onStartEdit={() => openSliderEdit?.('pan', practicePanRange, panControlDisabled)}
+                    onEditChange={handleInlineEditChange}
+                    onCommitEdit={commitSliderEdit}
+                    onCancelEdit={handleInlineEditCancel}
+                  />
+                </div>
+              ) : null}
               <div
-                className={`relative h-7 shrink-0 ${panControlDisabled ? 'opacity-40' : ''}`}
+                className="flex items-center h-8"
                 style={{
-                  width: sliderWidth,
-                  maxWidth: 160,
-                  opacity: sliderOpacity,
-                  overflow: progress < 1 ? 'hidden' : 'visible',
-                  pointerEvents: progress > 0.8 && !panControlDisabled ? 'auto' : 'none',
+                  paddingLeft: rowPaddingLeft,
+                  gap: rowGap,
                 }}
               >
-                <div
-                  className={`relative w-40 h-7 ${panControlDisabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-                  onMouseDown={(event) => {
-                    if (event.detail > 1) return;
-                    if (panControlDisabled) return;
-                    beginSliderDrag?.(event, {
-                      kind: 'pan',
-                      value: practicePanRange,
-                      min: 0,
-                      max: 200,
-                      step: 1,
-                      disabled: false,
-                    });
-                  }}
-                  onDoubleClick={() => openSliderEdit?.('pan', practicePanRange, panControlDisabled)}
-                  title={panControlDisabled ? 'Transformed pan range disabled for Omitted/Solo focus' : 'Transformed pan range'}
+                <button
+                  type="button"
+                  onClick={handlePanButtonClick}
+                  onMouseEnter={(event) => openCollapsedHover('pan', 'Pan', panReadout, panControlDisabled, event.currentTarget)}
+                  onMouseLeave={() => closeCollapsedHover('pan')}
+                  onFocus={(event) => openCollapsedHover('pan', 'Pan', panReadout, panControlDisabled, event.currentTarget)}
+                  onBlur={() => closeCollapsedHover('pan')}
+                  disabled={panControlDisabled || isRendering}
+                  data-active={isPanActive ? 'true' : 'false'}
+                  className={iconButtonClass}
+                  title={fullyMinimized ? undefined : 'Jump transformed pan range to the farthest extreme'}
+                  aria-label="Transformed pan range"
                 >
-                  <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[26px] rounded-full bg-gray-800 border border-gray-600 overflow-hidden pointer-events-none" />
-                  <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[26px] rounded-full overflow-hidden pointer-events-none">
-                    <div
-                      className={`absolute left-0 top-0 bottom-0 bg-gray-600 ${showPanRangeHighlight ? 'opacity-70' : 'opacity-0'}`}
-                      style={{ width: `${practicePanHighlightPixel}px` }}
-                    />
-                  </div>
-                  <div className="absolute top-0 bottom-0 left-[13px] right-[13px] pointer-events-none">
-                    <div
-                      className="absolute top-1/2 h-6 w-6 -translate-y-1/2 rounded-full bg-gray-600 z-20"
-                      style={{ left: `${practicePanKnobPixel - 12}px` }}
-                    />
-                    {showPanFocusAxisMarker ? (
-                      <div
-                        className="absolute h-[10px] w-[10px] rounded-full bg-gray-200 z-30 pointer-events-none"
-                        style={{
-                          left: `${practicePanFocusAxisPixel}px`,
-                          top: '50%',
-                          transform: 'translate3d(-50%, -50%, 0)',
-                          backfaceVisibility: 'hidden',
-                          willChange: 'left',
-                        }}
-                      />
-                    ) : null}
-                  </div>
-                  {sliderDragTooltip?.kind === 'pan' && (
-                    <div
-                      className="absolute bottom-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50"
-                      style={{ marginBottom: '1px' }}
-                    >
-                      {formatSliderValue?.('pan', Number(sliderDragTooltip.value))}
-                    </div>
-                  )}
-                  {sliderEditTooltip?.kind === 'pan' && (
-                    <input
-                      type="text"
-                      value={sliderEditTooltip.text}
-                      onChange={(event) => setSliderEditTooltip?.((previous) => (
-                        previous ? { ...previous, text: event.target.value } : previous
-                      ))}
-                      onFocus={(event) => event.target.select()}
-                      onBlur={commitSliderEdit}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          event.currentTarget.blur();
-                        } else if (event.key === 'Escape') {
-                          event.preventDefault();
-                          setSliderEditTooltip?.(null);
-                        }
-                      }}
-                      className="absolute bottom-full left-1/2 -translate-x-1/2 w-10 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50"
-                      style={{ marginBottom: '1px' }}
-                      autoFocus
-                    />
-                  )}
+                  <ChevronsLeftRightEllipsis size={20} />
+                </button>
+
+                <div
+                  className="relative h-7 shrink-0 flex items-center"
+                  style={{
+                    width: sliderWidth,
+                    maxWidth: 160,
+                    opacity: sliderOpacity,
+                    overflow: progress < 1 ? 'hidden' : 'visible',
+                    pointerEvents: progress > 0.8 && !panControlDisabled ? 'auto' : 'none',
+                  }}
+                >
+                  <PlayerRangeSlider
+                    min={0}
+                    max={200}
+                    step={1}
+                    value={effectivePanRange}
+                    percent={panPct}
+                    secondaryDotPercent={panControlDisabled ? null : panFocusAxisPct}
+                    disabled={panControlDisabled}
+                    isDragging={sliderDragTooltip?.kind === 'pan'}
+                    readOnly
+                    onMouseDown={(event) => {
+                      if (panControlDisabled) return;
+                      beginSliderDrag?.(event, {
+                        kind: 'pan',
+                        value: practicePanRange,
+                        min: 0,
+                        max: 200,
+                        step: 1,
+                        disabled: false,
+                      });
+                    }}
+                    onDoubleClick={() => openSliderEdit?.('pan', practicePanRange, panControlDisabled)}
+                    title={panControlDisabled ? 'Transformed pan range disabled for Omitted/Solo focus' : 'Transformed pan range (double-click for numeric input)'}
+                    className="w-40 h-5"
+                  />
                 </div>
               </div>
             </div>
@@ -703,220 +971,188 @@ export function PlayerControlsSidebar({
 
           {/* 4. Playback Speed */}
           {speedControlsEnabled ? (
-            <div
-              className="flex items-center h-8"
-              style={{
-                paddingLeft: rowPaddingLeft,
-                gap: rowGap,
-              }}
-            >
-              <div className="relative flex items-center justify-center shrink-0">
-                <button
-                  type="button"
-                  onClick={handleSpeedButtonClick}
-                  disabled={isRendering}
-                  className="h-8 w-8 shrink-0 flex items-center justify-center rounded text-gray-400 hover:text-gray-200 hover:bg-gray-700/60 transition-colors disabled:opacity-50"
-                  title={`Playback speed: ${speedFormatted} (click for ${nextSpeedFormatted})`}
-                  aria-label="Playback speed"
+            <div className="flex flex-col">
+              {!fullyMinimized ? (
+                <div
+                  className="flex items-center justify-between gap-2 overflow-hidden text-xs font-medium"
+                  style={{
+                    paddingLeft: rowPaddingLeft,
+                    paddingRight: 16,
+                    height: labelRowHeight,
+                    opacity: sliderOpacity,
+                  }}
                 >
-                  <Gauge size={20} />
-                </button>
-                {Boolean(flashSpeed) && fullyMinimized && (
-                  <div
-                    data-testid="speed-flash-badge"
-                    className={`absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50 pointer-events-none shadow-md transition-all duration-300 ease-out ${
-                      flashFading ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
-                    }`}
-                    style={{ marginBottom: '6px' }}
-                  >
-                    {flashSpeed}
-                  </div>
-                )}
-              </div>
-
+                  <span className="truncate text-[var(--player-text-secondary)]">Playback Speed</span>
+                  <ControlValueReadout
+                    kind="speed"
+                    label="Playback Speed"
+                    displayValue={getExpandedDisplayValue('speed', speedDisplay)}
+                    disabled={isRendering}
+                    isDragging={sliderDragTooltip?.kind === 'speed'}
+                    isPulsing={expandedPulseKind === 'speed'}
+                    isEditing={sliderEditTooltip?.kind === 'speed'}
+                    editText={sliderEditTooltip?.text ?? ''}
+                    onStartEdit={() => openSliderEdit?.('speed', playbackSpeed, isRendering)}
+                    onEditChange={handleInlineEditChange}
+                    onCommitEdit={commitSliderEdit}
+                    onCancelEdit={handleInlineEditCancel}
+                  />
+                </div>
+              ) : null}
               <div
-                className="relative h-7 shrink-0"
+                className="flex items-center h-8"
                 style={{
-                  width: sliderWidth,
-                  maxWidth: 160,
-                  opacity: sliderOpacity,
-                  overflow: progress < 1 ? 'hidden' : 'visible',
-                  pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  paddingLeft: rowPaddingLeft,
+                  gap: rowGap,
                 }}
               >
-                <input
-                  type="range"
-                  min={PLAYBACK_SPEED_DRAG_BOUNDS.MIN}
-                  max={PLAYBACK_SPEED_DRAG_BOUNDS.MAX}
-                  step={PLAYBACK_SPEED_DRAG_BOUNDS.STEP}
-                  value={speedRangeValue}
-                  readOnly
-                  onMouseDown={(event) => beginSliderDrag?.(event, {
-                    kind: 'speed',
-                    value: speedRangeValue,
-                    min: PLAYBACK_SPEED_DRAG_BOUNDS.MIN,
-                    max: PLAYBACK_SPEED_DRAG_BOUNDS.MAX,
-                    step: PLAYBACK_SPEED_DRAG_BOUNDS.STEP,
-                    disabled: isRendering,
-                  })}
-                  onDoubleClick={() => openSliderEdit?.('speed', playbackSpeed, isRendering)}
-                  className="w-40 h-7 volume-slider volume-slider-lg cursor-pointer block"
-                  title="Playback speed (double-click for numeric input)"
-                />
-                {sliderDragTooltip?.kind === 'speed' && (
-                  <div
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50 pointer-events-none shadow-xl"
-                    style={{ marginBottom: '4px' }}
+                <div className="relative flex items-center justify-center shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSpeedButtonClick}
+                    onMouseEnter={(event) => openCollapsedHover('speed', 'Speed', speedDisplay, false, event.currentTarget)}
+                    onMouseLeave={() => closeCollapsedHover('speed')}
+                    onFocus={(event) => openCollapsedHover('speed', 'Speed', speedDisplay, false, event.currentTarget)}
+                    onBlur={() => closeCollapsedHover('speed')}
+                    disabled={isRendering}
+                    data-active={isSpeedActive ? 'true' : 'false'}
+                    className={iconButtonClass}
+                    title={fullyMinimized ? undefined : `Playback speed: ${speedFormatted} (click for ${nextSpeedFormatted})`}
+                    aria-label="Playback speed"
                   >
-                    {formatSliderValue?.('speed', Number(sliderDragTooltip.value))}
-                  </div>
-                )}
-                {Boolean(flashSpeed) && !fullyMinimized && !sliderDragTooltip && !sliderEditTooltip && (
-                  <div
-                    data-testid="speed-flash-badge"
-                    className={`absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50 pointer-events-none shadow-xl transition-all duration-300 ease-out ${
-                      flashFading ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
-                    }`}
-                    style={{ marginBottom: '4px' }}
-                  >
-                    {flashSpeed}
-                  </div>
-                )}
-                {sliderEditTooltip?.kind === 'speed' && (
-                  <input
-                    type="text"
-                    value={sliderEditTooltip.text}
-                    onChange={(event) => setSliderEditTooltip?.((previous) => (
-                      previous ? { ...previous, text: event.target.value } : previous
-                    ))}
-                    onFocus={(event) => event.target.select()}
-                    onBlur={commitSliderEdit}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        event.currentTarget.blur();
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        setSliderEditTooltip?.(null);
-                      }
-                    }}
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 w-14 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50 shadow-xl"
-                    style={{ marginBottom: '4px' }}
-                    autoFocus
+                    <Gauge size={20} />
+                  </button>
+                </div>
+
+                <div
+                  className="relative h-7 shrink-0 flex items-center"
+                  style={{
+                    width: sliderWidth,
+                    maxWidth: 160,
+                    opacity: sliderOpacity,
+                    overflow: progress < 1 ? 'hidden' : 'visible',
+                    pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  }}
+                >
+                  <PlayerRangeSlider
+                    min={PLAYBACK_SPEED_DRAG_BOUNDS.MIN}
+                    max={PLAYBACK_SPEED_DRAG_BOUNDS.MAX}
+                    step={PLAYBACK_SPEED_DRAG_BOUNDS.STEP}
+                    value={speedRangeValue}
+                    percent={speedPct}
+                    bipolar
+                    disabled={isRendering}
+                    isDragging={sliderDragTooltip?.kind === 'speed'}
+                    readOnly
+                    onMouseDown={(event) => beginSliderDrag?.(event, {
+                      kind: 'speed',
+                      value: speedRangeValue,
+                      min: PLAYBACK_SPEED_DRAG_BOUNDS.MIN,
+                      max: PLAYBACK_SPEED_DRAG_BOUNDS.MAX,
+                      step: PLAYBACK_SPEED_DRAG_BOUNDS.STEP,
+                      disabled: isRendering,
+                    })}
+                    onDoubleClick={() => openSliderEdit?.('speed', playbackSpeed, isRendering)}
+                    title="Playback speed (double-click for numeric input)"
+                    className="w-40 h-5"
                   />
-                )}
+                </div>
               </div>
             </div>
           ) : null}
 
           {/* 5. Pitch Transpose - shown alongside playback speed when enabled */}
           {transposeControlsEnabled && speedControlsEnabled ? (
-            <div
-              className="flex items-center h-8"
-              style={{
-                paddingLeft: rowPaddingLeft,
-                gap: rowGap,
-              }}
-            >
-              <div className="relative flex items-center justify-center shrink-0">
-                <button
-                  type="button"
-                  onClick={handleTransposeButtonClick}
-                  disabled={isRendering}
-                  className={`h-8 w-8 shrink-0 flex items-center justify-center rounded transition-colors disabled:opacity-50 hover:bg-gray-700/60 ${
-                    isTransposeActive ? 'text-blue-300 hover:text-blue-200' : 'text-gray-400 hover:text-gray-200'
-                  }`}
-                  title={isTransposeActive
-                    ? `Pitch transpose: ${transposeFormatted}`
-                    : `Pitch transpose: ${transposeFormatted} (click to restore ${formatPlaybackTranspose(lastPlaybackTranspose || 1)})`}
-                  aria-label="Pitch transpose"
+            <div className="flex flex-col">
+              {!fullyMinimized ? (
+                <div
+                  className="flex items-center justify-between gap-2 overflow-hidden text-xs font-medium"
+                  style={{
+                    paddingLeft: rowPaddingLeft,
+                    paddingRight: 16,
+                    height: labelRowHeight,
+                    opacity: sliderOpacity,
+                  }}
                 >
-                  <Music2 size={20} />
-                </button>
-                {Boolean(flashTranspose) && fullyMinimized && (
-                  <div
-                    data-testid="transpose-flash-badge"
-                    className={`absolute bottom-full left-1/2 -translate-x-1/2 w-16 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50 pointer-events-none shadow-md transition-all duration-300 ease-out ${
-                      flashTransposeFading ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
-                    }`}
-                    style={{ marginBottom: '6px' }}
-                  >
-                    {flashTranspose}
-                  </div>
-                )}
-              </div>
-
+                  <span className="truncate text-[var(--player-text-secondary)]">Pitch Transpose</span>
+                  <ControlValueReadout
+                    kind="transpose"
+                    label="Pitch Transpose"
+                    displayValue={getExpandedDisplayValue('transpose', transposeFormatted)}
+                    disabled={isRendering}
+                    isDragging={sliderDragTooltip?.kind === 'transpose'}
+                    isPulsing={expandedPulseKind === 'transpose'}
+                    isEditing={sliderEditTooltip?.kind === 'transpose'}
+                    editText={sliderEditTooltip?.text ?? ''}
+                    onStartEdit={() => openSliderEdit?.('transpose', playbackTranspose, isRendering)}
+                    onEditChange={handleInlineEditChange}
+                    onCommitEdit={commitSliderEdit}
+                    onCancelEdit={handleInlineEditCancel}
+                  />
+                </div>
+              ) : null}
               <div
-                className="relative h-7 shrink-0"
+                className="flex items-center h-8"
                 style={{
-                  width: sliderWidth,
-                  maxWidth: 160,
-                  opacity: sliderOpacity,
-                  overflow: progress < 1 ? 'hidden' : 'visible',
-                  pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  paddingLeft: rowPaddingLeft,
+                  gap: rowGap,
                 }}
               >
-                <input
-                  type="range"
-                  min={PLAYBACK_TRANSPOSE_BOUNDS.MIN}
-                  max={PLAYBACK_TRANSPOSE_BOUNDS.MAX}
-                  step={PLAYBACK_TRANSPOSE_BOUNDS.STEP}
-                  value={transposeRangeValue}
-                  readOnly
-                  onMouseDown={(event) => beginSliderDrag?.(event, {
-                    kind: 'transpose',
-                    value: transposeRangeValue,
-                    min: PLAYBACK_TRANSPOSE_BOUNDS.MIN,
-                    max: PLAYBACK_TRANSPOSE_BOUNDS.MAX,
-                    step: PLAYBACK_TRANSPOSE_BOUNDS.STEP,
-                    disabled: isRendering,
-                  })}
-                  onDoubleClick={() => openSliderEdit?.('transpose', playbackTranspose, isRendering)}
-                  className="w-40 h-7 volume-slider volume-slider-lg cursor-pointer block"
-                  title="Pitch transpose (double-click for numeric input)"
-                />
-                {sliderDragTooltip?.kind === 'transpose' && (
-                  <div
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 w-16 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50 pointer-events-none shadow-xl"
-                    style={{ marginBottom: '4px' }}
+                <div className="relative flex items-center justify-center shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleTransposeButtonClick}
+                    onMouseEnter={(event) => openCollapsedHover('transpose', 'Transpose', transposeFormatted, false, event.currentTarget)}
+                    onMouseLeave={() => closeCollapsedHover('transpose')}
+                    onFocus={(event) => openCollapsedHover('transpose', 'Transpose', transposeFormatted, false, event.currentTarget)}
+                    onBlur={() => closeCollapsedHover('transpose')}
+                    disabled={isRendering}
+                    data-active={isTransposeActive ? 'true' : 'false'}
+                    className={iconButtonClass}
+                    title={fullyMinimized
+                      ? undefined
+                      : (isTransposeActive
+                        ? `Pitch transpose: ${transposeFormatted}`
+                        : `Pitch transpose: ${transposeFormatted} (click to restore ${formatPlaybackTranspose(lastPlaybackTranspose || 1)})`)}
+                    aria-label="Pitch transpose"
                   >
-                    {formatSliderValue?.('transpose', Number(sliderDragTooltip.value))}
-                  </div>
-                )}
-                {Boolean(flashTranspose) && !fullyMinimized && !sliderDragTooltip && !sliderEditTooltip && (
-                  <div
-                    data-testid="transpose-flash-badge"
-                    className={`absolute bottom-full left-1/2 -translate-x-1/2 w-16 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center z-50 pointer-events-none shadow-xl transition-all duration-300 ease-out ${
-                      flashTransposeFading ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
-                    }`}
-                    style={{ marginBottom: '4px' }}
-                  >
-                    {flashTranspose}
-                  </div>
-                )}
-                {sliderEditTooltip?.kind === 'transpose' && (
-                  <input
-                    type="text"
-                    value={sliderEditTooltip.text}
-                    onChange={(event) => setSliderEditTooltip?.((previous) => (
-                      previous ? { ...previous, text: event.target.value } : previous
-                    ))}
-                    onFocus={(event) => event.target.select()}
-                    onBlur={commitSliderEdit}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        event.currentTarget.blur();
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        setSliderEditTooltip?.(null);
-                      }
-                    }}
-                    className="absolute bottom-full left-1/2 -translate-x-1/2 w-16 px-1 py-0.5 text-xs rounded bg-gray-900 text-gray-200 border border-gray-600 text-center focus:outline-none z-50 shadow-xl"
-                    style={{ marginBottom: '4px' }}
-                    autoFocus
+                    <Music size={20} />
+                  </button>
+                </div>
+
+                <div
+                  className="relative h-7 shrink-0 flex items-center"
+                  style={{
+                    width: sliderWidth,
+                    maxWidth: 160,
+                    opacity: sliderOpacity,
+                    overflow: progress < 1 ? 'hidden' : 'visible',
+                    pointerEvents: progress > 0.8 ? 'auto' : 'none',
+                  }}
+                >
+                  <PlayerRangeSlider
+                    min={PLAYBACK_TRANSPOSE_BOUNDS.MIN}
+                    max={PLAYBACK_TRANSPOSE_BOUNDS.MAX}
+                    step={PLAYBACK_TRANSPOSE_BOUNDS.STEP}
+                    value={transposeRangeValue}
+                    percent={transposePct}
+                    bipolar
+                    disabled={isRendering}
+                    isDragging={sliderDragTooltip?.kind === 'transpose'}
+                    readOnly
+                    onMouseDown={(event) => beginSliderDrag?.(event, {
+                      kind: 'transpose',
+                      value: transposeRangeValue,
+                      min: PLAYBACK_TRANSPOSE_BOUNDS.MIN,
+                      max: PLAYBACK_TRANSPOSE_BOUNDS.MAX,
+                      step: PLAYBACK_TRANSPOSE_BOUNDS.STEP,
+                      disabled: isRendering,
+                    })}
+                    onDoubleClick={() => openSliderEdit?.('transpose', playbackTranspose, isRendering)}
+                    title="Pitch transpose (double-click for numeric input)"
+                    className="w-40 h-5"
                   />
-                )}
+                </div>
               </div>
             </div>
           ) : null}
@@ -936,13 +1172,57 @@ export function PlayerControlsSidebar({
       >
         <div
           className={`absolute inset-y-2 left-1/2 w-px -translate-x-1/2 rounded-full transition-colors ${
-            isResizing ? 'bg-white/75' : showResizeLine ? 'bg-white/45' : 'bg-transparent'
+            isResizing
+              ? 'bg-[var(--player-accent)]'
+              : showResizeLine
+                ? 'bg-[var(--player-border-strong)]'
+                : 'bg-transparent'
           }`}
         />
       </div>
 
+      {/* Portaled Left-Anchored Flyout for Collapsed 64px Icon Rail (immune to overflow-hidden clipping) */}
+      {activeCollapsedFlyout && typeof document !== 'undefined' ? createPortal(
+        <div
+          className="player-theme fixed z-[80] pointer-events-none"
+          data-player-theme={playerTheme}
+          style={{
+            top: activeCollapsedFlyout.top,
+            right: activeCollapsedFlyout.right,
+            transform: 'translateY(-50%)',
+          }}
+        >
+          <div
+            data-testid="collapsed-control-flyout"
+            data-flyout-mode={activeCollapsedFlyout.mode}
+            data-control-kind={activeCollapsedFlyout.kind}
+            className={`player-menu flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs shadow-lg transition-all duration-200 ease-out ${
+              activeCollapsedFlyout.mode === 'flash' ? 'player-menu-editing' : ''
+            } ${
+              activeCollapsedFlyout.fading ? 'opacity-0 translate-x-1' : 'opacity-100 translate-x-0'
+            }`}
+          >
+            <span className="font-medium text-[var(--player-text-secondary)]">
+              {activeCollapsedFlyout.label}
+            </span>
+            <span
+              className={`font-semibold tabular-nums ${
+                activeCollapsedFlyout.mode === 'flash'
+                  ? 'text-[var(--player-accent-text)]'
+                  : activeCollapsedFlyout.muted
+                    ? 'text-[var(--player-text-muted)]'
+                    : 'text-[var(--player-text-primary)]'
+              }`}
+            >
+              {activeCollapsedFlyout.value}
+            </span>
+          </div>
+        </div>,
+        document.body
+      ) : null}
+
       {isResizing && typeof document !== 'undefined' ? createPortal(
-        <div className="fixed inset-0 z-[70] cursor-col-resize" />,
+        <div className="player-theme fixed inset-0 z-[70] cursor-col-resize" data-player-theme={playerTheme} />,
         document.body
       ) : null}
     </div>

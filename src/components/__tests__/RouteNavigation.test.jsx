@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlayerDashboard from '../PlayerDashboard';
 import HostedDashboard from '../HostedDashboard';
 import AdminPanel from '../AdminPanel';
+import MobileLibraryTab from '../mobile/MobileLibraryTab';
+import { fetchPlayerMyDevice, fetchPlayerTuttiMixes } from '../../lib/serverApi';
+import { resetPageUnloadingForTests } from '../../utils/pageLifecycle';
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -189,6 +192,7 @@ describe('URL Routing & Deep Linking', () => {
   });
 
   afterEach(() => {
+    resetPageUnloadingForTests();
     act(() => {
       root.unmount();
     });
@@ -354,8 +358,8 @@ describe('URL Routing & Deep Linking', () => {
     // URL should have updated to type=shows
     expect(currentLocation?.search).toContain('type=shows');
     expect(currentLocation?.search).toContain('q=Show');
-    // Shows tab should have active styles (bg-white)
-    expect(showsTabButton.className).toContain('bg-white');
+    // Shows tab should have active state
+    expect(showsTabButton.getAttribute('data-active')).toBe('true');
   });
 
   it('navigates to show page and exits search results when clicking a show in search', async () => {
@@ -560,5 +564,180 @@ describe('URL Routing & Deep Linking', () => {
       backButton.click();
     });
     expect(currentLocation?.pathname).toBe('/player');
+  });
+
+  it('keeps main panel empty on /player/playlists/:playlistId while loading and never flashes Show placeholder', async () => {
+    let resolveDevice;
+    let resolveTutti;
+    fetchPlayerMyDevice.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveDevice = resolve;
+    }));
+    fetchPlayerTuttiMixes.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveTutti = resolve;
+    }));
+
+    const observedMainTexts = [];
+    const observer = new MutationObserver(() => {
+      const mainPanel = container.querySelector('[data-player-main-panel="true"]');
+      if (mainPanel) {
+        observedMainTexts.push(mainPanel.textContent.trim());
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true, characterData: true });
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/player/playlists/playlist-1']}>
+          <Routes>
+            <Route path="/player/playlists/:playlistId" element={<PlayerDashboard session={session} />} />
+            <Route path="/player" element={<PlayerDashboard session={session} />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const mainPanel = container.querySelector('[data-player-main-panel="true"]');
+    expect(mainPanel).not.toBeNull();
+    expect(mainPanel.textContent.trim()).toBe('');
+    expect(container.textContent).not.toContain('No library items here.');
+
+    await act(async () => {
+      resolveDevice({
+        folders: [],
+        playlists: [{ id: 'playlist-1', name: 'My Favorites', folderId: null }],
+        playlistItemsByPlaylistId: {
+          'playlist-1': [
+            {
+              id: 'item-1',
+              mixId: 'mix-1',
+              playlistId: 'playlist-1',
+              unavailable: false,
+              mix: { id: 'mix-1', name: 'Song in Playlist', durationMs: 30000 },
+            },
+          ],
+        },
+        mixes: [],
+      });
+      resolveTutti([
+        {
+          id: 'tutti-mix-1',
+          projectId: 'proj-1',
+          presetId: 'full',
+          name: 'Overture',
+          showId: 'show-1',
+          showName: 'Show One',
+          durationMs: 30000,
+        },
+      ]);
+    });
+
+    observer.disconnect();
+    expect(mainPanel.textContent).toContain('My Favorites');
+    expect(mainPanel.textContent).toContain('Song in Playlist');
+    expect(observedMainTexts.some((text) => text.includes('Show One') || text.includes('No readable projects') || /^Show\b/.test(text))).toBe(false);
+  });
+
+  it('keeps main panel empty on /player/search?q=... while loading and never flashes 0 counts or No results found', async () => {
+    let resolveDevice;
+    let resolveTutti;
+    fetchPlayerMyDevice.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveDevice = resolve;
+    }));
+    fetchPlayerTuttiMixes.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveTutti = resolve;
+    }));
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/player/search?q=Show&type=all']}>
+          <Routes>
+            <Route path="/player/search" element={<PlayerDashboard session={session} />} />
+            <Route path="/player" element={<PlayerDashboard session={session} />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const mainPanel = container.querySelector('[data-player-main-panel="true"]');
+    expect(mainPanel).not.toBeNull();
+    expect(mainPanel.textContent.trim()).toBe('');
+    expect(mainPanel.textContent).not.toContain('No results found.');
+
+    await act(async () => {
+      resolveDevice({ folders: [], playlists: [], playlistItemsByPlaylistId: {}, mixes: [] });
+      resolveTutti([
+        {
+          id: 'tutti-mix-1',
+          projectId: 'proj-1',
+          presetId: 'full',
+          name: 'Overture',
+          showId: 'show-1',
+          showName: 'Show One',
+          durationMs: 30000,
+        },
+      ]);
+    });
+
+    expect(mainPanel.textContent).toContain('Results for “Show”');
+    expect(mainPanel.textContent).toContain('Show One');
+  });
+
+  it('keeps main panel empty when initial fetch aborts during page reload (beforeunload)', async () => {
+    let rejectDevice;
+    fetchPlayerMyDevice.mockImplementationOnce(() => new Promise((_, reject) => {
+      rejectDevice = reject;
+    }));
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/player/playlists/playlist-1']}>
+          <Routes>
+            <Route path="/player/playlists/:playlistId" element={<PlayerDashboard session={session} />} />
+            <Route path="/player" element={<PlayerDashboard session={session} />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event('beforeunload'));
+      rejectDevice(new TypeError('Failed to fetch'));
+    });
+
+    const mainPanel = container.querySelector('[data-player-main-panel="true"]');
+    expect(mainPanel).not.toBeNull();
+    expect(mainPanel.textContent.trim()).toBe('');
+    expect(container.textContent).not.toContain('No readable projects found.');
+    expect(container.textContent).not.toContain('Failed to fetch');
+  });
+
+  it('keeps MobileLibraryTab empty while a drilled playlist or folder is loading', async () => {
+    await act(async () => {
+      root.render(
+        <MobileLibraryTab
+          loading={true}
+          playlists={[]}
+          folders={[]}
+          drilledPlaylistId="playlist-1"
+        />
+      );
+    });
+
+    expect(container.textContent.trim()).toBe('');
+    expect(container.textContent).not.toContain('Your Library');
+
+    await act(async () => {
+      root.render(
+        <MobileLibraryTab
+          loading={false}
+          playlists={[{ id: 'playlist-1', name: 'My Favorites', folderId: null }]}
+          folders={[]}
+          playlistItemsByPlaylistId={{ 'playlist-1': [] }}
+          drilledPlaylistId="playlist-1"
+        />
+      );
+    });
+
+    expect(container.textContent).toContain('My Favorites');
   });
 });

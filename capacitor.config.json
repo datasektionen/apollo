@@ -1,0 +1,22 @@
+{
+  "appId": "com.apollo.choir",
+  "appName": "Apollo",
+  "webDir": "dist",
+  "server": {
+    "url": "https://192.168.1.218:3000",
+    "cleartext": true,
+    "allowNavigation": [
+      "*"
+    ]
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "DARK"
+    }
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#050506"
+  }
+}

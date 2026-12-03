@@ -24,6 +24,37 @@ function defaultBackendOrigin(port) {
   return `http://${host}:${port}`;
 }
 
+const APPLE_UNMASKED_UA_RE = /(com\.apple\.WebKit|CFNetwork|macOS|Macintosh|iPhone|iPad|iPod)/i;
+
+function appleMaskableIconPlugin() {
+  const rewriteMiddleware = (req, res, next) => {
+    const pathname = req.url?.split('?')[0];
+    if (pathname === '/apple-touch-icon-precomposed.png') {
+      req.url = '/apple-touch-icon.png';
+      return next();
+    }
+    if (pathname === '/icon-maskable-512.png' || pathname === '/icon-maskable-192.png') {
+      res.setHeader('Vary', 'User-Agent');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      const ua = req.headers['user-agent'] || '';
+      if (APPLE_UNMASKED_UA_RE.test(ua)) {
+        req.url = pathname === '/icon-maskable-512.png' ? '/icon-512.png' : '/icon-192.png';
+      }
+    }
+    return next();
+  };
+
+  return {
+    name: 'apollo-apple-maskable-icon',
+    configureServer(server) {
+      server.middlewares.use(rewriteMiddleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewriteMiddleware);
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const serverHost = env.WEB_BIND_HOST || '0.0.0.0';
@@ -51,7 +82,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react()],
+    plugins: [react(), appleMaskableIconPlugin()],
     server: {
       host: serverHost,
       port: serverPort,
@@ -79,6 +110,7 @@ export default defineConfig(({ mode }) => {
       host: serverHost,
       port: serverPort,
       strictPort: true,
+      https,
     },
     build: {
       target: 'esnext',
