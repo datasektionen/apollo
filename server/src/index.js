@@ -103,6 +103,7 @@ import {
   listUserRoles,
   removeRoleMember,
   replaceProjectAccessTags,
+  resolveRowProjectId,
   syncAllProjectAccessTags,
   syncLegacyProjectPermission,
   updateRole,
@@ -299,9 +300,9 @@ async function loadCurrentSessionUser(userId) {
 }
 
 async function buildProjectPermissionMapForRows(userId, rows = []) {
-  const projectIds = Array.from(new Set(rows.map((row) => String(row?.id || row?.projectId || '')).filter(Boolean)));
+  const projectIds = Array.from(new Set(rows.map((row) => resolveRowProjectId(row)).filter(Boolean)));
   const projectRows = projectIds.map((projectId) => {
-    const row = rows.find((entry) => String(entry?.id || entry?.projectId || '') === projectId) || {};
+    const row = rows.find((entry) => resolveRowProjectId(entry) === projectId) || {};
     return {
       id: projectId,
       createdByUserId: row.createdByUserId,
@@ -310,7 +311,7 @@ async function buildProjectPermissionMapForRows(userId, rows = []) {
       published: row.published,
       musicalNumber: row.musicalNumber,
       sceneOrder: row.sceneOrder,
-      name: row.name || row.projectName,
+      name: row.projectName || row.name,
     };
   });
   return await getProjectAccessMap(userId, projectRows);
@@ -331,7 +332,7 @@ async function buildShowAccessMapForRows(userId, rows = []) {
 }
 
 function attachProjectAccess(row, permissionMap) {
-  const projectId = String(row?.id || row?.projectId || '');
+  const projectId = resolveRowProjectId(row);
   const access = permissionMap.get(projectId) || null;
   return {
     ...row,
@@ -4061,6 +4062,7 @@ app.get('/api/player/my-device', requireAuth, async (req, res) => {
           showName: row.showName,
           showOrderIndex: row.showOrderIndex,
           durationMs: Number(row.durationMs) || 0,
+          access: permission,
           canRead: true,
           canWrite: Boolean(isAdmin || permission?.compatibility?.canWrite),
           canCreateMixes: Boolean(isAdmin || canCreateProjectMixes(permission)),

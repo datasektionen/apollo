@@ -1959,25 +1959,33 @@ export async function getProjectAccess(userId, projectId, db = pool) {
   return buildProjectAccessSummary(userId, project, grants, tagMap.get(projectId) || null, isAdmin, snapshotByProjectId.get(projectId) || {});
 }
 
+export function resolveRowProjectId(row) {
+  if (row && typeof row === 'object') {
+    return String(row.projectId || row.project_id || row.id || '').trim();
+  }
+  return String(row || '').trim();
+}
+
 export async function getProjectAccessMap(userId, projectRowsOrIds = [], db = pool) {
   const rows = Array.isArray(projectRowsOrIds) ? projectRowsOrIds : [];
-  const normalizedProjectIds = uniqueTextValues(rows.map((entry) => String(entry?.id || entry?.projectId || entry || '')).filter(Boolean));
+  const normalizedProjectIds = uniqueTextValues(rows.map((entry) => resolveRowProjectId(entry)).filter(Boolean));
   const result = new Map();
   if (!normalizedProjectIds.length) return result;
 
   const { isAdmin, grants, tagMap, projectById, snapshotByProjectId } = await loadUserGrantContext(userId, normalizedProjectIds, db);
 
   for (const projectId of normalizedProjectIds) {
-    const incomingRow = rows.find((entry) => String(entry?.id || entry?.projectId || entry || '') === projectId);
+    const incomingRow = rows.find((entry) => resolveRowProjectId(entry) === projectId);
+    const incomingObj = incomingRow && typeof incomingRow === 'object' ? incomingRow : null;
     const project = {
       ...(projectById.get(projectId) || { id: projectId }),
-      createdByUserId: incomingRow?.createdByUserId ?? incomingRow?.created_by ?? projectById.get(projectId)?.createdByUserId ?? null,
-      published: incomingRow?.published ?? incomingRow?.publish ?? projectById.get(projectId)?.published ?? false,
-      musicalNumber: incomingRow?.musicalNumber ?? projectById.get(projectId)?.musicalNumber ?? null,
-      sceneOrder: incomingRow?.sceneOrder ?? projectById.get(projectId)?.sceneOrder ?? null,
-      showId: incomingRow?.showId ?? incomingRow?.show_id ?? projectById.get(projectId)?.showId ?? null,
-      showName: incomingRow?.showName ?? incomingRow?.show_name ?? projectById.get(projectId)?.showName ?? '',
-      name: incomingRow?.name ?? projectById.get(projectId)?.name ?? '',
+      createdByUserId: incomingObj?.createdByUserId ?? incomingObj?.created_by ?? projectById.get(projectId)?.createdByUserId ?? null,
+      published: incomingObj?.published ?? incomingObj?.publish ?? projectById.get(projectId)?.published ?? false,
+      musicalNumber: incomingObj?.musicalNumber ?? projectById.get(projectId)?.musicalNumber ?? null,
+      sceneOrder: incomingObj?.sceneOrder ?? projectById.get(projectId)?.sceneOrder ?? null,
+      showId: incomingObj?.showId ?? incomingObj?.show_id ?? projectById.get(projectId)?.showId ?? null,
+      showName: incomingObj?.showName ?? incomingObj?.show_name ?? projectById.get(projectId)?.showName ?? '',
+      name: incomingObj?.projectName ?? incomingObj?.name ?? projectById.get(projectId)?.name ?? '',
     };
     result.set(projectId, buildProjectAccessSummary(
       userId,

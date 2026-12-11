@@ -21,8 +21,10 @@ import {
   grantFieldsFromBody,
   isProjectWriteRejectedError,
   resolveProjectAccessFromGrantRows,
+  resolveRowProjectId,
   buildProjectAccessSummary,
   getProjectAccessCatalog,
+  getProjectAccessMap,
   validateAndTransformProjectWrite,
 } from '../rbac.js';
 import { canEditProjectLyrics, LYRICS_TRACK_SCOPE_ID } from '../../../shared/accessRules.js';
@@ -930,5 +932,129 @@ describe('assertGrantWithinManagedScope (DAW access management privilege-escalat
       grantShape: { permissionKey: PERMISSION_PROJECT_READER, scopeType: RBAC_SCOPE_PROJECT, scopeShowId: 'show-1', scopeProjectId: 'proj-1' },
       principal: { roleId: SYSTEM_ROLE_DEFAULT_USER_ID },
     }).allowed).toBe(true);
+  });
+});
+
+describe('resolveRowProjectId & getProjectAccessMap for mix/playlist rows', () => {
+  it('prefers projectId over row id so mix and playlist-item rows resolve to their project', () => {
+    expect(resolveRowProjectId({ id: 'mix-1', projectId: 'proj-1' })).toBe('proj-1');
+    expect(resolveRowProjectId({ id: 'pli-1', project_id: 'proj-2' })).toBe('proj-2');
+    expect(resolveRowProjectId({ id: 'proj-3' })).toBe('proj-3');
+    expect(resolveRowProjectId('proj-4')).toBe('proj-4');
+  });
+
+  it('keys getProjectAccessMap by projectId when given virtual_mixes rows with distinct mix id and projectId', async () => {
+    const queriedProjectIds = [];
+    const mockDb = {
+      async query(sql, params) {
+        if (sql.includes('SYSTEM_ROLE_ADMIN') || sql.includes('AS "isAdmin"')) {
+          return { rows: [{ isAdmin: false }] };
+        }
+        if (sql.includes('WITH RECURSIVE resolved')) {
+          return { rows: [] };
+        }
+        if (sql.includes('FROM rbac_grants g')) {
+          return {
+            rows: [
+              {
+                id: 'grant-1',
+                role_id: null,
+                user_id: 'user-alexander',
+                permission_key: PERMISSION_TRACK_MANAGER,
+                scope_type: RBAC_SCOPE_SHOW,
+                scope_show_id: 'show-meta-2027',
+                scope_project_id: null,
+                scope_track_id: null,
+                scope_name_value: null,
+                scope_group_name_value: 'alexander',
+                scope_group_label: 'Alexander',
+                scope_part_name_value: null,
+                scope_part_label: '',
+                scope_label: 'METAspexet 2027 · Alexander',
+              },
+            ],
+          };
+        }
+        if (sql.includes('FROM project_access_tags')) {
+          const ids = params[1] || [];
+          queriedProjectIds.push(...ids);
+          return {
+            rows: ids.includes('proj-belle')
+              ? [{ projectId: 'proj-belle', tagType: 'group_name', tagValue: 'alexander' }]
+              : [],
+          };
+        }
+        if (sql.includes('FROM projects p')) {
+          const ids = params[0] || [];
+          return {
+            rows: ids.includes('proj-belle')
+              ? [{
+                id: 'proj-belle',
+                name: 'Belle',
+                createdByUserId: 'user-owner',
+                published: false,
+                musicalNumber: '0.0',
+                sceneOrder: 0,
+                showId: 'show-meta-2027',
+                showName: 'METAspexet 2027',
+                showCreatedByUserId: 'user-owner',
+              }]
+              : [],
+          };
+        }
+        if (sql.includes('FROM project_heads')) {
+          const ids = params[0] || [];
+          return {
+            rows: ids.includes('proj-belle')
+              ? [{
+                projectId: 'proj-belle',
+                snapshot: {
+                  projectId: 'proj-belle',
+                  showId: 'show-meta-2027',
+                  tracks: [{ id: 'track-1', name: 'Alexander Lead' }],
+                  trackTree: [
+                    { id: 'grp-1', kind: 'group', name: 'Alexander', children: [{ id: 'node-1', kind: 'track', trackId: 'track-1' }] },
+                  ],
+                },
+              }]
+              : [],
+          };
+        }
+        throw new Error(`Unexpected SQL in test mock: ${sql}`);
+      },
+    };
+
+    const accessMap = await getProjectAccessMap(
+      'user-alexander',
+      [
+        {
+          id: 'mix-uuid-123',
+          projectId: 'proj-belle',
+          name: 'Alexanders mix',
+          projectName: 'Belle',
+          showId: 'show-meta-2027',
+          showName: 'METAspexet 2027',
+        },
+        {
+          id: 'playlist-item-uuid-456',
+          projectId: 'proj-belle',
+          mixName: 'Alexanders mix',
+          projectName: 'Belle',
+          showId: 'show-meta-2027',
+          showName: 'METAspexet 2027',
+        },
+      ],
+      mockDb
+    );
+
+    expect(queriedProjectIds).toEqual(['proj-belle']);
+    expect(accessMap.has('mix-uuid-123')).toBe(false);
+    expect(accessMap.has('playlist-item-uuid-456')).toBe(false);
+
+    const belleAccess = accessMap.get('proj-belle');
+    expect(belleAccess).toBeTruthy();
+    expect(belleAccess.canOpenProject).toBe(true);
+    expect(belleAccess.canCreateMixes).toBe(true);
+    expect(belleAccess.canManageTracks).toBe(true);
   });
 });
