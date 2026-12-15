@@ -29,6 +29,11 @@ import {
 import { logLoadProgress, shortLoadId, withLoadStep } from './loadProgress';
 import { MediaBufferCache, mediaWaveformRevision, rememberMediaRevision } from './mediaBufferCache';
 import { waveformService } from './waveformService';
+import {
+  isCaptureSessionHeld,
+  recordAudioLifecycleDebug,
+  setPlaybackIntent,
+} from './audioSessionPolicy';
 import SignalsmithStretch from 'signalsmith-stretch';
 
 const WORKLET_CACHE_KEY = 'v=1.3.2-p3';
@@ -39,6 +44,9 @@ if (typeof SignalsmithStretch === 'function') {
 }
 
 export const PLAYBACK_SCHEDULE_LOOKAHEAD_SEC = 0.04;
+export const INTERRUPTION_GRACE_MS = 1200;
+export const BACKGROUND_INTERRUPTED_WATCHDOG_MS = 10000;
+export const FOREGROUND_RESUME_CHECK_MS = 1500;
 
 const MASTER_LIMITER_THRESHOLD_DB = -1;
 const MASTER_LIMITER_KNEE_DB = 0;
@@ -115,6 +123,13 @@ export class AudioManager {
     this.boundContextStateChange = null;
     this.boundContextSinkChange = null;
     this.boundDeviceChange = null;
+    this.boundVisibilityChange = null;
+    this.boundPageHide = null;
+    this.lastHiddenAtMs = 0;
+    this.interruptedSinceMs = 0;
+    this.interruptionGraceTimer = null;
+    this.backgroundInterruptedWatchdogTimer = null;
+    this.foregroundResumeCheckTimer = null;
     this.currentPlayOptions = null;
     this.currentProject = null;
     this.currentPlaybackRate = 1.0;
@@ -740,11 +755,13 @@ export class AudioManager {
    */
   async play(project, currentTimeMs, options = {}) {
     const playbackRequestId = ++this.playbackRequestId;
+    this.clearInterruptionTimers();
     this.isInitializingPlayback = true;
     this.initializingPlaybackRequestId = playbackRequestId;
     this.currentPlayOptions = options || {};
     this.currentProject = project;
     this.stopActiveSources('Failed to replace an active audio source.', 'audio:replace-source');
+    setPlaybackIntent(true);
 
     try {
       if (!this.audioContext) {
@@ -1340,6 +1357,7 @@ export class AudioManager {
    */
   stop() {
     this.playbackRequestId += 1;
+    this.clearInterruptionTimers();
     this.isPlaying = false;
     this.pauseTime = 0;
     this.playbackRateAnchorContextTime = 0;
@@ -1381,7 +1399,9 @@ export class AudioManager {
    */
   async pause(currentTimeMs) {
     this.playbackRequestId += 1;
+    this.clearInterruptionTimers();
     this.isPlaying = false;
+    setPlaybackIntent(false);
     this.pauseTime = typeof currentTimeMs === 'number' ? currentTimeMs : this.getCurrentTime();
     this.isInitializingPlayback = false;
     this.initializingPlaybackRequestId = null;
@@ -1535,6 +1555,7 @@ export class AudioManager {
    */
   dispose() {
     this.stop();
+    setPlaybackIntent(false);
     this.detachHardwareLifecycleListeners();
 
     if (this.stretchNode) {
@@ -1699,6 +1720,26 @@ export class AudioManager {
     return () => this.playbackInterruptedListeners.delete(listener);
   }
 
+  isDocumentHidden() {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  }
+
+  clearInterruptionTimers() {
+    if (this.interruptionGraceTimer) {
+      clearTimeout(this.interruptionGraceTimer);
+      this.interruptionGraceTimer = null;
+    }
+    if (this.backgroundInterruptedWatchdogTimer) {
+      clearTimeout(this.backgroundInterruptedWatchdogTimer);
+      this.backgroundInterruptedWatchdogTimer = null;
+    }
+    if (this.foregroundResumeCheckTimer) {
+      clearTimeout(this.foregroundResumeCheckTimer);
+      this.foregroundResumeCheckTimer = null;
+    }
+    this.interruptedSinceMs = 0;
+  }
+
   attachHardwareLifecycleListeners() {
     if (!this.audioContext || this.hardwareLifecycleAttached) return;
     this.hardwareLifecycleAttached = true;
@@ -1707,6 +1748,8 @@ export class AudioManager {
     this.boundDeviceChange = () => {
       void this.handleOutputDeviceChange();
     };
+    this.boundVisibilityChange = () => this.handleDocumentVisibilityChange();
+    this.boundPageHide = () => this.handlePageHide();
 
     if (typeof this.audioContext.addEventListener === 'function') {
       this.addAudioContextEventListener('statechange', this.boundContextStateChange);
@@ -1722,6 +1765,13 @@ export class AudioManager {
       } else {
         mediaDevices.ondevicechange = this.boundDeviceChange;
       }
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this.boundVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', this.boundPageHide);
     }
   }
 
@@ -1740,6 +1790,8 @@ export class AudioManager {
   detachHardwareLifecycleListeners() {
     if (!this.hardwareLifecycleAttached) return;
 
+    this.clearInterruptionTimers();
+
     this.removeAudioContextEventListener('statechange', this.boundContextStateChange);
     this.removeAudioContextEventListener('sinkchange', this.boundContextSinkChange);
     if (this.audioContext && this.audioContext.onstatechange === this.boundContextStateChange) {
@@ -1753,10 +1805,19 @@ export class AudioManager {
       mediaDevices.ondevicechange = null;
     }
 
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function' && this.boundVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.boundVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function' && this.boundPageHide) {
+      window.removeEventListener('pagehide', this.boundPageHide);
+    }
+
     this.hardwareLifecycleAttached = false;
     this.boundContextStateChange = null;
     this.boundContextSinkChange = null;
     this.boundDeviceChange = null;
+    this.boundVisibilityChange = null;
+    this.boundPageHide = null;
   }
 
   /**
@@ -1767,6 +1828,7 @@ export class AudioManager {
   async recreateAudioContext() {
     if (this.isRecreatingContext) return;
     this.isRecreatingContext = true;
+    this.clearInterruptionTimers();
 
     try {
       console.info('[AudioManager] Recreating AudioContext for updated audio route/sample rate');
@@ -1843,30 +1905,235 @@ export class AudioManager {
     }
   }
 
+  handlePageHide() {
+    this.lastHiddenAtMs = Date.now();
+    recordAudioLifecycleDebug('pagehide', {
+      contextState: this.audioContext?.state || 'none',
+      isPlaying: this.isPlaying,
+    });
+    if (
+      this.interruptionGraceTimer
+      && this.isPlaying
+      && this.audioContext?.state === 'interrupted'
+      && !isCaptureSessionHeld()
+    ) {
+      this.handleBackgroundInterruption();
+    }
+  }
+
+  handleDocumentVisibilityChange() {
+    const hidden = this.isDocumentHidden();
+    recordAudioLifecycleDebug('visibilitychange', {
+      contextState: this.audioContext?.state || 'none',
+      isPlaying: this.isPlaying,
+      hidden,
+    });
+    if (hidden) {
+      this.lastHiddenAtMs = Date.now();
+      if (
+        this.interruptionGraceTimer
+        && this.isPlaying
+        && this.audioContext?.state === 'interrupted'
+        && !isCaptureSessionHeld()
+      ) {
+        this.handleBackgroundInterruption();
+      }
+      return;
+    }
+    this.handleForegroundReturn();
+  }
+
+  handleBackgroundInterruption() {
+    if (this.interruptionGraceTimer) {
+      clearTimeout(this.interruptionGraceTimer);
+      this.interruptionGraceTimer = null;
+    }
+    if (!this.isPlaying || !this.audioContext || this.audioContext.state === 'running' || this.audioContext.state === 'closed') {
+      return;
+    }
+
+    const playbackRequestId = this.playbackRequestId;
+    const context = this.audioContext;
+    recordAudioLifecycleDebug('background-interruption-resume', {
+      contextState: context.state,
+    });
+
+    try {
+      const resumePromise = context.resume?.();
+      if (resumePromise && typeof resumePromise.catch === 'function') {
+        resumePromise.catch(() => {});
+      }
+    } catch {
+      // Ignore best-effort background resume failures.
+    }
+
+    if (!this.backgroundInterruptedWatchdogTimer) {
+      this.backgroundInterruptedWatchdogTimer = setTimeout(() => {
+        this.backgroundInterruptedWatchdogTimer = null;
+        if (
+          !this.isPlaying
+          || this.playbackRequestId !== playbackRequestId
+          || this.audioContext !== context
+          || context.state === 'running'
+          || context.state === 'closed'
+        ) {
+          return;
+        }
+        recordAudioLifecycleDebug('background-interruption-watchdog-pause', {
+          contextState: context.state,
+        });
+        this.handlePlaybackInterrupted(`context-${context.state}`);
+      }, BACKGROUND_INTERRUPTED_WATCHDOG_MS);
+    }
+  }
+
+  handleForegroundReturn() {
+    if (this.backgroundInterruptedWatchdogTimer) {
+      clearTimeout(this.backgroundInterruptedWatchdogTimer);
+      this.backgroundInterruptedWatchdogTimer = null;
+    }
+    if (this.foregroundResumeCheckTimer) {
+      clearTimeout(this.foregroundResumeCheckTimer);
+      this.foregroundResumeCheckTimer = null;
+    }
+
+    if (!this.isPlaying || !this.audioContext || this.audioContext.state === 'running' || this.audioContext.state === 'closed') {
+      return;
+    }
+
+    const playbackRequestId = this.playbackRequestId;
+    const context = this.audioContext;
+    setPlaybackIntent(true);
+    recordAudioLifecycleDebug('foreground-return-resume', {
+      contextState: context.state,
+    });
+
+    this.foregroundResumeCheckTimer = setTimeout(() => {
+      this.foregroundResumeCheckTimer = null;
+      if (
+        !this.isPlaying
+        || this.playbackRequestId !== playbackRequestId
+        || this.audioContext !== context
+        || context.state === 'running'
+        || context.state === 'closed'
+      ) {
+        return;
+      }
+      this.handlePlaybackInterrupted(`context-${context.state}`);
+    }, FOREGROUND_RESUME_CHECK_MS);
+
+    let resumePromise;
+    try {
+      resumePromise = context.resume?.();
+    } catch (error) {
+      resumePromise = Promise.reject(error);
+    }
+
+    Promise.resolve(resumePromise).then(
+      () => {
+        if (this.audioContext === context && context.state === 'running') {
+          this.clearInterruptionTimers();
+        }
+      },
+      () => {
+        if (
+          !this.isPlaying
+          || this.playbackRequestId !== playbackRequestId
+          || this.audioContext !== context
+          || context.state === 'running'
+          || context.state === 'closed'
+        ) {
+          return;
+        }
+        this.handlePlaybackInterrupted(`context-${context.state}`);
+      }
+    );
+  }
+
   handleAudioContextStateChange() {
     const state = this.audioContext?.state;
-    if (state === 'suspended' || state === 'interrupted') {
-      if (this.isPlaying && state === 'suspended') {
-        const now = Date.now();
-        if (now - (this.lastContextResumeAttemptMs || 0) > 300) {
-          this.lastContextResumeAttemptMs = now;
-          this.audioContext.resume().then(() => {
+    recordAudioLifecycleDebug('context-statechange', {
+      contextState: state || 'none',
+      isPlaying: this.isPlaying,
+    });
+
+    if (state === 'running') {
+      this.contextResumeFailureCount = 0;
+      this.clearInterruptionTimers();
+      return;
+    }
+
+    if (!this.isPlaying || state === 'closed') {
+      this.clearInterruptionTimers();
+      return;
+    }
+
+    if (state === 'suspended') {
+      const now = Date.now();
+      if (now - (this.lastContextResumeAttemptMs || 0) > 300) {
+        this.lastContextResumeAttemptMs = now;
+        const context = this.audioContext;
+        let resumePromise;
+        try {
+          resumePromise = context.resume?.();
+        } catch (error) {
+          resumePromise = Promise.reject(error);
+        }
+        Promise.resolve(resumePromise)
+          .then(() => {
             this.contextResumeFailureCount = 0;
-          }).catch(() => {
+          })
+          .catch(() => {
             this.contextResumeFailureCount = (this.contextResumeFailureCount || 0) + 1;
-            if (this.contextResumeFailureCount >= 2) {
+            if (this.contextResumeFailureCount >= 2 && !this.isDocumentHidden()) {
               void this.recreateAudioContext();
             }
           });
+      }
+      return;
+    }
+
+    if (state === 'interrupted') {
+      if (isCaptureSessionHeld()) {
+        this.handlePlaybackInterrupted('context-interrupted');
+        return;
+      }
+
+      if (this.isDocumentHidden()) {
+        this.handleBackgroundInterruption();
+        return;
+      }
+
+      if (this.interruptionGraceTimer) {
+        return;
+      }
+
+      const interruptedAt = Date.now();
+      this.interruptedSinceMs = interruptedAt;
+      const playbackRequestId = this.playbackRequestId;
+      const context = this.audioContext;
+
+      this.interruptionGraceTimer = setTimeout(() => {
+        this.interruptionGraceTimer = null;
+        if (
+          !this.isPlaying
+          || this.playbackRequestId !== playbackRequestId
+          || this.audioContext !== context
+          || context.state === 'running'
+          || context.state === 'closed'
+        ) {
+          return;
         }
-        return;
-      }
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && this.isPlaying) {
-        return;
-      }
-      this.handlePlaybackInterrupted(`context-${state}`);
-    } else if (state === 'running') {
-      this.contextResumeFailureCount = 0;
+        if (isCaptureSessionHeld()) {
+          this.handlePlaybackInterrupted('context-interrupted');
+          return;
+        }
+        if (this.isDocumentHidden() || this.lastHiddenAtMs >= interruptedAt - 250) {
+          this.handleBackgroundInterruption();
+          return;
+        }
+        this.handlePlaybackInterrupted('context-interrupted');
+      }, INTERRUPTION_GRACE_MS);
     }
   }
 
@@ -1911,7 +2178,9 @@ export class AudioManager {
   }
 
   handlePlaybackInterrupted(reason = 'interrupted') {
+    this.clearInterruptionTimers();
     if (!this.isPlaying) return;
+    recordAudioLifecycleDebug('playback-interrupted', { reason });
     const timeMs = this.getCurrentTime();
     const safeTimeMs = Number.isFinite(Number(timeMs)) ? Number(timeMs) : (Number(this.pauseTime) || 0);
     void this.pause(safeTimeMs);

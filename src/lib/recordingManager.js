@@ -1,4 +1,5 @@
 import { audioManager } from './audioManager';
+import { acquireCaptureSession } from './audioSessionPolicy';
 import { createRecordingWaveform } from './recordingWaveform';
 import { createRecordingSummaryFeed } from './recordingSummaryFeed';
 import { waveformService } from './waveformService';
@@ -211,6 +212,7 @@ class RecordingManager {
     this.waveformDirtyFrom = null;
     this.waveformListeners = new Set();
     this.waveformService = waveformService;
+    this.releaseCaptureSession = null;
   }
 
   createSummaryFeed(sourceStartFrame) {
@@ -329,96 +331,102 @@ class RecordingManager {
     }
 
     this.teardownCapture();
+    this.releaseCaptureSession = acquireCaptureSession();
 
-    await audioManager.init();
-    await audioManager.resume();
-    const audioContext = audioManager.audioContext;
-    if (!audioContext) {
-      throw new Error('Audio engine is not available.');
-    }
-    if (!audioContext.audioWorklet || typeof AudioWorkletNode === 'undefined') {
-      throw new Error('This browser cannot record in sync: AudioWorklet is unavailable. Please update your browser.');
-    }
-
-    if (this.workletModuleContext !== audioContext) {
-      await loadCaptureWorkletModule(audioContext);
-      this.workletModuleContext = audioContext;
-    }
-
-    const contextRate = Math.round(Number(audioContext.sampleRate) || 0);
-    let mediaStream = null;
-    this.inputFallbackUsed = false;
     try {
-      mediaStream = await this.openMicrophone(requestedDeviceId, contextRate);
-    } catch (error) {
-      const deviceGone = requestedDeviceId
-        && (error?.name === 'OverconstrainedError' || error?.name === 'NotFoundError');
-      if (!deviceGone) {
-        console.error('Recording: Failed to access microphone:', error);
-        throw describeMicrophoneError(error);
+      await audioManager.init();
+      await audioManager.resume();
+      const audioContext = audioManager.audioContext;
+      if (!audioContext) {
+        throw new Error('Audio engine is not available.');
       }
+      if (!audioContext.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+        throw new Error('This browser cannot record in sync: AudioWorklet is unavailable. Please update your browser.');
+      }
+
+      if (this.workletModuleContext !== audioContext) {
+        await loadCaptureWorkletModule(audioContext);
+        this.workletModuleContext = audioContext;
+      }
+
+      const contextRate = Math.round(Number(audioContext.sampleRate) || 0);
+      let mediaStream = null;
+      this.inputFallbackUsed = false;
       try {
-        mediaStream = await this.openMicrophone('', contextRate);
-        this.inputFallbackUsed = true;
-        console.warn('Recording: selected microphone unavailable, using the default input instead.');
-      } catch (fallbackError) {
-        console.error('Recording: Failed to access microphone:', fallbackError);
-        throw describeMicrophoneError(fallbackError);
-      }
-    }
-
-    mediaStream = await this.reopenMicrophoneAtContextRate(
-      mediaStream,
-      this.inputFallbackUsed ? '' : requestedDeviceId,
-      contextRate,
-    );
-
-    this.mediaStream = mediaStream;
-    this.requestedDeviceId = requestedDeviceId;
-    this.audioContext = audioContext;
-    this.resetCaptureBuffers();
-
-    for (const track of mediaStream.getAudioTracks()) {
-      track.addEventListener('ended', () => {
-        if (this.mediaStream === mediaStream) {
-          console.warn('Recording: microphone track ended.');
+        mediaStream = await this.openMicrophone(requestedDeviceId, contextRate);
+      } catch (error) {
+        const deviceGone = requestedDeviceId
+          && (error?.name === 'OverconstrainedError' || error?.name === 'NotFoundError');
+        if (!deviceGone) {
+          console.error('Recording: Failed to access microphone:', error);
+          throw describeMicrophoneError(error);
         }
+        try {
+          mediaStream = await this.openMicrophone('', contextRate);
+          this.inputFallbackUsed = true;
+          console.warn('Recording: selected microphone unavailable, using the default input instead.');
+        } catch (fallbackError) {
+          console.error('Recording: Failed to access microphone:', fallbackError);
+          throw describeMicrophoneError(fallbackError);
+        }
+      }
+
+      mediaStream = await this.reopenMicrophoneAtContextRate(
+        mediaStream,
+        this.inputFallbackUsed ? '' : requestedDeviceId,
+        contextRate,
+      );
+
+      this.mediaStream = mediaStream;
+      this.requestedDeviceId = requestedDeviceId;
+      this.audioContext = audioContext;
+      this.resetCaptureBuffers();
+
+      for (const track of mediaStream.getAudioTracks()) {
+        track.addEventListener('ended', () => {
+          if (this.mediaStream === mediaStream) {
+            console.warn('Recording: microphone track ended.');
+          }
+        });
+      }
+
+      const trackSettings = readTrackSettings(mediaStream);
+      this.sourceNode = audioContext.createMediaStreamSource(mediaStream);
+      applyCaptureChannelFormat(this.sourceNode, trackSettings);
+      this.workletNode = new AudioWorkletNode(audioContext, CAPTURE_PROCESSOR_NAME, {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
       });
-    }
+      applyCaptureChannelFormat(this.workletNode, trackSettings);
+      this.workletNode.port.onmessage = (event) => this.handleWorkletMessage(event.data);
+      // Keep the worklet rendering, but do not connect it to the hardware
+      // output. That sink follows the Bluetooth format and distorts a mic that
+      // is running in another one.
+      this.silentOutputNode = audioContext.createGain();
+      this.silentOutputNode.gain.value = 0;
+      applyCaptureChannelFormat(this.silentOutputNode, { channelCount: 1 });
+      this.workletNode.connect(this.silentOutputNode);
+      if (typeof audioContext.createMediaStreamDestination === 'function') {
+        this.capturePullNode = audioContext.createMediaStreamDestination();
+        this.silentOutputNode.connect(this.capturePullNode);
+      } else {
+        this.silentOutputNode.connect(audioContext.destination);
+      }
+      this.sourceNode.connect(this.workletNode);
 
-    const trackSettings = readTrackSettings(mediaStream);
-    this.sourceNode = audioContext.createMediaStreamSource(mediaStream);
-    applyCaptureChannelFormat(this.sourceNode, trackSettings);
-    this.workletNode = new AudioWorkletNode(audioContext, CAPTURE_PROCESSOR_NAME, {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [1],
-    });
-    applyCaptureChannelFormat(this.workletNode, trackSettings);
-    this.workletNode.port.onmessage = (event) => this.handleWorkletMessage(event.data);
-    // Keep the worklet rendering, but do not connect it to the hardware
-    // output. That sink follows the Bluetooth format and distorts a mic that
-    // is running in another one.
-    this.silentOutputNode = audioContext.createGain();
-    this.silentOutputNode.gain.value = 0;
-    applyCaptureChannelFormat(this.silentOutputNode, { channelCount: 1 });
-    this.workletNode.connect(this.silentOutputNode);
-    if (typeof audioContext.createMediaStreamDestination === 'function') {
-      this.capturePullNode = audioContext.createMediaStreamDestination();
-      this.silentOutputNode.connect(this.capturePullNode);
-    } else {
-      this.silentOutputNode.connect(audioContext.destination);
+      // Wait until frames are flowing so callers can trust the audio clock.
+      await this.waitForAnyFrames(3000);
+      console.log('Recording: microphone capture ready', {
+        contextSampleRate: audioContext.sampleRate,
+        trackSampleRate: trackSettings?.sampleRate ?? null,
+        trackChannels: trackSettings?.channelCount ?? null,
+        device: trackSettings?.deviceId || 'default',
+      });
+    } catch (error) {
+      this.teardownCapture();
+      throw error;
     }
-    this.sourceNode.connect(this.workletNode);
-
-    // Wait until frames are flowing so callers can trust the audio clock.
-    await this.waitForAnyFrames(3000);
-    console.log('Recording: microphone capture ready', {
-      contextSampleRate: audioContext.sampleRate,
-      trackSampleRate: trackSettings?.sampleRate ?? null,
-      trackChannels: trackSettings?.channelCount ?? null,
-      device: trackSettings?.deviceId || 'default',
-    });
   }
 
   async openMicrophone(deviceId, sampleRate) {
@@ -493,6 +501,11 @@ class RecordingManager {
     if (this.mediaStream) {
       stopMediaStream(this.mediaStream);
       this.mediaStream = null;
+    }
+    if (this.releaseCaptureSession) {
+      const release = this.releaseCaptureSession;
+      this.releaseCaptureSession = null;
+      release();
     }
     this.rejectWaiters(new Error('Microphone capture was closed.'));
     this.resetCaptureBuffers();

@@ -2106,7 +2106,19 @@ function PlayerDashboard({
       setMediaSessionPlaybackState(false);
       return;
     }
-    if (isPlayingRef.current && audioManager.isPlaying) return;
+    if (isPlayingRef.current && audioManager.isPlaying) {
+      const ctxState = audioManager.audioContext?.state;
+      if (ctxState && ctxState !== 'running' && typeof audioManager.resume === 'function') {
+        try {
+          await audioManager.resume();
+          const resumedSec = Math.max(0, Number(audioManager.getCurrentTime?.() || 0) / 1000);
+          setMediaSessionPlaybackState(true, resumedSec);
+        } catch (resumeError) {
+          console.warn('[PlayerDashboard] Failed to resume AudioContext:', resumeError);
+        }
+      }
+      return;
+    }
 
     const generation = ++playGenerationRef.current;
     const isCancelled = () => playGenerationRef.current !== generation;

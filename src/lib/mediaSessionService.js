@@ -6,6 +6,7 @@
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { audioManager } from './audioManager';
+import { recordAudioLifecycleDebug, setPlaybackIntent } from './audioSessionPolicy';
 
 // Native ApolloMedia Capacitor Plugin
 const ApolloMedia = registerPlugin('ApolloMedia');
@@ -35,6 +36,7 @@ const SILENT_WAV_DATA_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABA
 let cachedSilentUrl = null;
 let keepAliveAudioElement = null;
 let keepAlivePauseTimeout = null;
+let lastKeepAliveRecoveryMs = 0;
 let currentActionHandlers = {};
 
 /**
@@ -117,6 +119,26 @@ function getKeepAliveElement() {
       audio.muted = false;
       audio.volume = 1.0; // Audible volume so Android does not silence-detect and suppress notifications
       audio.preload = 'auto';
+      audio.playsInline = true;
+      audio.setAttribute('playsinline', '');
+      audio.setAttribute('webkit-playsinline', '');
+      audio.addEventListener('pause', () => {
+        recordAudioLifecycleDebug('keepalive-pause', {
+          expectedPlaying: currentPlaybackState.isPlaying,
+          keepAlivePaused: audio.paused,
+        });
+        if (!currentPlaybackState.isPlaying) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          const now = Date.now();
+          if (now - lastKeepAliveRecoveryMs >= 2000) {
+            lastKeepAliveRecoveryMs = now;
+            try {
+              const p = audio.play();
+              if (p && typeof p.catch === 'function') p.catch(() => {});
+            } catch {}
+          }
+        }
+      });
       audio.addEventListener('error', () => {
         try {
           const fallbackUrl = toAbsoluteUrl('/keepalive.wav');
@@ -156,6 +178,7 @@ function toAbsoluteUrl(url) {
  * Prime and unlock the background audio element and notification permissions within an active user gesture
  */
 export function unlockAudioSession() {
+  setPlaybackIntent(true);
   const audio = getKeepAliveElement();
   if (audio) {
     try {
@@ -208,11 +231,12 @@ if (typeof window !== 'undefined') {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (audioManager?.audioContext && audioManager.audioContext.state === 'suspended' && audioManager.isPlaying) {
-          audioManager.audioContext.resume().catch(() => {});
-        }
         const keepAlive = getKeepAliveElement();
-        if (keepAlive && keepAlive.paused && navigator.mediaSession?.playbackState === 'playing') {
+        if (
+          keepAlive
+          && keepAlive.paused
+          && (currentPlaybackState.isPlaying || navigator.mediaSession?.playbackState === 'playing')
+        ) {
           keepAlive.play().catch(() => {});
         }
       }
@@ -426,6 +450,10 @@ export function updateMediaSessionMetadata({
 export function setMediaSessionPlaybackState(isPlaying, positionSec = null) {
   const willPlay = Boolean(isPlaying);
 
+  if (!willPlay) {
+    setPlaybackIntent(false);
+  }
+
   // If app is opened and nothing has ever played, do NOT create a media session or show notification!
   if (!willPlay && !hasStartedPlayback) {
     currentPlaybackState.isPlaying = false;
@@ -433,6 +461,10 @@ export function setMediaSessionPlaybackState(isPlaying, positionSec = null) {
       currentPlaybackState.positionSec = positionSec;
     }
     return;
+  }
+
+  if (willPlay) {
+    setPlaybackIntent(true);
   }
 
   hasStartedPlayback = true;
@@ -576,6 +608,7 @@ export function clearMediaSession() {
   hasStartedPlayback = false;
   currentPlaybackState.isPlaying = false;
   currentPlaybackState.positionSec = 0;
+  setPlaybackIntent(false);
 
   if (pauseDismissTimer) {
     clearTimeout(pauseDismissTimer);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearMediaSession,
   isMediaSessionSupported,
@@ -8,13 +8,22 @@ import {
   updateMediaSessionMetadata,
   updateMediaSessionPositionState,
 } from '../mediaSessionService';
+import { resetAudioSessionPolicyForTests } from '../audioSessionPolicy';
 
 describe('MediaSession API & Mobile Background Audio Service', () => {
   let mockMediaSession;
   let mockActionHandlers;
+  let originalAudioSessionDescriptor;
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    originalAudioSessionDescriptor = Object.getOwnPropertyDescriptor(navigator, 'audioSession');
+    Object.defineProperty(navigator, 'audioSession', {
+      value: { type: 'auto', state: 'inactive' },
+      writable: true,
+      configurable: true,
+    });
+    resetAudioSessionPolicyForTests();
     mockActionHandlers = {};
     mockMediaSession = {
       metadata: null,
@@ -36,6 +45,16 @@ describe('MediaSession API & Mobile Background Audio Service', () => {
         Object.assign(this, init);
       }
     };
+  });
+
+  afterEach(() => {
+    clearMediaSession();
+    resetAudioSessionPolicyForTests();
+    if (originalAudioSessionDescriptor) {
+      Object.defineProperty(navigator, 'audioSession', originalAudioSessionDescriptor);
+    } else {
+      delete navigator.audioSession;
+    }
   });
 
   it('detects mediaSession support', () => {
@@ -183,5 +202,51 @@ describe('MediaSession API & Mobile Background Audio Service', () => {
     expect(mockMediaSession.playbackState).toBe('none');
 
     vi.useRealTimers();
+  });
+
+  it('sets navigator.audioSession.type to playback before keep-alive play and resets to auto on pause/clear', () => {
+    clearMediaSession();
+    const events = [];
+    let sessionType = 'auto';
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: {
+        get type() { return sessionType; },
+        set type(next) {
+          sessionType = next;
+          events.push(`session:${next}`);
+        },
+      },
+    });
+
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => {
+      events.push(`play:${sessionType}`);
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {
+      events.push('pause');
+    });
+
+    // unlockAudioSession sets playback intent BEFORE keep-alive play()
+    unlockAudioSession();
+    expect(sessionType).toBe('playback');
+    expect(events[0]).toBe('session:playback');
+    expect(events[1]).toBe('play:playback');
+
+    // Explicit false before hasStartedPlayback still resets audioSession back to auto
+    setMediaSessionPlaybackState(false);
+    expect(sessionType).toBe('auto');
+
+    // setMediaSessionPlaybackState(true) sets playback before keep-alive play()
+    events.length = 0;
+    setMediaSessionPlaybackState(true);
+    expect(sessionType).toBe('playback');
+    expect(events[0]).toBe('session:playback');
+    expect(events[1]).toBe('play:playback');
+
+    // clearMediaSession resets to auto
+    clearMediaSession();
+    expect(sessionType).toBe('auto');
+    expect(playSpy).toHaveBeenCalled();
   });
 });

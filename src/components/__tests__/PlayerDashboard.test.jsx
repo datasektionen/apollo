@@ -89,7 +89,10 @@ vi.mock('../../lib/loadStemAudio', () => ({
 vi.mock('../../lib/audioManager', () => ({
   audioManager: {
     mediaCache: new Map(),
+    audioContext: { state: 'running' },
+    isPlaying: false,
     play: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
     stop: vi.fn(),
     pause: vi.fn(async () => {}),
     seek: vi.fn(async () => {}),
@@ -136,8 +139,11 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
 
   beforeEach(() => {
     audioManager.play.mockClear();
+    audioManager.resume.mockClear();
     audioManager.pause.mockClear();
     audioManager.stop.mockClear();
+    audioManager.isPlaying = false;
+    audioManager.audioContext = { state: 'running' };
     audioManager.getCurrentTime.mockReturnValue(0);
     const store = new Map();
     globalThis.localStorage = {
@@ -981,6 +987,86 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
       expect(forwardBtn.disabled).toBe(true);
     } finally {
       delete window.Capacitor;
+      fetchPlayerMyDevice.mockResolvedValue({
+        folders: [],
+        playlists: [],
+        playlistItemsByPlaylistId: {},
+        myMixes: [],
+      });
+    }
+  });
+
+  it('resumes an interrupted AudioContext when MediaSession Play fires while player state is still playing', async () => {
+    const handlers = {};
+    const originalMediaSession = Object.getOwnPropertyDescriptor(navigator, 'mediaSession');
+    Object.defineProperty(navigator, 'mediaSession', {
+      configurable: true,
+      writable: true,
+      value: {
+        metadata: null,
+        playbackState: 'none',
+        setActionHandler: vi.fn((action, fn) => {
+          handlers[action] = fn;
+        }),
+        setPositionState: vi.fn(),
+      },
+    });
+    fetchPlayerMyDevice.mockResolvedValue({
+      folders: [],
+      playlists: [],
+      playlistItemsByPlaylistId: {},
+      mixes: [
+        {
+          id: 'mix-bg-1',
+          projectId: 'proj-1',
+          presetId: 'tutti',
+          name: 'Background Test Mix',
+          showId: 'show-1',
+          showName: 'Show One',
+          folderId: null,
+          durationMs: 30000,
+        },
+      ],
+    });
+
+    try {
+      await act(async () => {
+        view = render(
+          <PlayerDashboard
+            session={session}
+            onLogout={vi.fn()}
+            onSwitchToDawDashboard={vi.fn()}
+          />
+        );
+      });
+
+      const mixBtn = Array.from(view.container.querySelectorAll('.player-library-row')).find(
+        (el) => el.textContent.includes('Background Test Mix')
+      );
+      expect(mixBtn).toBeTruthy();
+
+      await act(async () => {
+        mixBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      });
+      expect(audioManager.play).toHaveBeenCalledTimes(1);
+
+      // Simulate iOS background interruption leaving player state as playing while AudioContext is interrupted
+      audioManager.isPlaying = true;
+      audioManager.audioContext = { state: 'interrupted' };
+      audioManager.resume.mockClear();
+
+      expect(typeof handlers.play).toBe('function');
+      await act(async () => {
+        handlers.play();
+      });
+
+      expect(audioManager.resume).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalMediaSession) {
+        Object.defineProperty(navigator, 'mediaSession', originalMediaSession);
+      } else {
+        delete navigator.mediaSession;
+      }
       fetchPlayerMyDevice.mockResolvedValue({
         folders: [],
         playlists: [],

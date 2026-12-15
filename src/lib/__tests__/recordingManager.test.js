@@ -374,4 +374,41 @@ describe('recordingManager capture engine', () => {
     expect(result.audioBuffer.numberOfChannels).toBe(2);
     expect(result.audioBuffer.getChannelData(1)[0]).toBe(SAMPLE_RATE * 0.1 + 1_000_000);
   });
+
+  it('holds the capture audioSession lock before getUserMedia, survives initial teardown, and releases on failure or teardown', async () => {
+    const { isCaptureSessionHeld, resetAudioSessionPolicyForTests, setPlaybackIntent } = await import('../audioSessionPolicy');
+    const audioSession = { type: 'auto', state: 'inactive' };
+    navigator.audioSession = audioSession;
+    resetAudioSessionPolicyForTests();
+    setPlaybackIntent(true);
+    expect(audioSession.type).toBe('playback');
+
+    let observedTypeDuringGetUserMedia = null;
+    let observedHoldDuringGetUserMedia = false;
+    navigator.mediaDevices.getUserMedia.mockImplementationOnce(async () => {
+      observedTypeDuringGetUserMedia = audioSession.type;
+      observedHoldDuringGetUserMedia = isCaptureSessionHeld();
+      return createFakeStream();
+    });
+
+    await openCapture();
+    expect(observedTypeDuringGetUserMedia).toBe('auto');
+    expect(observedHoldDuringGetUserMedia).toBe(true);
+    expect(isCaptureSessionHeld()).toBe(true);
+    expect(audioSession.type).toBe('auto');
+
+    // Releasing capture restores playback intent
+    recordingManager.teardownCapture();
+    expect(isCaptureSessionHeld()).toBe(false);
+    expect(audioSession.type).toBe('playback');
+
+    // A failed getUserMedia also releases the capture lock
+    navigator.mediaDevices.getUserMedia.mockRejectedValueOnce(
+      Object.assign(new Error('denied'), { name: 'NotAllowedError' })
+    );
+    await expect(recordingManager.ensureCapture({ deviceId: '' })).rejects.toThrow(/denied/i);
+    expect(isCaptureSessionHeld()).toBe(false);
+    expect(audioSession.type).toBe('playback');
+    resetAudioSessionPolicyForTests();
+  });
 });

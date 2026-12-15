@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { audioManager } from '../lib/audioManager';
+import { acquireCaptureSession } from '../lib/audioSessionPolicy';
 import { reportUserError } from '../utils/errorReporter';
 import {
   DEFAULT_PLAYBACK_DEVICE_SETTINGS,
@@ -117,8 +118,10 @@ export function usePlaybackDeviceSettings(options = {}) {
     let devices = await navigator.mediaDevices.enumerateDevices();
     const hasLabels = devices.some((device) => device.label);
     if (requestPermissionIfNeeded && !hasLabels && requestMicrophonePermission) {
+      const releaseCaptureSession = acquireCaptureSession();
+      let permissionStream = null;
       try {
-        await navigator.mediaDevices.getUserMedia({ audio: true });
+        permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         devices = await navigator.mediaDevices.enumerateDevices();
       } catch (error) {
         if (errorPrefix !== 'player-dashboard') {
@@ -128,6 +131,11 @@ export function usePlaybackDeviceSettings(options = {}) {
             { onceKey: `${errorPrefix}:device-label-permission` }
           );
         }
+      } finally {
+        permissionStream?.getTracks?.().forEach((track) => {
+          try { track.stop(); } catch { /* already stopped */ }
+        });
+        releaseCaptureSession();
       }
     }
 

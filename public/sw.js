@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apollo-shell-v18';
+const CACHE_NAME = 'apollo-shell-v19';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -55,10 +55,11 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept API, WebSocket, or non-http(s) requests
+  // Never intercept API, WebSocket, Range requests (Safari media requires 206), or non-http(s) requests
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws') ||
+    request.headers.has('range') ||
     !url.protocol.startsWith('http')
   ) {
     return;

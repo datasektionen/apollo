@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PLAYBACK_SCHEDULE_LOOKAHEAD_SEC } from '../audioManager';
+import {
+  BACKGROUND_INTERRUPTED_WATCHDOG_MS,
+  FOREGROUND_RESUME_CHECK_MS,
+  INTERRUPTION_GRACE_MS,
+  PLAYBACK_SCHEDULE_LOOKAHEAD_SEC,
+} from '../audioManager';
 import { getPanLawHeadroomGain } from '../../utils/audio';
 
 function deferred() {
@@ -147,6 +152,8 @@ describe('AudioManager playback requests', () => {
             return result;
           };
         }
+        this.resume = vi.fn(() => Promise.resolve());
+        this.close = vi.fn(() => Promise.resolve());
       }
 
       addEventListener(type, handler) {
@@ -206,14 +213,6 @@ describe('AudioManager playback requests', () => {
 
       createMediaStreamDestination() {
         return { stream: {} };
-      }
-
-      resume() {
-        return Promise.resolve();
-      }
-
-      close() {
-        return Promise.resolve();
       }
     }
 
@@ -550,25 +549,324 @@ describe('AudioManager playback requests', () => {
     expect(manager.activeSources.size).toBe(0);
   });
 
-  it('pauses playback when AudioContext is interrupted or suspended', async () => {
+  it('pauses playback when AudioContext stays interrupted in the foreground past the grace window', async () => {
+    vi.useFakeTimers();
+    try {
+      const { AudioManager } = await import('../audioManager');
+      const manager = new AudioManager();
+      manager.mediaCache.set('blob-1', { duration: 2 });
+      const interrupted = vi.fn();
+      manager.subscribePlaybackInterrupted(interrupted);
+
+      await manager.play(makeProject(), 250);
+      expect(manager.isPlaying).toBe(true);
+
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+
+      // Does not immediately pause during the swipe-home/transition grace window
+      expect(manager.isPlaying).toBe(true);
+      expect(interrupted).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(INTERRUPTION_GRACE_MS);
+
+      expect(manager.isPlaying).toBe(false);
+      expect(manager.pauseTime).toBe(250);
+      expect(interrupted).toHaveBeenCalledWith({
+        reason: 'context-interrupted',
+        timeMs: 250,
+      });
+      manager.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not pause when AudioContext is interrupted while hidden, attempts resume, and applies watchdog if still stuck', async () => {
+    vi.useFakeTimers();
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let visibility = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      const { AudioManager } = await import('../audioManager');
+      const manager = new AudioManager();
+      manager.mediaCache.set('blob-1', { duration: 2 });
+      const interrupted = vi.fn();
+      manager.subscribePlaybackInterrupted(interrupted);
+
+      await manager.play(makeProject(), 250);
+      manager.audioContext.resume.mockClear();
+
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+
+      expect(manager.audioContext.resume).toHaveBeenCalledTimes(1);
+      expect(manager.isPlaying).toBe(true);
+      expect(interrupted).not.toHaveBeenCalled();
+
+      // Still playing well past the foreground grace period
+      vi.advanceTimersByTime(INTERRUPTION_GRACE_MS * 2);
+      expect(manager.isPlaying).toBe(true);
+      expect(interrupted).not.toHaveBeenCalled();
+
+      // Watchdog eventually pauses if background interruption never clears (e.g. long phone call)
+      vi.advanceTimersByTime(BACKGROUND_INTERRUPTED_WATCHDOG_MS);
+      expect(manager.isPlaying).toBe(false);
+      expect(interrupted).toHaveBeenCalledWith({
+        reason: 'context-interrupted',
+        timeMs: 250,
+      });
+      manager.dispose();
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete document.visibilityState;
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not pause when interrupted while visible and page transitions to hidden within the grace window', async () => {
+    vi.useFakeTimers();
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let visibility = 'visible';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      const { AudioManager } = await import('../audioManager');
+      const manager = new AudioManager();
+      manager.mediaCache.set('blob-1', { duration: 2 });
+      const interrupted = vi.fn();
+      manager.subscribePlaybackInterrupted(interrupted);
+
+      await manager.play(makeProject(), 250);
+      manager.audioContext.resume.mockClear();
+
+      // iOS fires interrupted BEFORE visibilityState becomes hidden
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+      expect(manager.isPlaying).toBe(true);
+
+      vi.advanceTimersByTime(100);
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      // Transitions to background-interruption recovery rather than pausing
+      expect(manager.audioContext.resume).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(INTERRUPTION_GRACE_MS);
+      expect(manager.isPlaying).toBe(true);
+      expect(interrupted).not.toHaveBeenCalled();
+      manager.dispose();
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete document.visibilityState;
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the interruption grace timer when AudioContext returns to running', async () => {
+    vi.useFakeTimers();
+    try {
+      const { AudioManager } = await import('../audioManager');
+      const manager = new AudioManager();
+      manager.mediaCache.set('blob-1', { duration: 2 });
+      const interrupted = vi.fn();
+      manager.subscribePlaybackInterrupted(interrupted);
+
+      await manager.play(makeProject(), 250);
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+
+      vi.advanceTimersByTime(400);
+      manager.audioContext.state = 'running';
+      manager.audioContext.dispatchEvent('statechange');
+
+      vi.advanceTimersByTime(INTERRUPTION_GRACE_MS * 2);
+      expect(manager.isPlaying).toBe(true);
+      expect(interrupted).not.toHaveBeenCalled();
+      manager.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores stale grace timers after pause, stop, or a new play request', async () => {
+    vi.useFakeTimers();
+    try {
+      const { AudioManager } = await import('../audioManager');
+      const manager = new AudioManager();
+      manager.mediaCache.set('blob-1', { duration: 2 });
+      const interrupted = vi.fn();
+      manager.subscribePlaybackInterrupted(interrupted);
+
+      await manager.play(makeProject(), 250);
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+
+      // New play request supersedes pending timer
+      manager.audioContext.state = 'running';
+      await manager.play(makeProject(), 400);
+      vi.advanceTimersByTime(INTERRUPTION_GRACE_MS * 2);
+      expect(manager.isPlaying).toBe(true);
+      expect(interrupted).not.toHaveBeenCalled();
+
+      // Explicit pause clears pending timer
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+      await manager.pause(400);
+      vi.advanceTimersByTime(INTERRUPTION_GRACE_MS * 2);
+      expect(interrupted).not.toHaveBeenCalled();
+
+      // Explicit stop clears pending timer
+      manager.audioContext.state = 'running';
+      await manager.play(makeProject(), 500);
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+      manager.stop();
+      vi.advanceTimersByTime(INTERRUPTION_GRACE_MS * 2);
+      expect(interrupted).not.toHaveBeenCalled();
+
+      manager.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses immediately on interruption when a capture session lock is held', async () => {
     const { AudioManager } = await import('../audioManager');
+    const { acquireCaptureSession } = await import('../audioSessionPolicy');
     const manager = new AudioManager();
     manager.mediaCache.set('blob-1', { duration: 2 });
     const interrupted = vi.fn();
     manager.subscribePlaybackInterrupted(interrupted);
 
-    await manager.play(makeProject(), 250);
-    expect(manager.isPlaying).toBe(true);
+    const releaseCapture = acquireCaptureSession();
+    try {
+      await manager.play(makeProject(), 250);
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
 
-    manager.audioContext.state = 'interrupted';
-    manager.audioContext.dispatchEvent('statechange');
+      expect(manager.isPlaying).toBe(false);
+      expect(interrupted).toHaveBeenCalledWith({
+        reason: 'context-interrupted',
+        timeMs: 250,
+      });
+    } finally {
+      releaseCapture();
+      manager.dispose();
+    }
+  });
 
-    expect(manager.isPlaying).toBe(false);
-    expect(manager.pauseTime).toBe(250);
-    expect(interrupted).toHaveBeenCalledWith({
-      reason: 'context-interrupted',
-      timeMs: 250,
+  it('attempts resume on foreground return and pauses if resume rejects or never recovers', async () => {
+    vi.useFakeTimers();
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let visibility = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
     });
+    try {
+      const { AudioManager } = await import('../audioManager');
+      const manager = new AudioManager();
+      manager.mediaCache.set('blob-1', { duration: 2 });
+      const interrupted = vi.fn();
+      manager.subscribePlaybackInterrupted(interrupted);
+
+      await manager.play(makeProject(), 250);
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+
+      // Case 1: resume() rejects on foreground return -> pauses immediately
+      manager.audioContext.resume.mockRejectedValueOnce(new Error('blocked'));
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(manager.isPlaying).toBe(false);
+      expect(interrupted).toHaveBeenCalledTimes(1);
+
+      // Case 2: resume() resolves without becoming running -> pauses after foreground check window
+      interrupted.mockClear();
+      manager.audioContext.state = 'running';
+      await manager.play(makeProject(), 300);
+      visibility = 'hidden';
+      manager.audioContext.state = 'interrupted';
+      manager.audioContext.dispatchEvent('statechange');
+
+      manager.audioContext.resume.mockResolvedValueOnce(undefined);
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+      expect(manager.isPlaying).toBe(true);
+
+      vi.advanceTimersByTime(FOREGROUND_RESUME_CHECK_MS);
+      expect(manager.isPlaying).toBe(false);
+      expect(interrupted).toHaveBeenCalledTimes(1);
+
+      manager.dispose();
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete document.visibilityState;
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries resume on suspended state without pausing and never recreates AudioContext while hidden', async () => {
+    vi.useFakeTimers();
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let visibility = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      const { AudioManager } = await import('../audioManager');
+      const manager = new AudioManager();
+      manager.mediaCache.set('blob-1', { duration: 2 });
+      const recreateSpy = vi.spyOn(manager, 'recreateAudioContext');
+      const interrupted = vi.fn();
+      manager.subscribePlaybackInterrupted(interrupted);
+
+      await manager.play(makeProject(), 0);
+      manager.audioContext.resume.mockReset();
+      manager.audioContext.resume.mockRejectedValue(new Error('no gesture'));
+
+      manager.audioContext.state = 'suspended';
+      manager.audioContext.dispatchEvent('statechange');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      vi.advanceTimersByTime(400);
+      manager.audioContext.dispatchEvent('statechange');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(manager.audioContext.resume).toHaveBeenCalledTimes(2);
+      expect(manager.isPlaying).toBe(true);
+      expect(interrupted).not.toHaveBeenCalled();
+      expect(recreateSpy).not.toHaveBeenCalled();
+
+      manager.dispose();
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete document.visibilityState;
+      }
+      vi.useRealTimers();
+    }
   });
 
   it('pauses when the selected output device is unplugged', async () => {
