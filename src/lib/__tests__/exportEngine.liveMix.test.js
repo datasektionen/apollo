@@ -6,6 +6,7 @@ import {
   EXPORT_PRESETS,
   collectLiveMixBlobIds,
   getLiveMixableTrackIds,
+  hasHighlightedTracksForMix,
 } from '../exportEngine';
 
 function addClip(track, blobId) {
@@ -80,5 +81,51 @@ describe('live-mixable playback stems', () => {
       scope: 'player',
       presetId: EXPORT_PRESETS.TUTTI,
     }).sort()).toEqual(['blob-click', 'blob-piano']);
+  });
+});
+
+describe('hasHighlightedTracksForMix', () => {
+  it('returns false for tutti mixes and true only for mixes with at least one highlighted playable track', () => {
+    const { project, piano, click } = createMixProject();
+
+    // Tutti / full mix has no highlighted tracks
+    expect(hasHighlightedTracksForMix(project, { presetId: EXPORT_PRESETS.TUTTI })).toBe(false);
+
+    // Group mix with matching instrument track -> true; choir-only with no choir tracks -> false
+    expect(hasHighlightedTracksForMix(project, { presetId: EXPORT_PRESETS.INSTRUMENTAL })).toBe(true);
+    expect(hasHighlightedTracksForMix(project, { presetId: EXPORT_PRESETS.CHOIR_ONLY })).toBe(false);
+
+    // Practice / part mix targeting the piano track -> true
+    expect(hasHighlightedTracksForMix(project, {
+      presetId: EXPORT_PRESETS.INSTRUMENT_PARTS,
+      presetVariantKey: `track:${piano.id}`,
+    })).toBe(true);
+
+    // Advanced mix with zero highlighted tracks -> false
+    expect(hasHighlightedTracksForMix(project, {
+      presetId: ADVANCED_MIX_PRESET_ID,
+      advancedMix: {
+        snapshot: project,
+        focus: { highlightedTrackIds: [], highlightedGroupIds: [] },
+      },
+    })).toBe(false);
+
+    // Advanced mix highlighting only a metronome track -> false (Practice Focus/Pan ignores metronome)
+    expect(hasHighlightedTracksForMix(project, {
+      presetId: ADVANCED_MIX_PRESET_ID,
+      advancedMix: {
+        snapshot: project,
+        focus: { highlightedTrackIds: [click.id], highlightedGroupIds: [] },
+      },
+    })).toBe(false);
+
+    // Advanced mix highlighting a playable track -> true
+    expect(hasHighlightedTracksForMix(project, {
+      presetId: ADVANCED_MIX_PRESET_ID,
+      advancedMix: {
+        snapshot: project,
+        focus: { highlightedTrackIds: [piano.id], highlightedGroupIds: [] },
+      },
+    })).toBe(true);
   });
 });

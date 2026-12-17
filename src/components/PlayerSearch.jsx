@@ -368,7 +368,15 @@ function CreditInvolvementRow({ row, title, item, song, onSelect, onPlay, onItem
   );
 }
 
-function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay, onItemLongPress = null }) {
+function CreditDetail({
+  credit,
+  songsByProjectId,
+  onBack,
+  onSelect,
+  onPlay,
+  onItemLongPress = null,
+  bottomInsetPx = 0,
+}) {
   const payload = credit?.payload || credit;
   const involvements = payload?.involvements || [];
   return (
@@ -394,7 +402,10 @@ function CreditDetail({ credit, songsByProjectId, onBack, onSelect, onPlay, onIt
           ) : null}
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4">
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4"
+        style={bottomInsetPx > 0 ? { paddingBottom: `${bottomInsetPx + 16}px` } : undefined}
+      >
         {!involvements.length ? (
           <div className="text-sm text-[var(--player-text-muted)]">No accessible credits for this person.</div>
         ) : (
@@ -490,6 +501,7 @@ export function PlayerSearchResults({
   onSelect,
   onPlay,
   onItemLongPress = null,
+  bottomInsetPx = 0,
 }) {
   const [selectedCredit, setSelectedCredit] = useState(null);
   const visible = filterResultsByType(results, activeType);
@@ -537,6 +549,7 @@ export function PlayerSearchResults({
         onSelect={handleSelect}
         onPlay={onPlay}
         onItemLongPress={onItemLongPress}
+        bottomInsetPx={bottomInsetPx}
       />
     );
   }
@@ -583,7 +596,10 @@ export function PlayerSearchResults({
           })}
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4">
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4"
+        style={bottomInsetPx > 0 ? { paddingBottom: `${bottomInsetPx + 16}px` } : undefined}
+      >
         {loading ? null : !query ? (
           <div className="py-8 text-sm text-[var(--player-text-muted)]">Start typing to search your library.</div>
         ) : !visible.total ? (

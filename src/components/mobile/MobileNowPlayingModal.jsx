@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { formatClock } from '../../utils/playerTime';
 import { formatMusicalNumberForDisplay } from '../../utils/naming';
+import { useVisualViewportInset } from '../../hooks/useVisualViewportInset';
 import { PLAYER_LOOP_MODES } from '../../types/player';
 import {
   ADVANCED_MIX_PRACTICE_FOCUS_STEPS,
@@ -341,6 +342,7 @@ export function MobileNowPlayingModal({
   practicePanRange = 100,
   onSetPracticePanRange,
   onTogglePracticePanRange,
+  practiceControlsEnabled = false,
   hasRealtimeMetronome = false,
   metronomeVolume = 80,
   onSetMetronomeVolume,
@@ -364,10 +366,23 @@ export function MobileNowPlayingModal({
   const [pulsingKind, setPulsingKind] = useState(null);
   const [mobileEdit, setMobileEdit] = useState(null);
   const [isScrolled, setIsScrolled] = useState(false);
+  const editKeyboardInset = useVisualViewportInset(Boolean(isOpen && mobileEdit));
 
   useEffect(() => {
-    if (!isOpen) setIsScrolled(false);
+    if (!isOpen) {
+      setIsScrolled(false);
+      setMobileEdit(null);
+    }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!mobileEdit) return;
+    if (mobileEdit.kind === 'metronome' && !hasRealtimeMetronome) {
+      setMobileEdit(null);
+    } else if ((mobileEdit.kind === 'focus' || mobileEdit.kind === 'pan') && !practiceControlsEnabled) {
+      setMobileEdit(null);
+    }
+  }, [hasRealtimeMetronome, mobileEdit, practiceControlsEnabled]);
 
   const canOpenTrackActions = Boolean(isOpen && activeQueueItem && typeof onOpenTrackActions === 'function');
   const { handlers: titleLongPressHandlers, isPressing: isTitlePressing } = useLongPress(
@@ -676,7 +691,14 @@ export function MobileNowPlayingModal({
           if (next !== isScrolled) setIsScrolled(next);
         }}
       >
-      <div className="player-hero-surface px-5 pt-2.5 pb-[calc(4rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] space-y-5 max-w-lg mx-auto w-full" style={{ backgroundSize: '100% 240px', backgroundRepeat: 'no-repeat' }}>
+      <div
+        className="player-hero-surface px-5 pt-2.5 pb-[calc(4rem+max(env(safe-area-inset-bottom,0px),var(--apollo-safe-bottom,0px)))] space-y-5 max-w-lg mx-auto w-full"
+        style={{
+          backgroundSize: '100% 240px',
+          backgroundRepeat: 'no-repeat',
+          paddingBottom: editKeyboardInset > 0 ? `calc(4rem + ${editKeyboardInset}px)` : undefined,
+        }}
+      >
         {/* ============================================================ */}
         {/* 1. TOP FOLD: Track Title, Scrubber, Media Transport          */}
         {/* ============================================================ */}
@@ -850,71 +872,75 @@ export function MobileNowPlayingModal({
             </MobileSliderControl>
           )}
 
-          <MobileSliderControl
-            divider={hasRealtimeMetronome}
-            kind="focus"
-            label="Practice Focus"
-            readout={focusLabel}
-            isDragging={draggingKind === 'focus'}
-            isPulsing={pulsingKind === 'focus'}
-            isEditing={mobileEdit?.kind === 'focus'}
-            editText={mobileEdit?.text ?? ''}
-            onStartEdit={() => openMobileEdit('focus', focusLabel)}
-            onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
-            onCommitEdit={commitMobileEdit}
-            onCancelEdit={() => setMobileEdit(null)}
-            icon={FocusIcon}
-            iconLabel="Cycle practice focus"
-            onIconClick={handleFocusIconClick}
-          >
-            <PracticeFocusSlider
-              touch
-              valueIndex={clampedFocusIdx}
-              onChangeIndex={(idx) => onSetPracticeFocusControl?.(idx)}
-              onDragStateChange={(dragging) => handleSliderDragChange('focus', dragging)}
-              ariaLabel="Practice Focus"
-              inputAriaLabel="Practice Focus Slider"
-              className="w-full -my-1.5"
-            />
-          </MobileSliderControl>
+          {practiceControlsEnabled && (
+            <>
+              <MobileSliderControl
+                divider={hasRealtimeMetronome}
+                kind="focus"
+                label="Practice Focus"
+                readout={focusLabel}
+                isDragging={draggingKind === 'focus'}
+                isPulsing={pulsingKind === 'focus'}
+                isEditing={mobileEdit?.kind === 'focus'}
+                editText={mobileEdit?.text ?? ''}
+                onStartEdit={() => openMobileEdit('focus', focusLabel)}
+                onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
+                onCommitEdit={commitMobileEdit}
+                onCancelEdit={() => setMobileEdit(null)}
+                icon={FocusIcon}
+                iconLabel="Cycle practice focus"
+                onIconClick={handleFocusIconClick}
+              >
+                <PracticeFocusSlider
+                  touch
+                  valueIndex={clampedFocusIdx}
+                  onChangeIndex={(idx) => onSetPracticeFocusControl?.(idx)}
+                  onDragStateChange={(dragging) => handleSliderDragChange('focus', dragging)}
+                  ariaLabel="Practice Focus"
+                  inputAriaLabel="Practice Focus Slider"
+                  className="w-full -my-1.5"
+                />
+              </MobileSliderControl>
+
+              <MobileSliderControl
+                divider
+                kind="pan"
+                label="Practice Pan"
+                readout={formatPercentValue(clampedPan, { fixed: panControlDisabled, max: 200 })}
+                muted={panControlDisabled}
+                disabled={panControlDisabled}
+                isDragging={draggingKind === 'pan'}
+                isPulsing={pulsingKind === 'pan'}
+                isEditing={mobileEdit?.kind === 'pan'}
+                editText={mobileEdit?.text ?? ''}
+                onStartEdit={() => openMobileEdit('pan', formatPercentValue(clampedPan, { max: 200 }))}
+                onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
+                onCommitEdit={commitMobileEdit}
+                onCancelEdit={() => setMobileEdit(null)}
+                icon={ChevronsLeftRightEllipsis}
+                iconLabel="Jump practice pan to extreme"
+                onIconClick={handlePanIconClick}
+              >
+                <PlayerRangeSlider
+                  touch
+                  min={0}
+                  max={200}
+                  step={5}
+                  value={clampedPan}
+                  percent={panPct}
+                  disabled={panControlDisabled}
+                  secondaryDotPercent={panControlDisabled ? null : panFocusAxisPct}
+                  onChange={(e) => onSetPracticePanRange?.(Number(e.target.value))}
+                  onDragStateChange={(dragging) => handleSliderDragChange('pan', dragging)}
+                  ariaLabel="Practice Pan Range Slider"
+                  className="w-full h-6"
+                />
+              </MobileSliderControl>
+            </>
+          )}
 
           <MobileSliderControl
-            divider
-            kind="pan"
-            label="Practice Pan"
-            readout={formatPercentValue(clampedPan, { fixed: panControlDisabled, max: 200 })}
-            muted={panControlDisabled}
-            disabled={panControlDisabled}
-            isDragging={draggingKind === 'pan'}
-            isPulsing={pulsingKind === 'pan'}
-            isEditing={mobileEdit?.kind === 'pan'}
-            editText={mobileEdit?.text ?? ''}
-            onStartEdit={() => openMobileEdit('pan', formatPercentValue(clampedPan, { max: 200 }))}
-            onEditChange={(text) => setMobileEdit((prev) => (prev ? { ...prev, text } : prev))}
-            onCommitEdit={commitMobileEdit}
-            onCancelEdit={() => setMobileEdit(null)}
-            icon={ChevronsLeftRightEllipsis}
-            iconLabel="Jump practice pan to extreme"
-            onIconClick={handlePanIconClick}
-          >
-            <PlayerRangeSlider
-              touch
-              min={0}
-              max={200}
-              step={5}
-              value={clampedPan}
-              percent={panPct}
-              disabled={panControlDisabled}
-              secondaryDotPercent={panControlDisabled ? null : panFocusAxisPct}
-              onChange={(e) => onSetPracticePanRange?.(Number(e.target.value))}
-              onDragStateChange={(dragging) => handleSliderDragChange('pan', dragging)}
-              ariaLabel="Practice Pan Range Slider"
-              className="w-full h-6"
-            />
-          </MobileSliderControl>
-
-          <MobileSliderControl
-            divider
+            divider={hasRealtimeMetronome || practiceControlsEnabled}
             kind="speed"
             label="Playback Speed"
             readout={formatPlaybackSpeedDisplay(playbackSpeed)}

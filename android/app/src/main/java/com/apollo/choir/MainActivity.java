@@ -37,6 +37,7 @@ public class MainActivity extends BridgeActivity {
     private float safeBottomDp = 0f;
     private float safeLeftDp = 0f;
     private float safeRightDp = 0f;
+    private float imeBottomDp = 0f;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -119,24 +120,30 @@ public class MainActivity extends BridgeActivity {
             boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
 
             if (contentView != null) {
-                // Keep top/left/right and resting bottom truly edge-to-edge; lift only for the soft keyboard
-                contentView.setPadding(0, 0, 0, imeVisible ? imeInsets.bottom : 0);
+                // Keep the WebView full-screen even when the soft keyboard is open so bottom
+                // navigation and the mini player stay anchored beneath the keyboard overlay.
+                // Bottom sheets read --apollo-ime-bottom / apollo:ime-inset-change to lift themselves.
+                contentView.setPadding(0, 0, 0, 0);
             }
 
             float density = Math.max(1f, getResources().getDisplayMetrics().density);
             safeTopDp = systemAndCutout.top / density;
-            safeBottomDp = imeVisible ? 0f : (systemAndCutout.bottom / density);
+            safeBottomDp = systemAndCutout.bottom / density;
             safeLeftDp = systemAndCutout.left / density;
             safeRightDp = systemAndCutout.right / density;
+            imeBottomDp = imeVisible ? Math.max(0f, imeInsets.bottom / density) : 0f;
 
             if (this.bridge != null && this.bridge.getWebView() != null) {
                 injectSafeAreaCssInsets(this.bridge.getWebView());
             }
 
-            // Return zeroed system bar insets instead of CONSUMED so Chromium keeps dispatching inset updates
+            // Return zeroed system bar and IME insets instead of CONSUMED so Chromium keeps
+            // dispatching inset updates without shrinking the WebView layout viewport for the keyboard.
             return new WindowInsetsCompat.Builder(windowInsets)
                 .setInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                    WindowInsetsCompat.Type.systemBars()
+                        | WindowInsetsCompat.Type.displayCutout()
+                        | WindowInsetsCompat.Type.ime(),
                     Insets.NONE
                 )
                 .build();
@@ -156,11 +163,19 @@ public class MainActivity extends BridgeActivity {
             "r.style.setProperty('--apollo-safe-top','%.2fpx');" +
             "r.style.setProperty('--apollo-safe-bottom','%.2fpx');" +
             "r.style.setProperty('--apollo-safe-left','%.2fpx');" +
-            "r.style.setProperty('--apollo-safe-right','%.2fpx');})();",
+            "r.style.setProperty('--apollo-safe-right','%.2fpx');" +
+            "r.style.setProperty('--apollo-ime-bottom','%.2fpx');" +
+            "var prev=window.__apolloImeBottomPx;" +
+            "window.__apolloImeBottomPx=%.2f;" +
+            "if(prev!==window.__apolloImeBottomPx){" +
+            "window.dispatchEvent(new CustomEvent('apollo:ime-inset-change',{detail:{bottom:window.__apolloImeBottomPx}}));" +
+            "}})();",
             safeTopDp,
             safeBottomDp,
             safeLeftDp,
-            safeRightDp
+            safeRightDp,
+            imeBottomDp,
+            imeBottomDp
         );
         webView.post(() -> webView.evaluateJavascript(js, null));
     }

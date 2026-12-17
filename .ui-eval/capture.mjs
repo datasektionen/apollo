@@ -821,9 +821,9 @@ async function installApiMocks(page, fixtures) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          version: '0.4.1',
+          version: '0.4.2',
           minSupportedVersion: '0.4.0',
-          minSupportedNativeBuild: 5,
+          minSupportedNativeBuild: 6,
           apkUrl: '/apollo.apk',
           releaseNotes: '',
           serverTime: '2026-11-19T18:00:00Z',

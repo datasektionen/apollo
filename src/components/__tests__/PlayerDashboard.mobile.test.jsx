@@ -5,6 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import PlayerDashboard from '../PlayerDashboard';
 import * as useIsMobileModule from '../../hooks/useIsMobile';
 import * as serverApiModule from '../../lib/serverApi';
+import { resolvePlayerProjectSnapshot } from '../../lib/playerSnapshotCache';
 import { audioManager } from '../../lib/audioManager';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -221,5 +222,146 @@ describe('PlayerDashboard mobile layout detection', () => {
 
     // audioManager.play should be invoked
     expect(audioManager.play).toHaveBeenCalled();
+  });
+
+  it('shows only usable Controls in mobile Now Playing based on highlighted tracks and metronome presence', async () => {
+    vi.spyOn(useIsMobileModule, 'useIsMobile').mockReturnValue(true);
+
+    const snapshotWithPianoAndClick = {
+      durationMs: 180000,
+      tracks: [
+        {
+          id: 't-piano',
+          name: 'Piano',
+          role: 'instrument',
+          volume: 100,
+          pan: 0,
+          muted: false,
+          soloed: false,
+          clips: [{ id: 'c1', blobId: 'b1', timelineStartMs: 0, cropStartMs: 0, cropEndMs: 180000 }],
+        },
+        {
+          id: 't-click',
+          name: 'Click',
+          role: 'metronome',
+          volume: 100,
+          pan: 0,
+          muted: true,
+          soloed: false,
+          clips: [{ id: 'c2', blobId: 'b2', timelineStartMs: 0, cropStartMs: 0, cropEndMs: 180000 }],
+        },
+      ],
+    };
+
+    const snapshotNoClick = {
+      durationMs: 180000,
+      tracks: [snapshotWithPianoAndClick.tracks[0]],
+    };
+
+    serverApiModule.fetchPlayerMyDevice.mockResolvedValue({
+      folders: [],
+      playlists: [],
+      playlistItemsByPlaylistId: {},
+      mixes: [
+        {
+          id: 'mix-adv-plain',
+          projectId: 'proj-1',
+          presetId: 'advanced_mix',
+          name: 'Plain Advanced Mix',
+          showId: 'show-1',
+          showName: 'Show One',
+          durationMs: 180000,
+          advancedMix: {
+            snapshot: snapshotNoClick,
+            focus: { highlightedTrackIds: [], highlightedGroupIds: [] },
+          },
+        },
+        {
+          id: 'mix-adv-hl',
+          projectId: 'proj-1',
+          presetId: 'advanced_mix',
+          name: 'Highlighted Advanced Mix',
+          showId: 'show-1',
+          showName: 'Show One',
+          durationMs: 180000,
+          advancedMix: {
+            snapshot: snapshotWithPianoAndClick,
+            focus: { highlightedTrackIds: ['t-piano'], highlightedGroupIds: [] },
+          },
+        },
+      ],
+    });
+
+    resolvePlayerProjectSnapshot.mockResolvedValue({
+      snapshot: snapshotNoClick,
+      latestSeq: 1,
+      reused: false,
+    });
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <PlayerDashboard
+            session={{ user: { id: 'u1', name: 'Test User' }, accessSummary: {} }}
+            onLogout={() => {}}
+          />
+        </MemoryRouter>
+      );
+    });
+
+    // 1. Play Tutti song (no metronome, no highlighted tracks)
+    const tuttiRow = Array.from(container.querySelectorAll('div[role="button"]'))
+      .find((el) => el.textContent.includes('Choir Opening Song'));
+    await act(async () => {
+      tuttiRow.click();
+    });
+
+    await act(async () => {
+      container.querySelector('[aria-label^="Now playing:"]').click();
+    });
+
+    expect(container.querySelector('input[aria-label="Metronome Volume Slider"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Practice Focus Slider"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Practice Pan Range Slider"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Playback Speed Slider"]')).not.toBeNull();
+
+    // Collapse Now Playing and switch to Your Library
+    await act(async () => {
+      container.querySelector('button[aria-label="Collapse player"]').click();
+    });
+    const libraryTabBtn = Array.from(container.querySelectorAll('nav button'))
+      .find((b) => b.textContent.includes('Your Library'));
+    await act(async () => {
+      libraryTabBtn.click();
+    });
+
+    // 2. Play Advanced Mix with 0 highlighted tracks & no metronome -> Practice Focus/Pan & Metronome stay hidden
+    const plainAdvRow = Array.from(container.querySelectorAll('div[role="button"]'))
+      .find((el) => el.textContent.includes('Plain Advanced Mix'));
+    await act(async () => {
+      plainAdvRow.click();
+    });
+    await act(async () => {
+      container.querySelector('[aria-label^="Now playing:"]').click();
+    });
+    expect(container.querySelector('input[aria-label="Metronome Volume Slider"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Practice Focus Slider"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Practice Pan Range Slider"]')).toBeNull();
+
+    // 3. Play Advanced Mix WITH highlighted track + metronome -> all 3 controls appear
+    await act(async () => {
+      container.querySelector('button[aria-label="Collapse player"]').click();
+    });
+    const hlAdvRow = Array.from(container.querySelectorAll('div[role="button"]'))
+      .find((el) => el.textContent.includes('Highlighted Advanced Mix'));
+    await act(async () => {
+      hlAdvRow.click();
+    });
+    await act(async () => {
+      container.querySelector('[aria-label^="Now playing:"]').click();
+    });
+    expect(container.querySelector('input[aria-label="Metronome Volume Slider"]')).not.toBeNull();
+    expect(container.querySelector('input[aria-label="Practice Focus Slider"]')).not.toBeNull();
+    expect(container.querySelector('input[aria-label="Practice Pan Range Slider"]')).not.toBeNull();
   });
 });

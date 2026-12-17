@@ -897,6 +897,47 @@ export function resolveAdvancedMixRealtimeTrackMix(project, focus, controls = nu
   };
 }
 
+/**
+ * Returns true if the given mix actually highlights at least one playable
+ * (non-metronome) track, meaning Practice Focus and Practice Pan controls
+ * will have an audible effect.
+ */
+export function hasHighlightedTracksForMix(snapshot, item) {
+  if (!item || typeof item !== 'object') return false;
+  const presetId = item.presetId;
+
+  if (isAdvancedMixPreset(presetId)) {
+    const advancedState = normalizeAdvancedMixState(item.advancedMix || {});
+    const effectiveSnapshot = advancedState.snapshot || snapshot;
+    if (effectiveSnapshot && Array.isArray(effectiveSnapshot.tracks)) {
+      const targetIds = expandAdvancedMixFocusTrackIds(effectiveSnapshot, advancedState.focus);
+      if (!targetIds.length) return false;
+      const context = getExportContext(effectiveSnapshot);
+      const practiceTrackIdSet = new Set(context.practiceTracks.map((track) => String(track.id)));
+      return targetIds.some((trackId) => practiceTrackIdSet.has(String(trackId)));
+    }
+    return (
+      advancedState.focus.highlightedTrackIds.length > 0
+      || advancedState.focus.highlightedGroupIds.length > 0
+    );
+  }
+
+  if (isPracticePresetId(presetId) || isGroupMixPresetId(presetId)) {
+    if (snapshot && Array.isArray(snapshot.tracks)) {
+      const editable = createEditableMixSource(snapshot, item);
+      const targetSnapshot = editable.snapshot || snapshot;
+      const targetIds = expandAdvancedMixFocusTrackIds(targetSnapshot, editable.focus);
+      if (!targetIds.length) return false;
+      const context = getExportContext(targetSnapshot);
+      const practiceTrackIdSet = new Set(context.practiceTracks.map((track) => String(track.id)));
+      return targetIds.some((trackId) => practiceTrackIdSet.has(String(trackId)));
+    }
+    return true;
+  }
+
+  return false;
+}
+
 function getRoleUnits(activeTracks, trackStateById, role) {
   const unitsById = new Map();
   for (const track of activeTracks) {

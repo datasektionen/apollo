@@ -117,6 +117,7 @@ import {
   createEditableMixSource,
   EXPORT_PRESETS,
   getLiveMixableTrackIds,
+  hasHighlightedTracksForMix,
   PRACTICE_REALTIME_MODES,
   isGroupMixPresetId,
   isPracticeOmittedPresetId,
@@ -744,6 +745,7 @@ function PlayerDashboard({
   const [practicePanRange, setPracticePanRange] = useState(DEFAULT_PLAYER_PLAYBACK_PREFERENCES.practicePanRange);
   const [practiceFocusControl, setPracticeFocusControl] = useState(DEFAULT_PLAYER_PLAYBACK_PREFERENCES.practiceFocusControl);
   const [hasRealtimeMetronome, setHasRealtimeMetronome] = useState(false);
+  const [hasRealtimeHighlightedTracks, setHasRealtimeHighlightedTracks] = useState(null);
   const [metronomeVolume, setMetronomeVolume] = useState(DEFAULT_PLAYER_PLAYBACK_PREFERENCES.metronomeVolume);
   const [playbackSpeed, setPlaybackSpeed] = useState(() => {
     const saved = readControlsSidebarSettings();
@@ -1800,6 +1802,7 @@ function PlayerDashboard({
     setCurrentPlaybackLyrics(null);
     setError('');
     setHasRealtimeMetronome(false);
+    setHasRealtimeHighlightedTracks(null);
     const generation = ++playGenerationRef.current;
     const isCancelled = () => playGenerationRef.current !== generation;
     const progressId = startLoadProgress({
@@ -1906,7 +1909,8 @@ function PlayerDashboard({
       setLocalPcmPersistPaused(true);
       audioManager.retainOnly?.(liveMixBlobIds);
       await ensureSnapshotAudioBuffers(playbackSnapshot, liveMixBlobIds, isCancelled);
-      setHasRealtimeMetronome(songHasMetronome);
+      setHasRealtimeMetronome(hasSnapshotMetronome(playbackSnapshot));
+      setHasRealtimeHighlightedTracks(hasHighlightedTracksForMix(playbackSnapshot, item));
 
       const realtimeControlOverrides = isGroupMixPresetId(item.presetId)
         ? createEditableMixSource(playbackSnapshot, item).controls
@@ -1967,6 +1971,7 @@ function PlayerDashboard({
       setCurrentPlaybackLyrics(null);
       setLyricsViewOpen(false);
       setHasRealtimeMetronome(false);
+      setHasRealtimeHighlightedTracks(null);
       setIsPlaying(false);
       setLocalPcmPersistPaused(false);
       setMediaSessionPlaybackState(false);
@@ -3288,9 +3293,9 @@ function PlayerDashboard({
   const practiceControlItem = realtimePlaybackRef.current?.item || currentPlaybackItem;
   const practiceControlsEnabled = Boolean(
     hasActiveSong && (
-      isPracticePresetId(practiceControlItem?.presetId)
-      || isAdvancedMixPreset(practiceControlItem?.presetId)
-      || isGroupMixPresetId(practiceControlItem?.presetId)
+      hasRealtimeHighlightedTracks !== null
+        ? hasRealtimeHighlightedTracks
+        : hasHighlightedTracksForMix(null, practiceControlItem)
     )
   );
   const metronomeControlsEnabled = Boolean(hasActiveSong && hasRealtimeMetronome);
@@ -4876,6 +4881,7 @@ function PlayerDashboard({
           practicePanRange={practicePanRange}
           onSetPracticePanRange={setPracticePanRange}
           onTogglePracticePanRange={handleTogglePracticePanRange}
+          practiceControlsEnabled={practiceControlsEnabled}
           hasRealtimeMetronome={hasRealtimeMetronome}
           metronomeVolume={metronomeVolume}
           onSetMetronomeVolume={setMetronomeVolume}

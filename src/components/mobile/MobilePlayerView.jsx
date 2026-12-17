@@ -85,6 +85,7 @@ export function MobilePlayerView({
   practicePanRange,
   onSetPracticePanRange,
   onTogglePracticePanRange,
+  practiceControlsEnabled = false,
   hasRealtimeMetronome,
   metronomeVolume,
   onSetMetronomeVolume,
@@ -873,8 +874,71 @@ export function MobilePlayerView({
     return primary;
   }, [homeMixes, tuttiMixes]);
 
+  // Belt-and-suspenders guard for older WebViews / mobile browsers that resize
+  // the layout viewport when the virtual keyboard opens on the Search tab:
+  // lock the shell height to the resting full-screen height so the mini player
+  // and bottom navigation stay anchored underneath the keyboard instead of
+  // jumping up above it.
+  const [searchInputFocused, setSearchInputFocused] = useState(false);
+  const restingViewportRef = useRef({
+    width: typeof window !== 'undefined' ? window.innerWidth : 0,
+    height: typeof window !== 'undefined' ? window.innerHeight : 0,
+  });
+  const [lockedShellHeightPx, setLockedShellHeightPx] = useState(null);
+  const [layoutKeyboardShrinkPx, setLayoutKeyboardShrinkPx] = useState(0);
+
+  useEffect(() => {
+    if (activeTab !== 'search') {
+      setSearchInputFocused(false);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    const syncViewportHeight = () => {
+      const w = Number(window.innerWidth) || 0;
+      const h = Number(window.innerHeight) || 0;
+      const prev = restingViewportRef.current;
+
+      if (w !== prev.width || prev.height <= 0) {
+        restingViewportRef.current = { width: w, height: h };
+        setLockedShellHeightPx(null);
+        setLayoutKeyboardShrinkPx(0);
+        return;
+      }
+
+      if (activeTab === 'search' && searchInputFocused) {
+        const shrink = prev.height - h;
+        if (shrink > 120) {
+          setLockedShellHeightPx(prev.height);
+          setLayoutKeyboardShrinkPx(shrink);
+          return;
+        }
+      }
+
+      if (h >= prev.height || !(activeTab === 'search' && searchInputFocused)) {
+        restingViewportRef.current = { width: w, height: h };
+        setLockedShellHeightPx(null);
+        setLayoutKeyboardShrinkPx(0);
+      }
+    };
+
+    syncViewportHeight();
+    window.addEventListener('resize', syncViewportHeight);
+    window.addEventListener('orientationchange', syncViewportHeight);
+    return () => {
+      window.removeEventListener('resize', syncViewportHeight);
+      window.removeEventListener('orientationchange', syncViewportHeight);
+    };
+  }, [activeTab, searchInputFocused]);
+
   return (
-    <div className="relative flex h-full w-full flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-hidden">
+    <div
+      data-mobile-player-shell="true"
+      className="relative flex h-full w-full flex-col bg-[var(--player-bg-canvas)] text-[var(--player-text-primary)] overflow-hidden"
+      style={lockedShellHeightPx ? { height: `${lockedShellHeightPx}px`, minHeight: `${lockedShellHeightPx}px` } : undefined}
+    >
       {/* Active Tab Screen */}
       <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {activeTab === 'home' && (
@@ -912,6 +976,8 @@ export function MobilePlayerView({
             onPlaySearchItem={onPlaySearchItem}
             onOpenUserMenu={handleOpenUserMenu}
             onItemLongPress={hasMobileActions ? handleOpenSearchItemActions : null}
+            onSearchFocusChange={setSearchInputFocused}
+            keyboardShrinkPx={layoutKeyboardShrinkPx}
           />
         )}
 
@@ -1057,6 +1123,7 @@ export function MobilePlayerView({
         practicePanRange={practicePanRange}
         onSetPracticePanRange={onSetPracticePanRange}
         onTogglePracticePanRange={onTogglePracticePanRange}
+        practiceControlsEnabled={practiceControlsEnabled}
         hasRealtimeMetronome={hasRealtimeMetronome}
         metronomeVolume={metronomeVolume}
         onSetMetronomeVolume={onSetMetronomeVolume}

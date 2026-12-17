@@ -18,6 +18,6 @@
   "android": {
     "allowMixedContent": true,
     "backgroundColor": "#050506",
-    "appendUserAgent": "ApolloAndroid/5"
+    "appendUserAgent": "ApolloAndroid/6"
   }
 }

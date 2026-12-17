@@ -32,6 +32,7 @@ export function MobileControlsDrawer({
   onSetPlaybackTranspose,
   practiceFocusControl = ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX,
   onSetPracticeFocusControl,
+  practiceControlsEnabled = false,
   hasRealtimeMetronome = false,
   metronomeVolume = 80,
   onSetMetronomeVolume,
@@ -152,45 +153,47 @@ export function MobileControlsDrawer({
           </div>
         )}
 
-        {/* Stem Practice Focus */}
-        <div className={`space-y-1.5 ${hasRealtimeMetronome ? 'border-t border-[var(--player-border-subtle)] pt-3.5' : ''}`}>
-          <div className="flex justify-between items-center text-xs font-semibold">
-            <span className="text-[var(--player-text-secondary)]">Practice Focus</span>
-            <span className="font-bold tabular-nums text-[var(--player-text-primary)]">
-              {formatFocusLabel(focusStep)}
-            </span>
+        {/* Stem Practice Focus (only for mixes with at least one highlighted track) */}
+        {practiceControlsEnabled && (
+          <div className={`space-y-1.5 ${hasRealtimeMetronome ? 'border-t border-[var(--player-border-subtle)] pt-3.5' : ''}`}>
+            <div className="flex justify-between items-center text-xs font-semibold">
+              <span className="text-[var(--player-text-secondary)]">Practice Focus</span>
+              <span className="font-bold tabular-nums text-[var(--player-text-primary)]">
+                {formatFocusLabel(focusStep)}
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof focusStep === 'number') {
+                    previousNumericFocusRef.current = clampedFocusIdx;
+                    onSetPracticeFocusControl?.(focusSteps.length - 1);
+                  } else if (focusStep === 'solo') {
+                    onSetPracticeFocusControl?.(0);
+                  } else {
+                    onSetPracticeFocusControl?.(previousNumericFocusRef.current ?? ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX);
+                  }
+                }}
+                aria-label="Cycle practice focus"
+                className="flex h-9 w-9 shrink-0 items-center justify-center text-[var(--player-text-secondary)] active:scale-95 transition-transform"
+              >
+                <FocusIcon size={18} />
+              </button>
+              <PracticeFocusSlider
+                touch
+                valueIndex={clampedFocusIdx}
+                onChangeIndex={(idx) => onSetPracticeFocusControl?.(idx)}
+                ariaLabel="Practice Focus"
+                inputAriaLabel="Practice Focus Slider"
+                className="flex-1"
+              />
+            </div>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof focusStep === 'number') {
-                  previousNumericFocusRef.current = clampedFocusIdx;
-                  onSetPracticeFocusControl?.(focusSteps.length - 1);
-                } else if (focusStep === 'solo') {
-                  onSetPracticeFocusControl?.(0);
-                } else {
-                  onSetPracticeFocusControl?.(previousNumericFocusRef.current ?? ADVANCED_MIX_PRACTICE_FOCUS_DEFAULT_INDEX);
-                }
-              }}
-              aria-label="Cycle practice focus"
-              className="flex h-9 w-9 shrink-0 items-center justify-center text-[var(--player-text-secondary)] active:scale-95 transition-transform"
-            >
-              <FocusIcon size={18} />
-            </button>
-            <PracticeFocusSlider
-              touch
-              valueIndex={clampedFocusIdx}
-              onChangeIndex={(idx) => onSetPracticeFocusControl?.(idx)}
-              ariaLabel="Practice Focus"
-              inputAriaLabel="Practice Focus Slider"
-              className="flex-1"
-            />
-          </div>
-        </div>
+        )}
 
         {/* Playback Speed */}
-        <div className="space-y-1.5 border-t border-[var(--player-border-subtle)] pt-3.5">
+        <div className={`space-y-1.5 ${(hasRealtimeMetronome || practiceControlsEnabled) ? 'border-t border-[var(--player-border-subtle)] pt-3.5' : ''}`}>
           <div className="flex justify-between items-center text-xs font-semibold">
             <span className="text-[var(--player-text-secondary)]">Playback Speed</span>
             <span className="font-bold tabular-nums text-[var(--player-text-primary)]">

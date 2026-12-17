@@ -2,8 +2,8 @@
  * Apollo Application Version and Build Information
  */
 
-export const APP_VERSION = '0.4.1';
-export const APP_BUILD_NUMBER = 5;
+export const APP_VERSION = '0.4.2';
+export const APP_BUILD_NUMBER = 6;
 export const APP_LEGACY_NATIVE_BUILD = 4;
 export const APP_RELEASE_DATE = '2026-12-17';
 

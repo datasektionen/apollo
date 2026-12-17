@@ -245,6 +245,7 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
           onSetPracticeFocusControl={() => {}}
           practicePanRange={100}
           onSetPracticePanRange={() => {}}
+          practiceControlsEnabled={true}
           currentPlaybackLyrics={{
             useSyncedLyrics: true,
             lines: [
@@ -655,6 +656,7 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
           onToggleSpeed={onToggleSpeed}
           practiceFocusControl={0}
           practicePanRange={100}
+          practiceControlsEnabled={true}
         />
       );
     });
@@ -698,5 +700,141 @@ describe('MobilePlayerView & Spotify-like UI Enhancements', () => {
     expect(onSetPlaybackSpeed).toHaveBeenCalledWith(0.85);
 
     vi.useRealTimers();
+  });
+
+  it('hides Practice Focus, Practice Pan, and Metronome in mobile Controls unless the active mix supports them', async () => {
+    // 1. Neither highlighted tracks nor metronome (e.g. Tutti song without metronome)
+    await act(async () => {
+      root.render(
+        <MobileNowPlayingModal
+          isOpen={true}
+          onClose={() => {}}
+          activeQueueItem={mockQueueItem}
+          isPlaying={true}
+          currentTimeSec={12}
+          durationSec={180}
+          practiceControlsEnabled={false}
+          hasRealtimeMetronome={false}
+          playbackSpeed={1}
+          playbackTranspose={0}
+        />
+      );
+    });
+
+    const controlsCard = container.querySelector('[data-mobile-controls-card="true"]');
+    expect(controlsCard).not.toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Metronome Volume Slider"]')).toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Practice Focus Slider"]')).toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Practice Pan Range Slider"]')).toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Playback Speed Slider"]')).not.toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Pitch Transpose Slider"]')).not.toBeNull();
+    // Playback Speed is the first control row so it should not render a top divider border
+    const speedReadout = controlsCard.querySelector('[data-mobile-control-readout="speed"]');
+    expect(speedReadout?.closest('.border-t')).toBeNull();
+
+    // 2. Metronome present, still no highlighted tracks
+    await act(async () => {
+      root.render(
+        <MobileNowPlayingModal
+          isOpen={true}
+          onClose={() => {}}
+          activeQueueItem={mockQueueItem}
+          isPlaying={true}
+          currentTimeSec={12}
+          durationSec={180}
+          practiceControlsEnabled={false}
+          hasRealtimeMetronome={true}
+          playbackSpeed={1}
+          playbackTranspose={0}
+        />
+      );
+    });
+    expect(controlsCard.querySelector('input[aria-label="Metronome Volume Slider"]')).not.toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Practice Focus Slider"]')).toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Practice Pan Range Slider"]')).toBeNull();
+
+    // 3. Highlighted tracks present, no metronome
+    await act(async () => {
+      root.render(
+        <MobileNowPlayingModal
+          isOpen={true}
+          onClose={() => {}}
+          activeQueueItem={mockQueueItem}
+          isPlaying={true}
+          currentTimeSec={12}
+          durationSec={180}
+          practiceControlsEnabled={true}
+          hasRealtimeMetronome={false}
+          playbackSpeed={1}
+          playbackTranspose={0}
+        />
+      );
+    });
+    expect(controlsCard.querySelector('input[aria-label="Metronome Volume Slider"]')).toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Practice Focus Slider"]')).not.toBeNull();
+    expect(controlsCard.querySelector('input[aria-label="Practice Pan Range Slider"]')).not.toBeNull();
+  });
+
+  it('keeps MobileMiniPlayer and bottom navigation anchored beneath the soft keyboard in Search tab and passes keyboard padding to results', async () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
+
+    try {
+      await act(async () => {
+        root.render(
+          <MobilePlayerView
+            session={{ user: { name: 'Alice' } }}
+            activeQueueItem={mockQueueItem}
+            isPlaying={true}
+            shows={[]}
+            playlists={[]}
+            folders={[]}
+            tuttiMixes={[mockQueueItem]}
+            initialSearchOpen={true}
+          />
+        );
+      });
+
+      const shell = container.querySelector('[data-mobile-player-shell="true"]');
+      const searchInput = container.querySelector('input[type="search"]');
+      expect(shell).not.toBeNull();
+      expect(searchInput).not.toBeNull();
+      // 16px (text-base) avoids iOS Safari auto-zoom on focus
+      expect(searchInput.className).toContain('text-base');
+
+      // Focus search input and simulate a host viewport shrink (e.g. older WebView keyboard open)
+      await act(async () => {
+        searchInput.focus();
+      });
+      await act(async () => {
+        Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 520 });
+        window.dispatchEvent(new Event('resize'));
+      });
+
+      // Shell remains locked at resting 844px so Mini Player & bottom nav stay anchored beneath the keyboard
+      expect(shell.style.height).toBe('844px');
+
+      // Blur search input + keyboard closes -> height lock releases cleanly
+      await act(async () => {
+        searchInput.blur();
+        Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(shell.style.height).toBe('');
+
+      // Native Android IME overlay event still delivers padding to search results scroll area
+      await act(async () => {
+        window.__apolloImeBottomPx = 300;
+        window.dispatchEvent(new CustomEvent('apollo:ime-inset-change', { detail: { bottom: 300 } }));
+      });
+      const resultsScroll = container.querySelector('[data-mobile-search-results="true"] .overflow-y-auto');
+      expect(resultsScroll?.style.paddingBottom).toBe('252px');
+    } finally {
+      delete window.__apolloImeBottomPx;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: origHeight });
+    }
   });
 });

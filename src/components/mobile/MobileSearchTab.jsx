@@ -1,6 +1,7 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Search, X, CircleUserRound } from 'lucide-react';
 import { PlayerSearchResults } from '../PlayerSearch';
+import { useVisualViewportInset } from '../../hooks/useVisualViewportInset';
 
 export function MobileSearchTab({
   loading = false,
@@ -18,9 +19,22 @@ export function MobileSearchTab({
   onPlaySearchItem,
   onOpenUserMenu,
   onItemLongPress = null,
+  onSearchFocusChange = null,
+  keyboardShrinkPx = 0,
 }) {
   const inputRef = useRef(null);
   const safeSearchDraft = searchDraft || '';
+  const keyboardInset = useVisualViewportInset(true);
+  const effectiveKeyboardInset = Math.max(keyboardInset, Number(keyboardShrinkPx) || 0);
+  // Mini-player + bottom navigation sit below <main>; add only the extra height needed
+  // for search results to scroll cleanly above an overlaid soft keyboard.
+  const resultsBottomInsetPx = effectiveKeyboardInset > 0
+    ? Math.max(0, effectiveKeyboardInset - 64)
+    : 0;
+
+  useEffect(() => () => {
+    onSearchFocusChange?.(false);
+  }, [onSearchFocusChange]);
 
   const commitSearch = () => {
     inputRef.current?.blur();
@@ -61,6 +75,8 @@ export function MobileSearchTab({
             autoComplete="off"
             spellCheck={false}
             value={safeSearchDraft}
+            onFocus={() => onSearchFocusChange?.(true)}
+            onBlur={() => onSearchFocusChange?.(false)}
             onChange={(e) => onSearchDraftChange?.(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.keyCode === 13) {
@@ -71,7 +87,7 @@ export function MobileSearchTab({
               }
             }}
             placeholder="What do you want to play?"
-            className="w-full h-11 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] text-[var(--player-text-primary)] pl-11 pr-10 text-sm font-medium placeholder:text-[var(--player-text-muted)] focus:outline-none focus:border-[var(--player-accent-border)] focus:ring-1 focus:ring-[var(--player-focus-ring)]"
+            className="w-full h-11 rounded-full border border-[var(--player-border-default)] bg-[var(--player-bg-popover)] text-[var(--player-text-primary)] pl-11 pr-10 text-base font-medium placeholder:text-[var(--player-text-muted)] focus:outline-none focus:border-[var(--player-accent-border)] focus:ring-1 focus:ring-[var(--player-focus-ring)]"
           />
           {safeSearchDraft ? (
             <button
@@ -102,6 +118,7 @@ export function MobileSearchTab({
           focusedCreditId={focusedSearchCreditId}
           onFocusedCreditChange={onFocusedCreditChange}
           onTypeChange={onSearchTypeChange}
+          bottomInsetPx={resultsBottomInsetPx}
           onSelect={(item) => {
             inputRef.current?.blur();
             onSelectSearchItem?.(item);
