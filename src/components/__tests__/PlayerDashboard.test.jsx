@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlayerDashboard from '../PlayerDashboard';
 import { fetchPlayerMyDevice, fetchPlayerTuttiMixes } from '../../lib/serverApi';
 import { audioManager } from '../../lib/audioManager';
+import { setLocalPcmPersistPaused } from '../../lib/loadStemAudio';
+import { resolvePlayerProjectSnapshot } from '../../lib/playerSnapshotCache';
 import { PLAYER_COLLECTION_TYPES } from '../../types/player';
 import { readLastPlayedState, writeLastPlayedState } from '../../utils/playerLastPlayed';
 
@@ -79,6 +81,7 @@ vi.mock('../../lib/loadStemAudio', () => ({
     audioBuffers: new Map(),
     failedBlobIds: [],
   })),
+  setLocalPcmPersistPaused: vi.fn(),
   createStaleAudioLoadError: () => {
     const error = new Error('StaleAudioLoad');
     error.name = 'StaleAudioLoad';
@@ -112,6 +115,11 @@ vi.mock('../../lib/audioManager', () => ({
     setOutputDevice: vi.fn(async () => {}),
     getAudioContext: vi.fn(() => ({ destination: {} })),
     subscribePlaybackInterrupted: vi.fn(() => () => {}),
+    subscribePlaybackStarted: vi.fn(() => () => {}),
+    setStretchPreload: vi.fn(),
+    setWaveformTrackingEnabled: vi.fn(),
+    retainOnly: vi.fn(() => 0),
+    ensureStretchNode: vi.fn(async () => null),
   },
 }));
 
@@ -142,6 +150,13 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
     audioManager.resume.mockClear();
     audioManager.pause.mockClear();
     audioManager.stop.mockClear();
+    audioManager.updateTrackMix.mockClear();
+    audioManager.setStretchPreload.mockClear();
+    audioManager.setWaveformTrackingEnabled.mockClear();
+    audioManager.retainOnly.mockClear();
+    audioManager.subscribePlaybackStarted.mockClear();
+    audioManager.ensureStretchNode.mockClear();
+    setLocalPcmPersistPaused.mockClear();
     audioManager.isPlaying = false;
     audioManager.audioContext = { state: 'running' };
     audioManager.getCurrentTime.mockReturnValue(0);
@@ -1074,5 +1089,89 @@ describe('PlayerDashboard - Settings and Lyrics View Priority', () => {
         myMixes: [],
       });
     }
+  });
+
+  it('disables eager worklet/waveform overhead on mount, evicts old stems, pauses local PCM persist during playback, and re-applies mix after AudioContext recreate', async () => {
+    let playbackStartedListener = null;
+    audioManager.subscribePlaybackStarted.mockImplementation((cb) => {
+      playbackStartedListener = cb;
+      return () => {
+        if (playbackStartedListener === cb) playbackStartedListener = null;
+      };
+    });
+
+    const snapshotWithTrack = {
+      durationMs: 30000,
+      tracks: [
+        {
+          id: 'track-choir-1',
+          name: 'Soprano',
+          role: 'choir',
+          volume: 100,
+          pan: 0,
+          muted: false,
+          soloed: false,
+          clips: [{ id: 'c1', blobId: 'blob-soprano-1', timelineStartMs: 0, cropStartMs: 0, cropEndMs: 30000 }],
+        },
+        {
+          id: 'track-metro-1',
+          name: 'Click',
+          role: 'metronome',
+          volume: 100,
+          pan: 0,
+          muted: false,
+          soloed: false,
+          clips: [{ id: 'c2', blobId: 'blob-metro-1', timelineStartMs: 0, cropStartMs: 0, cropEndMs: 30000 }],
+        },
+      ],
+      lyrics: { useSyncedLyrics: false, lines: [] },
+    };
+    resolvePlayerProjectSnapshot.mockResolvedValueOnce({
+      snapshot: snapshotWithTrack,
+      latestSeq: 1,
+      reused: false,
+    });
+
+    await act(async () => {
+      view = render(
+        <PlayerDashboard
+          session={session}
+          onLogout={vi.fn()}
+          onSwitchToDawDashboard={vi.fn()}
+        />
+      );
+    });
+
+    // Mount configures Player mode for native C++ rendering & no waveform extraction
+    expect(audioManager.setStretchPreload).toHaveBeenCalledWith(false);
+    expect(audioManager.setWaveformTrackingEnabled).toHaveBeenCalledWith(false);
+
+    const songRow = Array.from(view.container.querySelectorAll('div')).find(
+      (el) => el.textContent.includes('Song with Lyrics') && el.className.includes('grid-cols-')
+    );
+    expect(songRow).toBeTruthy();
+
+    await act(async () => {
+      songRow.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+
+    // Playing a song evicts unrelated stems and pauses background IndexedDB PCM writes
+    expect(audioManager.retainOnly).toHaveBeenCalledWith(['blob-soprano-1', 'blob-metro-1']);
+    expect(setLocalPcmPersistPaused).toHaveBeenCalledWith(true);
+
+    // Simulating an AudioContext recreate re-applies the active Player realtime mix
+    audioManager.updateTrackMix.mockClear();
+    expect(typeof playbackStartedListener).toBe('function');
+    await act(async () => {
+      playbackStartedListener({ reason: 'recreate', contextTime: 10, timelineMs: 1500 });
+    });
+    expect(audioManager.updateTrackMix).toHaveBeenCalled();
+
+    // Unmount restores DAW defaults and unpauses local PCM persistence
+    view.unmount();
+    view = null;
+    expect(setLocalPcmPersistPaused).toHaveBeenLastCalledWith(false);
+    expect(audioManager.setStretchPreload).toHaveBeenLastCalledWith(true);
+    expect(audioManager.setWaveformTrackingEnabled).toHaveBeenLastCalledWith(true);
   });
 });

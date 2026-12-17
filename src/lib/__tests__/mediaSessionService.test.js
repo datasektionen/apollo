@@ -250,3 +250,97 @@ describe('MediaSession API & Mobile Background Audio Service', () => {
     expect(playSpy).toHaveBeenCalled();
   });
 });
+
+describe('Native Android MediaSession bridge throttling', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.doUnmock('@capacitor/core');
+    vi.resetModules();
+  });
+
+  it('extrapolates continuous playback without spamming ApolloMedia.setPlaybackState, and sends real seeks and rate changes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    vi.resetModules();
+
+    const setPlaybackStateMock = vi.fn(() => Promise.resolve());
+    const setMetadataMock = vi.fn(() => Promise.resolve());
+    const clearMock = vi.fn(() => Promise.resolve());
+
+    vi.doMock('@capacitor/core', () => ({
+      Capacitor: { isNativePlatform: () => true },
+      registerPlugin: () => ({
+        setPlaybackState: setPlaybackStateMock,
+        setMetadata: setMetadataMock,
+        clear: clearMock,
+        addListener: vi.fn(),
+      }),
+    }));
+
+    const nativeService = await import('../mediaSessionService');
+    nativeService.clearMediaSession();
+    setPlaybackStateMock.mockClear();
+
+    // Start playing at t = 0s
+    nativeService.setMediaSessionPlaybackState(true, 0);
+    expect(setPlaybackStateMock).toHaveBeenCalledTimes(1);
+    expect(setPlaybackStateMock).toHaveBeenLastCalledWith({
+      state: 'playing',
+      position: 0,
+      playbackRate: 1.0,
+    });
+    setPlaybackStateMock.mockClear();
+
+    // Normal continuous playback ticks across 6 seconds at 1.0x -> zero bridge spam
+    for (let sec = 1; sec <= 6; sec += 1) {
+      vi.advanceTimersByTime(1000);
+      nativeService.updateMediaSessionPositionState({
+        durationSec: 180,
+        positionSec: sec,
+        playbackRate: 1.0,
+      });
+    }
+    expect(setPlaybackStateMock).not.toHaveBeenCalled();
+
+    // Genuine seek jump from ~6s to 45s -> immediately syncs bridge
+    vi.advanceTimersByTime(1000);
+    nativeService.updateMediaSessionPositionState({
+      durationSec: 180,
+      positionSec: 45,
+      playbackRate: 1.0,
+    });
+    expect(setPlaybackStateMock).toHaveBeenCalledTimes(1);
+    expect(setPlaybackStateMock).toHaveBeenLastCalledWith({
+      state: 'playing',
+      position: 45,
+      playbackRate: 1.0,
+    });
+    setPlaybackStateMock.mockClear();
+
+    // Playback rate change to 0.85x -> immediately syncs bridge with updated playbackRate
+    vi.advanceTimersByTime(1000);
+    nativeService.updateMediaSessionPositionState({
+      durationSec: 180,
+      positionSec: 46,
+      playbackRate: 0.85,
+    });
+    expect(setPlaybackStateMock).toHaveBeenCalledTimes(1);
+    expect(setPlaybackStateMock).toHaveBeenLastCalledWith({
+      state: 'playing',
+      position: 46,
+      playbackRate: 0.85,
+    });
+    setPlaybackStateMock.mockClear();
+
+    // Continuous playback at 0.85x (3s wall time -> ~2.55s timeline) -> zero bridge spam
+    vi.advanceTimersByTime(3000);
+    nativeService.updateMediaSessionPositionState({
+      durationSec: 180,
+      positionSec: 46 + (3 * 0.85),
+      playbackRate: 0.85,
+    });
+    expect(setPlaybackStateMock).not.toHaveBeenCalled();
+
+    nativeService.clearMediaSession();
+  });
+});

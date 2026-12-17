@@ -22,7 +22,15 @@ export default function UpdateNotificationModal() {
 
   const isNative = isNativePlatform();
   const isStandalone = isStandaloneApp();
-  const { isForceUpdate, isNativeUpdateRequired, clientVersion, serverVersion, apkUrl, releaseNotes } = versionState;
+  const {
+    isForceUpdate,
+    isNativeUpdateRequired,
+    clientVersion,
+    clientBuild,
+    serverVersion,
+    apkUrl,
+    releaseNotes,
+  } = versionState;
 
   // On regular web browsers, do not show soft update notifications.
   // Web visitors should never see "Update Available: ready to install";
@@ -35,6 +43,9 @@ export default function UpdateNotificationModal() {
     setIsUpdating(true);
     try {
       await applyUpdate();
+      if (isNativeUpdateRequired) {
+        setTimeout(() => setIsUpdating(false), 2500);
+      }
     } catch (err) {
       console.error('[Update] Update execution failed:', err);
       setIsUpdating(false);
@@ -65,7 +76,15 @@ export default function UpdateNotificationModal() {
           </h2>
 
           <p className="text-sm text-[var(--player-text-secondary)] mb-4 leading-relaxed">
-            Your current client version (<span className="font-mono text-[var(--player-accent-text)]">v{clientVersion}</span>) is outdated and no longer supported. Please update to <span className="font-mono text-[var(--player-success)]">v{serverVersion}</span> to continue using Apollo.
+            {isNativeUpdateRequired ? (
+              <>
+                Your installed Android app (<span className="font-mono text-[var(--player-accent-text)]">build {clientBuild}</span>) needs a native update. Please install Apollo <span className="font-mono text-[var(--player-success)]">v{serverVersion}</span> to continue.
+              </>
+            ) : (
+              <>
+                Your current client version (<span className="font-mono text-[var(--player-accent-text)]">v{clientVersion}</span>) is outdated and no longer supported. Please update to <span className="font-mono text-[var(--player-success)]">v{serverVersion}</span> to continue using Apollo.
+              </>
+            )}
           </p>
 
           {releaseNotes ? (

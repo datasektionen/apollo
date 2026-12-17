@@ -92,6 +92,7 @@ vi.mock('../../lib/loadStemAudio', () => ({
     audioBuffers: new Map(),
     failedBlobIds: [],
   })),
+  setLocalPcmPersistPaused: vi.fn(),
   createStaleAudioLoadError: () => {
     const error = new Error('StaleAudioLoad');
     error.name = 'StaleAudioLoad';

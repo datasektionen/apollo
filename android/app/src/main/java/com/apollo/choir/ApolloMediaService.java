@@ -42,6 +42,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -64,6 +66,7 @@ public class ApolloMediaService extends Service {
     public static final String ACTION_DISMISS = "com.apollo.choir.ACTION_DISMISS";
 
     public static final long PAUSE_TIMEOUT_MS = 10 * 60 * 1000L; // 10 minutes, same as Spotify
+    private static final long DEVICE_CONNECT_DEBOUNCE_MS = 750L;
 
     public static final String EXTRA_TITLE = "extra_title";
     public static final String EXTRA_ARTIST = "extra_artist";
@@ -97,12 +100,23 @@ public class ApolloMediaService extends Service {
     private boolean isBecomingNoisyRegistered = false;
     private AudioDeviceCallback audioDeviceCallback;
     private boolean isAudioDeviceCallbackRegistered = false;
+    private final Set<Integer> knownOutputDeviceIds = new HashSet<>();
+    private final Handler deviceCallbackHandler = new Handler(Looper.getMainLooper());
+    private final Runnable debouncedDeviceConnectedRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (eventListener != null) {
+                eventListener.onDeviceConnected();
+            }
+        }
+    };
 
     private boolean isAudioHeadsetOrBluetooth(AudioDeviceInfo device) {
         if (device == null || !device.isSink()) return false;
         int type = device.getType();
+        // Exclude TYPE_BLUETOOTH_SCO: voice/assistant SCO links transiently appear/disappear
+        // and should not trigger media AudioContext recreation or auto-pause.
         return type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-               type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                type == AudioDeviceInfo.TYPE_USB_HEADSET ||
@@ -226,36 +240,58 @@ public class ApolloMediaService extends Service {
             }
             if (audioManagerSystem != null) {
                 try {
+                    // Snapshot already-connected output devices before registering so Android's
+                    // immediate initial onAudioDevicesAdded() callback does not fire a fake
+                    // mid-song device-connected recreate right after playback starts.
+                    knownOutputDeviceIds.clear();
+                    AudioDeviceInfo[] existingOutputs = audioManagerSystem.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                    if (existingOutputs != null) {
+                        for (AudioDeviceInfo device : existingOutputs) {
+                            if (isAudioHeadsetOrBluetooth(device)) {
+                                knownOutputDeviceIds.add(device.getId());
+                            }
+                        }
+                    }
+
                     audioDeviceCallback = new AudioDeviceCallback() {
                         @Override
                         public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
                             if (addedDevices == null) return;
+                            boolean newOutputConnected = false;
                             for (AudioDeviceInfo device : addedDevices) {
                                 if (isAudioHeadsetOrBluetooth(device)) {
-                                    Log.d(TAG, "Audio device connected (type=" + device.getType() + "), notifying JS to rebind AudioContext");
-                                    if (eventListener != null) {
-                                        eventListener.onDeviceConnected();
+                                    if (knownOutputDeviceIds.add(device.getId())) {
+                                        newOutputConnected = true;
+                                        Log.d(TAG, "New audio output connected (id=" + device.getId() + ", type=" + device.getType() + ")");
                                     }
-                                    break;
                                 }
+                            }
+                            if (newOutputConnected && eventListener != null) {
+                                deviceCallbackHandler.removeCallbacks(debouncedDeviceConnectedRunnable);
+                                deviceCallbackHandler.postDelayed(debouncedDeviceConnectedRunnable, DEVICE_CONNECT_DEBOUNCE_MS);
                             }
                         }
 
                         @Override
                         public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
                             if (removedDevices == null) return;
+                            boolean removedKnownOutput = false;
                             for (AudioDeviceInfo device : removedDevices) {
                                 if (isAudioHeadsetOrBluetooth(device)) {
-                                    Log.d(TAG, "Audio device disconnected (type=" + device.getType() + "), auto-pausing Apollo");
-                                    pauseInternal();
-                                    break;
+                                    knownOutputDeviceIds.remove(device.getId());
+                                    removedKnownOutput = true;
+                                    Log.d(TAG, "Audio output disconnected (id=" + device.getId() + ", type=" + device.getType() + "), auto-pausing Apollo");
                                 }
+                            }
+                            if (removedKnownOutput) {
+                                deviceCallbackHandler.removeCallbacks(debouncedDeviceConnectedRunnable);
+                                pauseInternal();
                             }
                         }
                     };
-                    audioManagerSystem.registerAudioDeviceCallback(audioDeviceCallback, new Handler(Looper.getMainLooper()));
+                    audioManagerSystem.registerAudioDeviceCallback(audioDeviceCallback, deviceCallbackHandler);
                     isAudioDeviceCallbackRegistered = true;
-                    Log.d(TAG, "AudioDeviceCallback registered successfully");
+                    Log.d(TAG, "AudioDeviceCallback registered successfully (knownOutputs=" + knownOutputDeviceIds.size() + ")");
                 } catch (Exception e) {
                     Log.w(TAG, "Failed to register audio device callback: " + e.getMessage());
                 }
@@ -264,6 +300,8 @@ public class ApolloMediaService extends Service {
     }
 
     private void unregisterAudioDeviceCallback() {
+        deviceCallbackHandler.removeCallbacks(debouncedDeviceConnectedRunnable);
+        knownOutputDeviceIds.clear();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && isAudioDeviceCallbackRegistered) {
             if (audioManagerSystem != null && audioDeviceCallback != null) {
                 try {
@@ -301,6 +339,7 @@ public class ApolloMediaService extends Service {
     private String currentAlbum = "";
     private long currentDuration = 0;
     private long currentPosition = 0;
+    private float currentPlaybackRate = 1.0f;
     private boolean isPlaying = false;
     private String currentArtworkUrl = "";
     private Bitmap currentArtworkBitmap = null;
@@ -604,9 +643,16 @@ public class ApolloMediaService extends Service {
     }
 
     public void updatePlaybackState(boolean playing, long positionMs) {
+        updatePlaybackState(playing, positionMs, this.currentPlaybackRate);
+    }
+
+    public void updatePlaybackState(boolean playing, long positionMs, float playbackRate) {
         boolean playStateChanged = (this.isPlaying != playing);
         this.isPlaying = playing;
         this.currentPosition = positionMs;
+        if (playbackRate > 0f && !Float.isNaN(playbackRate) && !Float.isInfinite(playbackRate)) {
+            this.currentPlaybackRate = playbackRate;
+        }
         this.lastStateUpdateTime = SystemClock.elapsedRealtime();
 
         if (playing) {
@@ -633,7 +679,7 @@ public class ApolloMediaService extends Service {
                 .setState(
                         playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
                         positionMs,
-                        playing ? 1.0f : 0.0f,
+                        playing ? this.currentPlaybackRate : 0.0f,
                         SystemClock.elapsedRealtime()
                 );
 

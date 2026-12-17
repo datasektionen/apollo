@@ -136,4 +136,45 @@ describe('Version Manager', () => {
     expect(reloadMock).toHaveBeenCalled();
     delete window.Capacitor;
   });
+
+  it('requires APK update for legacy native APK without ApolloAndroid UA token, and clears once updated to build 5', async () => {
+    window.Capacitor = { isNativePlatform: () => true };
+    const originalUaDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent');
+    try {
+      // 1. Legacy v0.4.0 APK (no ApolloAndroid/<n> token) loading the v0.4.1 web bundle
+      Object.defineProperty(window.navigator, 'userAgent', {
+        configurable: true,
+        value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+      });
+      vi.spyOn(serverApi, 'fetchServerVersion').mockResolvedValue({
+        version: '0.4.1',
+        minSupportedVersion: '0.4.0',
+        minSupportedNativeBuild: 5,
+        apkUrl: 'https://github.com/datasektionen/apollo/releases/latest/download/apollo.apk',
+      });
+
+      const legacyStatus = await checkForUpdates();
+      expect(legacyStatus.clientBuild).toBe(4);
+      expect(legacyStatus.isUpdateAvailable).toBe(true);
+      expect(legacyStatus.isForceUpdate).toBe(true);
+      expect(legacyStatus.isNativeUpdateRequired).toBe(true);
+
+      // 2. Updated v0.4.1 APK (ApolloAndroid/5 in UA) -> no update prompt / no loop
+      Object.defineProperty(window.navigator, 'userAgent', {
+        configurable: true,
+        value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36 ApolloAndroid/5',
+      });
+
+      const updatedStatus = await checkForUpdates();
+      expect(updatedStatus.clientBuild).toBe(5);
+      expect(updatedStatus.isUpdateAvailable).toBe(false);
+      expect(updatedStatus.isForceUpdate).toBe(false);
+      expect(updatedStatus.isNativeUpdateRequired).toBe(false);
+    } finally {
+      if (originalUaDescriptor) {
+        Object.defineProperty(window.navigator, 'userAgent', originalUaDescriptor);
+      }
+      delete window.Capacitor;
+    }
+  });
 });

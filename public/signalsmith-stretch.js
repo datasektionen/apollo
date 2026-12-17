@@ -160,6 +160,9 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 					let length = sampleBuffers[0].length;
 					this.audioBuffersEnd += length;
 					return this.audioBuffersEnd/sampleRate;
+				},
+				setDiagnostics: enabled => {
+					this.diagnosticsEnabled = Boolean(enabled);
 				}
 			};
 
@@ -251,49 +254,81 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 				this.buffersIn.push(bufferPointer + lengthBytes*c);
 				this.buffersOut.push(bufferPointer + lengthBytes*(c + this.channels));
 			}
+			this.cachedMemoryBuffer = null;
+			this.cachedInViews = null;
+			this.cachedOutViews = null;
+			this.cachedViewLength = 0;
+		}
+
+		ensureChannelViews(memory, blockSize) {
+			if (
+				this.cachedMemoryBuffer === memory &&
+				this.cachedViewLength === blockSize &&
+				this.cachedInViews &&
+				this.cachedOutViews &&
+				this.cachedInViews.length === this.channels &&
+				this.cachedOutViews.length === this.channels
+			) {
+				return;
+			}
+			const inViews = new Array(this.channels);
+			const outViews = new Array(this.channels);
+			for (let c = 0; c < this.channels; ++c) {
+				const inPtr = this.buffersIn[c];
+				const outPtr = this.buffersOut[c];
+				inViews[c] = inPtr !== undefined ? new Float32Array(memory, inPtr, blockSize) : null;
+				outViews[c] = outPtr !== undefined ? new Float32Array(memory, outPtr, blockSize) : null;
+			}
+			this.cachedMemoryBuffer = memory;
+			this.cachedViewLength = blockSize;
+			this.cachedInViews = inViews;
+			this.cachedOutViews = outViews;
 		}
 
 		process(inputList, outputList, parameters) {
-			const tStart = typeof performance !== 'undefined' ? performance.now() : 0;
+			const diagnosticsEnabled = Boolean(this.diagnosticsEnabled);
+			const tStart = diagnosticsEnabled && typeof performance !== 'undefined' ? performance.now() : 0;
 			try {
+				const outputs = outputList[0];
 				if (!this.wasmReady) {
-					outputList.forEach(output => {
-						output.forEach(channel => {
-							channel.fill(0);
-						});
-					});
+					for (let o = 0; o < outputList.length; o++) {
+						const out = outputList[o];
+						if (!out) continue;
+						for (let c = 0; c < out.length; c++) {
+							out[c]?.fill(0);
+						}
+					}
 					return true;
 				}
-				if (!outputList[0]?.length) return true;
+				if (!outputs || !outputs.length) return true;
 
 				let outputTime = currentTime + this.outputLatencySeconds;
 				while (this.timeMap.length > 1 && this.timeMap[1].output <= outputTime) {
 					this.timeMap.shift();
 				}
 				let currentMapSegment = this.timeMap[0] || {};
+				const isActive = Boolean(currentMapSegment.active);
 
 				let wasmModule = this.wasmModule;
 				let semitones = Number.isFinite(currentMapSegment.semitones) ? currentMapSegment.semitones : 0;
 				let tonalityHz = Number.isFinite(currentMapSegment.tonalityHz) ? currentMapSegment.tonalityHz : 6000;
-				wasmModule._setTransposeSemitones(semitones, tonalityHz/sampleRate);
-				wasmModule._setFormantSemitones(currentMapSegment.formantSemitones || 0, currentMapSegment.formantCompensation || false);
-				wasmModule._setFormantBase((currentMapSegment.formantBaseHz || 0)/sampleRate);
 
-				const outChannelCount = outputList[0]?.length || 0;
+				const outChannelCount = outputs.length;
 				if (outChannelCount > 0 && outChannelCount !== this.channels) {
 					this.channels = outChannelCount;
 					this.configure();
 				}
 
-				let outputBlockSize = outputList[0][0]?.length || 128;
-				let memory = wasmModule.exports ? wasmModule.exports.memory.buffer : wasmModule.HEAP8.buffer;
+				let outputBlockSize = outputs[0]?.length || 128;
 				let inputs = inputList[0];
+				const inLen = inputs ? inputs.length : 0;
 
-				// Compute input RMS for real-time diagnostics
-				let inSumSq = 0;
-				let inSampleCount = 0;
-				if (inputs && inputs.length > 0) {
-					for (let c = 0; c < inputs.length; c++) {
+				// Compute input RMS only when diagnostics listeners are active
+				let inRms = 0;
+				if (diagnosticsEnabled && inLen > 0) {
+					let inSumSq = 0;
+					let inSampleCount = 0;
+					for (let c = 0; c < inLen; c++) {
 						const ch = inputs[c];
 						if (ch && ch.length > 0) {
 							for (let i = 0; i < ch.length; i++) {
@@ -303,24 +338,58 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 							inSampleCount += ch.length;
 						}
 					}
+					inRms = inSampleCount > 0 ? Math.sqrt(inSumSq / inSampleCount) : 0;
 				}
-				const inRms = inSampleCount > 0 ? Math.sqrt(inSumSq / inSampleCount) : 0;
 
-				if (!currentMapSegment.active) {
-					outputList[0].forEach((channelBuffer, c) => {
-						let channel = inputs && inputs.length > 0 ? inputs[c % inputs.length] : null;
+				if (!isActive) {
+					this.wasActive = false;
+					for (let c = 0; c < outChannelCount; c++) {
+						const channelBuffer = outputs[c];
+						if (!channelBuffer) continue;
+						const channel = inLen > 0 ? inputs[c % inLen] : null;
 						if (channel && channel.length > 0) {
 							channelBuffer.set(channel);
 						} else {
 							channelBuffer.fill(0);
 						}
-					});
+					}
 				} else {
+					if (!this.wasActive) {
+						wasmModule._reset();
+						this.wasActive = true;
+						this.lastSemitones = NaN;
+						this.lastTonalityHz = NaN;
+						this.lastFormantSemitones = NaN;
+						this.lastFormantCompensation = null;
+						this.lastFormantBaseHz = NaN;
+					}
+
+					const formantSemitones = currentMapSegment.formantSemitones || 0;
+					const formantCompensation = Boolean(currentMapSegment.formantCompensation);
+					const formantBaseHz = currentMapSegment.formantBaseHz || 0;
+
+					if (semitones !== this.lastSemitones || tonalityHz !== this.lastTonalityHz) {
+						wasmModule._setTransposeSemitones(semitones, tonalityHz/sampleRate);
+						this.lastSemitones = semitones;
+						this.lastTonalityHz = tonalityHz;
+					}
+					if (formantSemitones !== this.lastFormantSemitones || formantCompensation !== this.lastFormantCompensation) {
+						wasmModule._setFormantSemitones(formantSemitones, formantCompensation);
+						this.lastFormantSemitones = formantSemitones;
+						this.lastFormantCompensation = formantCompensation;
+					}
+					if (formantBaseHz !== this.lastFormantBaseHz) {
+						wasmModule._setFormantBase(formantBaseHz/sampleRate);
+						this.lastFormantBaseHz = formantBaseHz;
+					}
+
+					let memory = wasmModule.exports ? wasmModule.exports.memory.buffer : wasmModule.HEAP8.buffer;
+					this.ensureChannelViews(memory, outputBlockSize);
+
 					for (let c = 0; c < this.channels; c++) {
-						const inPtr = this.buffersIn[c];
-						if (inPtr === undefined) continue;
-						let buffer = new Float32Array(memory, inPtr, outputBlockSize);
-						let channelBuffer = inputs && inputs.length > 0 ? inputs[c % inputs.length] : null;
+						const buffer = this.cachedInViews[c];
+						if (!buffer) continue;
+						const channelBuffer = inLen > 0 ? inputs[c % inLen] : null;
 						if (channelBuffer && channelBuffer.length > 0) {
 							buffer.set(channelBuffer);
 						} else {
@@ -331,50 +400,50 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 					wasmModule._process(outputBlockSize, outputBlockSize);
 
 					memory = wasmModule.exports ? wasmModule.exports.memory.buffer : wasmModule.HEAP8.buffer;
-					for (let c = 0; c < outputList[0].length; c++) {
-						const channelBuffer = outputList[0][c];
-						const outPtr = this.buffersOut[c];
-						if (outPtr !== undefined && channelBuffer) {
-							let buffer = new Float32Array(memory, outPtr, outputBlockSize);
+					if (memory !== this.cachedMemoryBuffer) {
+						this.ensureChannelViews(memory, outputBlockSize);
+					}
+					for (let c = 0; c < outChannelCount; c++) {
+						const channelBuffer = outputs[c];
+						if (!channelBuffer) continue;
+						const buffer = this.cachedOutViews[c];
+						if (buffer) {
 							channelBuffer.set(buffer);
-						} else if (channelBuffer) {
+						} else {
 							channelBuffer.fill(0);
 						}
 					}
 				}
 
-				// Compute output RMS for real-time diagnostics
-				let outSumSq = 0;
-				let outSampleCount = 0;
-				const outputs = outputList[0];
-				if (outputs && outputs.length > 0) {
-					for (let c = 0; c < outputs.length; c++) {
-						const ch = outputs[c];
-						if (ch && ch.length > 0) {
-							for (let i = 0; i < ch.length; i++) {
-								const s = ch[i];
-								outSumSq += s * s;
+				if (diagnosticsEnabled) {
+					this.diagnosticsCounter = (this.diagnosticsCounter || 0) + 1;
+					if (this.diagnosticsCounter >= 25) {
+						this.diagnosticsCounter = 0;
+						let outSumSq = 0;
+						let outSampleCount = 0;
+						for (let c = 0; c < outChannelCount; c++) {
+							const ch = outputs[c];
+							if (ch && ch.length > 0) {
+								for (let i = 0; i < ch.length; i++) {
+									const s = ch[i];
+									outSumSq += s * s;
+								}
+								outSampleCount += ch.length;
 							}
-							outSampleCount += ch.length;
 						}
+						const outRms = outSampleCount > 0 ? Math.sqrt(outSumSq / outSampleCount) : 0;
+						const procDuration = tStart > 0 && typeof performance !== 'undefined' ? performance.now() - tStart : 0;
+						this.port.postMessage(['diagnostics', {
+							inRms,
+							outRms,
+							active: isActive,
+							semitones,
+							tonalityHz,
+							channels: this.channels,
+							configureCount: this.configureCount || 0,
+							procDurationMs: procDuration,
+						}]);
 					}
-				}
-				const outRms = outSampleCount > 0 ? Math.sqrt(outSumSq / outSampleCount) : 0;
-
-				this.diagnosticsCounter = (this.diagnosticsCounter || 0) + 1;
-				if (this.diagnosticsCounter >= 25) {
-					this.diagnosticsCounter = 0;
-					const procDuration = tStart > 0 && typeof performance !== 'undefined' ? performance.now() - tStart : 0;
-					this.port.postMessage(['diagnostics', {
-						inRms,
-						outRms,
-						active: Boolean(currentMapSegment.active),
-						semitones,
-						tonalityHz,
-						channels: this.channels,
-						configureCount: this.configureCount || 0,
-						procDurationMs: procDuration,
-					}]);
 				}
 
 				return true;

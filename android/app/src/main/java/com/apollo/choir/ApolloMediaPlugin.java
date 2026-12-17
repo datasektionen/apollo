@@ -141,10 +141,12 @@ public class ApolloMediaPlugin extends Plugin {
         boolean isPlaying = "playing".equalsIgnoreCase(state);
         Double positionSec = call.getDouble("position", 0.0);
         long positionMs = (positionSec != null) ? (long) (positionSec * 1000) : 0;
+        Double rateObj = call.getDouble("playbackRate", 1.0);
+        float playbackRate = (rateObj != null && rateObj > 0.0) ? rateObj.floatValue() : 1.0f;
 
         ApolloMediaService service = ApolloMediaService.getInstance();
         if (service != null) {
-            service.updatePlaybackState(isPlaying, positionMs);
+            service.updatePlaybackState(isPlaying, positionMs, playbackRate);
         } else if (isPlaying) {
             // First time media playback has actually started: start the foreground service
             ensureServiceRunning(currentTitle, currentArtist, currentAlbum, currentDuration, positionMs, true, currentArtworkUrl);
@@ -160,5 +162,14 @@ public class ApolloMediaPlugin extends Plugin {
             service.dismissNotificationAndStop();
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getAppInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("versionCode", BuildConfig.VERSION_CODE);
+        ret.put("versionName", BuildConfig.VERSION_NAME);
+        ret.put("packageName", BuildConfig.APPLICATION_ID);
+        call.resolve(ret);
     }
 }

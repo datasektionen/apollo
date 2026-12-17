@@ -1649,6 +1649,7 @@ app.use('/api', (req, res, next) => {
 
   const clientVersion = req.header('X-Apollo-Client-Version');
   const nativeBuild = req.header('X-Apollo-Native-Build');
+  const clientPlatform = String(req.header('X-Apollo-Platform') || '').trim().toLowerCase();
 
   if (clientVersion && !isVersionSupported(clientVersion, config.minSupportedVersion)) {
     return res.status(426).json({
@@ -1661,7 +1662,13 @@ app.use('/api', (req, res, next) => {
     });
   }
 
-  if (nativeBuild && !isNativeBuildSupported(nativeBuild, config.minSupportedNativeBuild)) {
+  // Only enforce native APK build requirements for native Android clients so cached web/PWA tabs
+  // from earlier releases (which sent X-Apollo-Native-Build: 1 on all platforms) are never blocked.
+  if (
+    clientPlatform === 'native-android' &&
+    nativeBuild &&
+    !isNativeBuildSupported(nativeBuild, config.minSupportedNativeBuild)
+  ) {
     const parsedBuild = parseInt(nativeBuild, 10);
     return res.status(426).json({
       error: 'UPGRADE_REQUIRED',

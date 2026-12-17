@@ -3,7 +3,7 @@
   "appName": "Apollo",
   "webDir": "dist",
   "server": {
-    "url": "https://192.168.1.218:3000",
+    "url": "https://apollo.metaspexet.se",
     "cleartext": true,
     "allowNavigation": [
       "*"
@@ -17,6 +17,7 @@
   },
   "android": {
     "allowMixedContent": true,
-    "backgroundColor": "#050506"
+    "backgroundColor": "#050506",
+    "appendUserAgent": "ApolloAndroid/5"
   }
 }

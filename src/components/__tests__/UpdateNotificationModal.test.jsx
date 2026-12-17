@@ -139,4 +139,28 @@ describe('UpdateNotificationModal Component', () => {
 
     expect(applySpy).toHaveBeenCalled();
   });
+
+  it('renders build-based native APK update prompt when an older APK loads the current web version', async () => {
+    vi.spyOn(versionManager, 'subscribeVersionStatus').mockImplementation((cb) => {
+      cb({
+        isUpdateAvailable: true,
+        isForceUpdate: true,
+        isNativeUpdateRequired: true,
+        clientVersion: '0.4.1',
+        clientBuild: 4,
+        serverVersion: '0.4.1',
+        apkUrl: 'https://github.com/datasektionen/apollo/releases/latest/download/apollo.apk',
+        releaseNotes: 'Fixes choppy Android playback.',
+      });
+      return () => {};
+    });
+
+    await act(async () => {
+      root.render(<UpdateNotificationModal />);
+    });
+
+    expect(container.textContent).toContain('build 4');
+    expect(container.textContent).toContain('Download APK Update (v0.4.1)');
+    expect(container.textContent).not.toContain('current client version (v0.4.1) is outdated');
+  });
 });

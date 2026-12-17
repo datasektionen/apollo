@@ -1,4 +1,4 @@
-import { APP_VERSION, APP_BUILD_NUMBER } from '../config/version';
+import { APP_VERSION, APP_BUILD_NUMBER, getInstalledNativeBuild } from '../config/version';
 import { fetchServerVersion } from './serverApi';
 
 /**
@@ -31,7 +31,7 @@ export function isNativePlatform() {
 
 let state = {
   clientVersion: APP_VERSION,
-  clientBuild: APP_BUILD_NUMBER,
+  clientBuild: getInstalledNativeBuild() ?? APP_BUILD_NUMBER,
   serverVersion: APP_VERSION,
   minSupportedVersion: APP_VERSION,
   minSupportedNativeBuild: 1,
@@ -84,6 +84,8 @@ export async function checkForUpdates() {
     const releaseNotes = info.releaseNotes || '';
 
     const isNative = isNativePlatform();
+    const installedBuild = isNative ? getInstalledNativeBuild() : null;
+    const effectiveBuild = installedBuild ?? APP_BUILD_NUMBER;
     let isForce = false;
     let isAvailable = false;
     let isNativeRequired = false;
@@ -94,8 +96,8 @@ export async function checkForUpdates() {
       isAvailable = true;
     }
 
-    // A native binary APK update is ONLY required if the native build number itself is below minimum
-    if (isNative && state.clientBuild < minBuild) {
+    // A native binary APK update is ONLY required if the installed native APK build is below minimum
+    if (isNative && effectiveBuild < minBuild) {
       isForce = true;
       isAvailable = true;
       isNativeRequired = true;
@@ -105,6 +107,7 @@ export async function checkForUpdates() {
 
     state = {
       ...state,
+      clientBuild: effectiveBuild,
       serverVersion: serverVer,
       minSupportedVersion: minVer,
       minSupportedNativeBuild: minBuild,
@@ -171,11 +174,13 @@ if (typeof window !== 'undefined') {
   window.addEventListener('apollo:upgrade-required', (e) => {
     const details = e?.detail || {};
     const isNative = isNativePlatform();
+    const effectiveBuild = (isNative ? getInstalledNativeBuild() : null) ?? state.clientBuild;
     const minBuild = Number(details.minSupportedNativeBuild || state.minSupportedNativeBuild || 1);
-    const isNativeRequired = isNative && state.clientBuild < minBuild;
+    const isNativeRequired = isNative && effectiveBuild < minBuild;
 
     state = {
       ...state,
+      clientBuild: effectiveBuild,
       serverVersion: details.latestVersion || state.serverVersion,
       minSupportedVersion: details.minSupportedVersion || state.minSupportedVersion,
       minSupportedNativeBuild: minBuild,

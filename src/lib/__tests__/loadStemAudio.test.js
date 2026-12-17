@@ -4,6 +4,7 @@ import {
   loadStemsIntoMediaCache,
   mapPool,
   resetLocalPcmPersistForTests,
+  setLocalPcmPersistPaused,
 } from '../loadStemAudio';
 import {
   audioBufferFromPlanarPcm,
@@ -182,6 +183,29 @@ describe('loadStemsIntoMediaCache persist deferral', () => {
     });
     expect(storeMediaBlob).not.toHaveBeenCalled();
     await delay(30);
+    expect(storeMediaBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses queued local PCM persistence while playback is active and flushes when unpaused', async () => {
+    const audioBuffer = fakeAudioBuffer();
+    const storeMediaBlob = vi.fn(async () => {});
+
+    setLocalPcmPersistPaused(true);
+    await loadStemsIntoMediaCache(['stem-paused'], {
+      mediaCache: new Map(),
+      getMediaBlob: async () => {
+        throw new Error('Media blob not found');
+      },
+      download: async () => fakeRemoteBlob(16),
+      decodeAudioFile: async () => audioBuffer,
+      storeMediaBlob,
+    });
+
+    await delay(40);
+    expect(storeMediaBlob).not.toHaveBeenCalled();
+
+    setLocalPcmPersistPaused(false);
+    await delay(40);
     expect(storeMediaBlob).toHaveBeenCalledTimes(1);
   });
 });

@@ -1336,7 +1336,7 @@ describe('AudioManager playback requests', () => {
     expect(mockStretchNode.configure).toHaveBeenCalledWith({
       blockMs: 80,
       intervalMs: 10,
-      splitComputation: false,
+      splitComputation: true,
     });
     expect(mockStretchNode.schedule).toHaveBeenCalledWith({
       active: true,
@@ -1425,5 +1425,134 @@ describe('AudioManager playback requests', () => {
     expect(manager.getPlaybackSpeedSettings().stretchPerTrack).toBe(false);
 
     manager.stop();
+  });
+
+  it('skips eager AudioWorklet preload in init() when stretchPreload is disabled, and preloads by default for DAW', async () => {
+    const { AudioManager } = await import('../audioManager');
+
+    // Default (DAW mode): preloads stretch node during init()
+    const dawManager = new AudioManager();
+    const dawEnsureSpy = vi.spyOn(dawManager, 'ensureStretchNode').mockResolvedValue(null);
+    await dawManager.init();
+    expect(dawEnsureSpy).toHaveBeenCalledTimes(1);
+    dawManager.dispose();
+
+    // Player mode (stretchPreload = false): does NOT call ensureStretchNode during init()
+    const playerManager = new AudioManager();
+    playerManager.setStretchPreload(false);
+    const playerEnsureSpy = vi.spyOn(playerManager, 'ensureStretchNode').mockResolvedValue(null);
+    await playerManager.init();
+    expect(playerEnsureSpy).not.toHaveBeenCalled();
+
+    // Playing at 1.0x / 0 transpose keeps the worklet unloaded
+    playerManager.mediaCache.set('blob-1', { duration: 10 });
+    await playerManager.play(makeProject(), 0, { playbackRate: 1.0 });
+    expect(playerEnsureSpy).not.toHaveBeenCalled();
+    playerManager.stop();
+
+    // Playing at non-neutral speed lazily loads the stretch node
+    await playerManager.play(makeProject(), 0, { playbackRate: 0.85 });
+    expect(playerEnsureSpy).toHaveBeenCalledTimes(1);
+    playerManager.stop();
+    playerManager.dispose();
+  });
+
+  it('honors localStorage apollo.audio.lazyStretch override in shouldPreloadStretchNode()', async () => {
+    const { AudioManager } = await import('../audioManager');
+    const originalStorage = globalThis.localStorage;
+    const store = new Map();
+    globalThis.localStorage = {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => { store.set(key, String(value)); },
+      removeItem: (key) => { store.delete(key); },
+    };
+
+    try {
+      const manager = new AudioManager();
+      expect(manager.shouldPreloadStretchNode()).toBe(true);
+
+      store.set('apollo.audio.lazyStretch', '1');
+      expect(manager.shouldPreloadStretchNode()).toBe(false);
+
+      manager.setStretchPreload(false);
+      store.set('apollo.audio.lazyStretch', '0');
+      expect(manager.shouldPreloadStretchNode()).toBe(true);
+    } finally {
+      globalThis.localStorage = originalStorage;
+    }
+  });
+
+  it('recreateAudioContext resets workletLoadedPromise, awaits stretchNode when stretched, and emits reason=recreate', async () => {
+    const { AudioManager } = await import('../audioManager');
+    const manager = new AudioManager();
+    manager.setStretchPreload(false);
+    manager.mediaCache.set('blob-1', { duration: 10 });
+
+    const mockStretchNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      schedule: vi.fn(),
+      configure: vi.fn(),
+    };
+    const ensureSpy = vi.spyOn(manager, 'ensureStretchNode').mockImplementation(async () => {
+      manager.stretchNode = mockStretchNode;
+      return mockStretchNode;
+    });
+
+    const startedEvents = [];
+    const unsubscribe = manager.subscribePlaybackStarted((evt) => startedEvents.push(evt));
+
+    const project = makeProject();
+    await manager.play(project, 500, { playbackRate: 0.8 });
+    expect(startedEvents).toHaveLength(1);
+    expect(startedEvents[0].reason).toBe('play');
+
+    const staleWorkletPromise = Promise.resolve();
+    manager.workletLoadedPromise = staleWorkletPromise;
+    ensureSpy.mockClear();
+
+    await manager.recreateAudioContext('device-connected');
+
+    // Old workletLoadedPromise must have been cleared on recreate
+    expect(manager.workletLoadedPromise).toBeNull();
+    // Because rate is 0.8 (stretched), recreateAudioContext must await ensureStretchNode before resuming play
+    expect(ensureSpy).toHaveBeenCalledTimes(1);
+    // Playback restarted and emitted reason: 'recreate' so PlayerDashboard can re-apply mix
+    expect(startedEvents).toHaveLength(2);
+    expect(startedEvents[1].reason).toBe('recreate');
+
+    unsubscribe();
+    manager.stop();
+    manager.dispose();
+  });
+
+  it('retainOnly evicts unused cached buffers and setWaveformTrackingEnabled controls waveform indexing', async () => {
+    const { AudioManager } = await import('../audioManager');
+    const { waveformService } = await import('../waveformService');
+    const ensureWaveformSpy = vi.spyOn(waveformService, 'ensureSource').mockImplementation(() => {});
+    const releaseWaveformSpy = vi.spyOn(waveformService, 'releaseSource').mockImplementation(() => {});
+
+    const manager = new AudioManager();
+    manager.setWaveformTrackingEnabled(false);
+
+    const bufA = { duration: 5, length: 240000, numberOfChannels: 2, sampleRate: 48000 };
+    const bufB = { duration: 6, length: 288000, numberOfChannels: 2, sampleRate: 48000 };
+    manager.mediaCache.set('blob-a', bufA);
+    manager.mediaCache.set('blob-b', bufB);
+    expect(ensureWaveformSpy).not.toHaveBeenCalled();
+
+    // Evict blob-a while retaining blob-b
+    const evicted = manager.retainOnly(['blob-b']);
+    expect(evicted).toBe(1);
+    expect(manager.mediaCache.has('blob-a')).toBe(false);
+    expect(manager.mediaCache.has('blob-b')).toBe(true);
+    expect(releaseWaveformSpy).toHaveBeenCalledWith('blob-a', bufA);
+
+    // Re-enabling waveform tracking (e.g. switching to DAW) indexes remaining cached buffers
+    manager.setWaveformTrackingEnabled(true);
+    expect(ensureWaveformSpy).toHaveBeenCalledTimes(1);
+    expect(ensureWaveformSpy).toHaveBeenCalledWith('blob-b', bufB, {});
+
+    manager.dispose();
   });
 });

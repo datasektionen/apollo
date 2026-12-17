@@ -40,6 +40,7 @@ describe('Audio Diagnostics and Emergency Bypass', () => {
       disconnect: vi.fn(),
       schedule: vi.fn(),
       configure: vi.fn(),
+      setDiagnostics: vi.fn(),
       port: {
         onmessage: null,
         postMessage: vi.fn(),
@@ -77,6 +78,10 @@ describe('Audio Diagnostics and Emergency Bypass', () => {
     audioManager.stretchNode = mockStretchNode;
     audioManager.isStretchConnected = false;
     audioManager.bypassStretch = false;
+    audioManager.isPlaying = false;
+    audioManager.currentPlaybackRate = 1.0;
+    audioManager.currentTransposeSemitones = 0;
+    audioManager.diagnosticsListeners.clear();
     audioManager.activeSources = new Map([
       ['t1-c1', { source: { playbackRate: { value: 1.25 } } }],
       ['t2-c2', { source: { playbackRate: { value: 1.25 } } }],
@@ -99,9 +104,12 @@ describe('Audio Diagnostics and Emergency Bypass', () => {
     expect(diag.worklet).toBeDefined();
   });
 
-  it('subscribes to diagnostics updates via subscribeAudioDiagnostics()', () => {
+  it('subscribes to diagnostics updates via subscribeAudioDiagnostics() and toggles worklet telemetry', () => {
     const listener = vi.fn();
     const unsubscribe = audioManager.subscribeAudioDiagnostics(listener);
+
+    // First subscriber enables worklet diagnostics telemetry
+    expect(mockStretchNode.setDiagnostics).toHaveBeenCalledWith(true);
 
     // Initial delivery
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({
@@ -113,6 +121,8 @@ describe('Audio Diagnostics and Emergency Bypass', () => {
     expect(listener).toHaveBeenCalledTimes(2);
 
     unsubscribe();
+    // Last subscriber unsubscribing disables worklet diagnostics telemetry
+    expect(mockStretchNode.setDiagnostics).toHaveBeenLastCalledWith(false);
     audioManager.notifyDiagnosticsListeners();
     expect(listener).toHaveBeenCalledTimes(2);
   });

@@ -172,7 +172,16 @@ public class MainActivity extends BridgeActivity {
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
             webView.setBackgroundColor(APOLLO_OBSIDIAN_COLOR);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // Keep the WebView renderer/audio thread at important priority during background playback.
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+            }
             WebSettings settings = webView.getSettings();
+            String ua = settings.getUserAgentString();
+            String apolloToken = "ApolloAndroid/" + BuildConfig.VERSION_CODE;
+            if (ua != null && !ua.contains("ApolloAndroid/")) {
+                settings.setUserAgentString(ua + " " + apolloToken);
+            }
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setDomStorageEnabled(true);
             settings.setDatabaseEnabled(true);

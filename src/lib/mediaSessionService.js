@@ -480,10 +480,15 @@ export function setMediaSessionPlaybackState(isPlaying, positionSec = null) {
   }
 
   if (isNative) {
+    const rate = Math.max(0.1, Number(audioManager?.getPlaybackRate?.() || 1.0));
+    lastReportedPositionSec = currentPlaybackState.positionSec;
+    lastReportedRate = rate;
+    lastReportedAtMs = Date.now();
     try {
       ApolloMedia.setPlaybackState({
         state: willPlay ? 'playing' : 'paused',
         position: currentPlaybackState.positionSec,
+        playbackRate: rate,
       }).catch(() => {});
     } catch {}
     if (!willPlay) {
@@ -530,6 +535,8 @@ export function setMediaSessionPlaybackState(isPlaying, positionSec = null) {
 
 let lastPositionUpdateMs = 0;
 let lastReportedPositionSec = -1;
+let lastReportedAtMs = 0;
+let lastReportedRate = 1.0;
 
 /**
  * Update playback position state for the lock-screen scrubber.
@@ -546,7 +553,12 @@ export function updateMediaSessionPositionState({
   const rate = Math.max(0.1, Number(playbackRate) || 1.0);
 
   const now = Date.now();
-  const isSeek = Math.abs(position - lastReportedPositionSec) > 1.5;
+  const elapsedSec = lastReportedAtMs > 0 ? Math.max(0, (now - lastReportedAtMs) / 1000) : 0;
+  const expectedPos = currentPlaybackState.isPlaying
+    ? (lastReportedPositionSec + (elapsedSec * lastReportedRate))
+    : lastReportedPositionSec;
+  const rateChanged = Math.abs(rate - lastReportedRate) > 1e-3;
+  const isSeek = lastReportedPositionSec < 0 || Math.abs(position - expectedPos) > 1.5;
 
   if (duration > 0 && duration !== currentMetadata.durationSec) {
     currentMetadata.durationSec = duration;
@@ -564,13 +576,16 @@ export function updateMediaSessionPositionState({
   }
 
   if (isNative) {
-    if (force || isSeek) {
+    if (force || isSeek || rateChanged) {
       currentPlaybackState.positionSec = position;
       lastReportedPositionSec = position;
+      lastReportedAtMs = now;
+      lastReportedRate = rate;
       try {
         ApolloMedia.setPlaybackState({
           state: currentPlaybackState.isPlaying ? 'playing' : 'paused',
           position: position,
+          playbackRate: rate,
         }).catch(() => {});
       } catch {}
     }
@@ -583,12 +598,14 @@ export function updateMediaSessionPositionState({
 
   if (duration <= 0) return;
 
-  if (!force && !isSeek && now - lastPositionUpdateMs < 1000) {
+  if (!force && !isSeek && !rateChanged && now - lastPositionUpdateMs < 1000) {
     return;
   }
 
   lastPositionUpdateMs = now;
   lastReportedPositionSec = position;
+  lastReportedAtMs = now;
+  lastReportedRate = rate;
 
   try {
     navigator.mediaSession.setPositionState({
@@ -621,6 +638,11 @@ export function clearMediaSession() {
     } catch {}
   }
 
+  lastPositionUpdateMs = 0;
+  lastReportedPositionSec = -1;
+  lastReportedAtMs = 0;
+  lastReportedRate = 1.0;
+
   if (typeof window === 'undefined' || !('mediaSession' in navigator) || !navigator.mediaSession) return;
 
   if (keepAlivePauseTimeout) {
@@ -632,9 +654,6 @@ export function clearMediaSession() {
     navigator.mediaSession.playbackState = 'none';
     navigator.mediaSession.metadata = null;
   } catch {}
-
-  lastPositionUpdateMs = 0;
-  lastReportedPositionSec = -1;
 
   if (keepAliveAudioElement) {
     try {

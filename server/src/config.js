@@ -172,9 +172,9 @@ export const config = {
   oidcPostLogoutRedirectUri: buildOidcPostLogoutRedirectUri(),
   oidcAllowInsecureHttp: allowsInsecureOidcIssuer(oidcIssuer),
   oidcFirstAdminClaim: firstDefined(process.env.OIDC_FIRST_ADMIN_CLAIM) || '',
-  appVersion: process.env.APOLLO_LATEST_VERSION || '0.4.0',
+  appVersion: process.env.APOLLO_LATEST_VERSION || '0.4.1',
   minSupportedVersion: process.env.APOLLO_MIN_SUPPORTED_VERSION || '0.4.0',
-  minSupportedNativeBuild: Number(process.env.APOLLO_MIN_NATIVE_BUILD || 1),
+  minSupportedNativeBuild: Number(process.env.APOLLO_MIN_NATIVE_BUILD || 5),
   apkUrl: process.env.APOLLO_APK_URL || process.env.APOLLO_APK_DOWNLOAD_URL || '/apollo.apk',
-  releaseNotes: process.env.APOLLO_RELEASE_NOTES || 'Initial Apollo release with high-fidelity low-latency audio.',
+  releaseNotes: process.env.APOLLO_RELEASE_NOTES || 'Fixes choppy Android playback, Bluetooth startup dropouts, and iOS background playback pauses.',
 };

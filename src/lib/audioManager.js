@@ -27,7 +27,7 @@ import {
   prefersSoftwareFlacDecode,
 } from './mediaEncoding';
 import { logLoadProgress, shortLoadId, withLoadStep } from './loadProgress';
-import { MediaBufferCache, mediaWaveformRevision, rememberMediaRevision } from './mediaBufferCache';
+import { getMediaRevision, MediaBufferCache, mediaWaveformRevision, rememberMediaRevision } from './mediaBufferCache';
 import { waveformService } from './waveformService';
 import {
   isCaptureSessionHeld,
@@ -36,7 +36,7 @@ import {
 } from './audioSessionPolicy';
 import SignalsmithStretch from 'signalsmith-stretch';
 
-const WORKLET_CACHE_KEY = 'v=1.3.2-p3';
+const WORKLET_CACHE_KEY = 'v=1.3.2-p4';
 const baseWorkletUrl = `${import.meta.env?.BASE_URL || '/'}signalsmith-stretch.js`.replace(/\/+/g, '/');
 const workletUrl = `${baseWorkletUrl}?${WORKLET_CACHE_KEY}`;
 if (typeof SignalsmithStretch === 'function') {
@@ -90,8 +90,14 @@ export class AudioManager {
     this.masterLimiterNode = null;
     this.masterCeilingNode = null;
     this.masterOutputNode = null;
+    this.stretchPreload = true;
+    this.waveformTrackingEnabled = true;
     this.mediaCache = new MediaBufferCache({
-          onSet: (blobId, buffer, options) => waveformService.ensureSource(blobId, buffer, options),
+          onSet: (blobId, buffer, options) => {
+            if (this.waveformTrackingEnabled) {
+              waveformService.ensureSource(blobId, buffer, options);
+            }
+          },
           onDelete: (blobId, buffer) => waveformService.releaseSource(blobId, buffer),
           onClear: () => waveformService.clear(),
         });
@@ -187,12 +193,54 @@ export class AudioManager {
     this.attachHardwareLifecycleListeners();
     await this.handleOutputDeviceChange({ primeOnly: true });
 
-    void this.ensureStretchNode();
+    if (this.shouldPreloadStretchNode()) {
+      void this.ensureStretchNode();
+    }
 
     console.log('AudioManager initialized', {
       sampleRate: this.audioContext.sampleRate,
       state: this.audioContext.state,
     });
+  }
+
+  shouldPreloadStretchNode() {
+    try {
+      const override = globalThis.localStorage?.getItem?.('apollo.audio.lazyStretch');
+      if (override === '1') return false;
+      if (override === '0') return true;
+    } catch {
+      // Ignore storage access errors.
+    }
+    return this.stretchPreload !== false;
+  }
+
+  setStretchPreload(enabled) {
+    this.stretchPreload = Boolean(enabled);
+  }
+
+  setWaveformTrackingEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (this.waveformTrackingEnabled === next) return;
+    this.waveformTrackingEnabled = next;
+    if (next) {
+      for (const [blobId, buffer] of this.mediaCache.entries()) {
+        const revision = getMediaRevision(buffer);
+        waveformService.ensureSource(blobId, buffer, revision ? { revision } : {});
+      }
+    }
+  }
+
+  retainOnly(blobIds) {
+    const keep = blobIds instanceof Set ? blobIds : new Set(Array.isArray(blobIds) ? blobIds : []);
+    let evicted = 0;
+    for (const blobId of Array.from(this.mediaCache.keys())) {
+      if (!keep.has(blobId)) {
+        if (this.mediaCache.delete(blobId)) {
+          evicted += 1;
+        }
+      }
+    }
+    return evicted;
   }
 
   /**
@@ -414,7 +462,7 @@ export class AudioManager {
 
       if (this.stretchNode && typeof this.stretchNode.configure === 'function') {
         try {
-          this.stretchNode.configure({ blockMs, intervalMs, splitComputation: false });
+          this.stretchNode.configure({ blockMs, intervalMs, splitComputation: true });
         } catch {}
       }
     }
@@ -497,11 +545,21 @@ export class AudioManager {
         const intervalMs = blockMs / Math.max(1, overlap);
         if (typeof stretchNode?.configure === 'function') {
           try {
-            stretchNode.configure({ blockMs, intervalMs, splitComputation: false });
+            stretchNode.configure({ blockMs, intervalMs, splitComputation: true });
+          } catch {}
+        }
+        if (this.diagnosticsListeners.size > 0 && typeof stretchNode?.setDiagnostics === 'function') {
+          try {
+            stretchNode.setDiagnostics(true);
           } catch {}
         }
         this.wireMasterAudioGraph();
         this.updateStretchRouting();
+        recordAudioLifecycleDebug('stretch-worklet-ready', {
+          isPlaying: this.isPlaying,
+          rate: this.currentPlaybackRate,
+          transpose: this.currentTransposeSemitones,
+        });
         this.notifyDiagnosticsListeners();
         return stretchNode;
       } catch (err) {
@@ -599,12 +657,23 @@ export class AudioManager {
 
   subscribeAudioDiagnostics(listener) {
     if (typeof listener !== 'function') return () => {};
+    const hadListeners = this.diagnosticsListeners.size > 0;
     this.diagnosticsListeners.add(listener);
+    if (!hadListeners && typeof this.stretchNode?.setDiagnostics === 'function') {
+      try {
+        this.stretchNode.setDiagnostics(true);
+      } catch {}
+    }
     try {
       listener(this.getAudioDiagnostics());
     } catch {}
     return () => {
       this.diagnosticsListeners.delete(listener);
+      if (this.diagnosticsListeners.size === 0 && typeof this.stretchNode?.setDiagnostics === 'function') {
+        try {
+          this.stretchNode.setDiagnostics(false);
+        } catch {}
+      }
     };
   }
 
@@ -811,7 +880,21 @@ export class AudioManager {
 
       this.scheduleProjectClips(project, currentTimeMs, options, playbackRequestId, at, false);
       if (this.isPlaybackRequestCurrent(playbackRequestId)) {
-        this.notifyPlaybackStarted({ contextTime: at, timelineMs: startMs });
+        const playoutStats = this.audioContext?.playoutStats;
+        recordAudioLifecycleDebug('playback-started', {
+          reason: options?.startReason || 'play',
+          workletLoaded: Boolean(this.stretchNode),
+          rate: this.currentPlaybackRate,
+          transpose: this.currentTransposeSemitones,
+          totalFramesDuration: playoutStats?.totalFramesDuration ?? null,
+          fallbackFramesDuration: playoutStats?.fallbackFramesDuration ?? null,
+          fallbackFramesEvents: playoutStats?.fallbackFramesEvents ?? null,
+        });
+        this.notifyPlaybackStarted({
+          contextTime: at,
+          timelineMs: startMs,
+          reason: options?.startReason || 'play',
+        });
       }
     } finally {
       if (this.initializingPlaybackRequestId === playbackRequestId) {
@@ -1571,6 +1654,7 @@ export class AudioManager {
     }
     this.trackStretchNodes.clear();
     this.stretchNodePromise = null;
+    this.workletLoadedPromise = null;
     this.isStretchConnected = false;
 
     if (this.outputRoutingElement) {
@@ -1825,14 +1909,15 @@ export class AudioManager {
    * (e.g. when Bluetooth earbuds connect mid-playback). Seamlessly restores
    * playback position and active sources at the new hardware sample rate.
    */
-  async recreateAudioContext() {
+  async recreateAudioContext(reason = 'route-change') {
     if (this.isRecreatingContext) return;
     this.isRecreatingContext = true;
     this.clearInterruptionTimers();
 
     try {
-      console.info('[AudioManager] Recreating AudioContext for updated audio route/sample rate');
+      console.info('[AudioManager] Recreating AudioContext for updated audio route/sample rate', { reason });
       const wasPlaying = Boolean(this.isPlaying);
+      recordAudioLifecycleDebug('recreate-audio-context', { reason, wasPlaying });
       const currentTimelineMs = this.getCurrentTime();
       const currentProject = this.currentProject;
       const currentOptions = this.currentPlayOptions ? { ...this.currentPlayOptions } : null;
@@ -1856,6 +1941,7 @@ export class AudioManager {
       }
       this.trackStretchNodes.clear();
       this.stretchNodePromise = null;
+      this.workletLoadedPromise = null;
       this.isStretchConnected = false;
 
       // 3. Disconnect master stage
@@ -1873,9 +1959,11 @@ export class AudioManager {
 
       // 4. Teardown and close old AudioContext
       const oldContext = this.audioContext;
-      this.audioContext = null;
       if (oldContext) {
         this.detachHardwareLifecycleListeners();
+      }
+      this.audioContext = null;
+      if (oldContext) {
         try {
           await oldContext.close().catch(() => {});
         } catch {}
@@ -1888,12 +1976,16 @@ export class AudioManager {
 
       // 5. Initialize fresh AudioContext on the new audio hardware route
       await this.init();
+      if (this.needsPitchStretch() && !this.stretchNode) {
+        await this.ensureStretchNode();
+      }
 
       // 6. Resume playback seamlessly if it was playing
       if (wasPlaying && currentProject) {
         await this.play(currentProject, currentTimelineMs, {
           ...(currentOptions || {}),
           playbackRate: currentRate,
+          startReason: 'recreate',
         });
       } else {
         this.pauseTime = currentTimelineMs;

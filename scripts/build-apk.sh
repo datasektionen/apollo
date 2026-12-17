@@ -43,13 +43,18 @@ else
   exit 1
 fi
 
-# 1. Update capacitor.config.json server.url
+# 1. Update capacitor.config.json server.url and android.appendUserAgent (with versionCode)
 node -e "
 const fs = require('fs');
 const path = './capacitor.config.json';
+const gradle = fs.readFileSync('./android/app/build.gradle', 'utf8');
+const vcMatch = gradle.match(/\bversionCode\s+(\d+)/);
+const versionCode = vcMatch ? Number(vcMatch[1]) : 1;
 const config = JSON.parse(fs.readFileSync(path, 'utf8'));
 config.server = config.server || {};
 config.server.url = '$SERVER_URL';
+config.android = config.android || {};
+config.android.appendUserAgent = 'ApolloAndroid/' + versionCode;
 fs.writeFileSync(path, JSON.stringify(config, null, 2) + '\n');
 "
 

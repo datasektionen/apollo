@@ -1,7 +1,7 @@
 import { createEmptyProject } from '../types/project';
 import { createId } from '../utils/id';
 import { formatMediaDownloadFailure } from '../utils/mediaErrors';
-import { APP_VERSION, APP_BUILD_NUMBER } from '../config/version';
+import { APP_VERSION, getInstalledNativeBuild } from '../config/version';
 
 const API_PREFIX = '/api';
 let currentServerSession = null;
@@ -68,7 +68,10 @@ async function apiFetch(path, options = {}, session = null, retryOnAuth = true) 
   }
   // Attach Apollo version & client platform headers
   headers.set('X-Apollo-Client-Version', APP_VERSION);
-  headers.set('X-Apollo-Native-Build', String(APP_BUILD_NUMBER));
+  const installedNativeBuild = getInstalledNativeBuild();
+  if (installedNativeBuild !== null) {
+    headers.set('X-Apollo-Native-Build', String(installedNativeBuild));
+  }
   headers.set('X-Apollo-Platform', getClientPlatformHeader());
 
   const response = await fetch(buildApiPath(path), {

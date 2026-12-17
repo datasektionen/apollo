@@ -23,6 +23,7 @@ export const STEM_LOAD_CONCURRENCY = 4;
 const pendingLocalPersists = [];
 let persistFlushTimer = null;
 let persistDraining = false;
+let persistPaused = false;
 
 export function createStaleAudioLoadError() {
   const error = new Error('stale-audio-load');
@@ -103,10 +104,10 @@ function isPlanarPcmMediaEntry(media) {
 }
 
 async function drainLocalPcmPersistQueue() {
-  if (persistDraining) return;
+  if (persistDraining || persistPaused) return;
   persistDraining = true;
   try {
-    while (pendingLocalPersists.length > 0) {
+    while (pendingLocalPersists.length > 0 && !persistPaused) {
       const job = pendingLocalPersists.shift();
       try {
         const result = await persistAudioBufferAsLocalPcm(job);
@@ -121,9 +122,20 @@ async function drainLocalPcmPersistQueue() {
     }
   } finally {
     persistDraining = false;
-    if (pendingLocalPersists.length > 0) {
+    if (pendingLocalPersists.length > 0 && !persistPaused) {
       flushLocalPcmPersistSoon();
     }
+  }
+}
+
+export function setLocalPcmPersistPaused(paused) {
+  persistPaused = Boolean(paused);
+  if (persistPaused && persistFlushTimer != null) {
+    clearTimeout(persistFlushTimer);
+    persistFlushTimer = null;
+  }
+  if (!persistPaused && pendingLocalPersists.length > 0) {
+    flushLocalPcmPersistSoon();
   }
 }
 
@@ -138,9 +150,11 @@ export function resetLocalPcmPersistForTests() {
     persistFlushTimer = null;
   }
   persistDraining = false;
+  persistPaused = false;
 }
 
 export function flushLocalPcmPersistSoon() {
+  if (persistPaused) return;
   if (persistFlushTimer != null) return;
   if (persistDraining) return;
   if (pendingLocalPersists.length === 0) return;

@@ -127,7 +127,11 @@ import {
 } from '../lib/exportEngine';
 import { audioManager } from '../lib/audioManager';
 import { getMediaBlob, listStoredMediaBlobIds, storeMediaBlob } from '../lib/db';
-import { loadStemsIntoMediaCache, createStaleAudioLoadError } from '../lib/loadStemAudio';
+import {
+  loadStemsIntoMediaCache,
+  createStaleAudioLoadError,
+  setLocalPcmPersistPaused,
+} from '../lib/loadStemAudio';
 import { resolvePlayerProjectSnapshot } from '../lib/playerSnapshotCache';
 import { getEffectiveTrackMix } from '../utils/trackTree';
 import {
@@ -1277,12 +1281,37 @@ function PlayerDashboard({
     // level, applied on top of the project mix master.
     audioManager.setMasterVolumeCurve('legacy');
     audioManager.setMasterHeadroomEnabled(true);
+    // Keep Player mode on Chromium's native C++ audio callback thread at 1.0x
+    // and skip unused waveform extraction while in Player mode.
+    audioManager.setStretchPreload?.(false);
+    audioManager.setWaveformTrackingEnabled?.(false);
     return () => {
+      setLocalPcmPersistPaused(false);
+      audioManager.setStretchPreload?.(true);
+      audioManager.setWaveformTrackingEnabled?.(true);
       audioManager.setOutputVolume(100);
       audioManager.setMasterHeadroomEnabled(true);
       audioManager.setMasterVolumeCurve('legacy');
     };
   }, []);
+
+  useEffect(() => {
+    setLocalPcmPersistPaused(Boolean(isPlaying));
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (typeof audioManager.subscribePlaybackStarted !== 'function') return undefined;
+    return audioManager.subscribePlaybackStarted((event) => {
+      if (event?.reason !== 'recreate') return;
+      const current = realtimePlaybackRef.current;
+      if (!current?.project || !current?.item) return;
+      try {
+        applyPlaybackMixSettings(current.project, current.item);
+      } catch (recreateMixError) {
+        console.warn('[PlayerDashboard] Failed to re-apply mix after AudioContext recreate:', recreateMixError);
+      }
+    });
+  }, [applyPlaybackMixSettings]);
 
   useEffect(() => {
     void applyPlaybackOutputConfig();
@@ -1872,6 +1901,10 @@ function PlayerDashboard({
           `Skipping ${skippedStemCount} stem${skippedStemCount === 1 ? '' : 's'} this mix can never play`
         );
       }
+      // Pause background .apcm disk writes while preparing and starting playback,
+      // and release decoded PCM from previous songs before decoding new stems.
+      setLocalPcmPersistPaused(true);
+      audioManager.retainOnly?.(liveMixBlobIds);
       await ensureSnapshotAudioBuffers(playbackSnapshot, liveMixBlobIds, isCancelled);
       setHasRealtimeMetronome(songHasMetronome);
 
@@ -1935,6 +1968,7 @@ function PlayerDashboard({
       setLyricsViewOpen(false);
       setHasRealtimeMetronome(false);
       setIsPlaying(false);
+      setLocalPcmPersistPaused(false);
       setMediaSessionPlaybackState(false);
       setError(error.message || 'Playback failed');
     } finally {
@@ -1997,12 +2031,17 @@ function PlayerDashboard({
 
   useEffect(() => {
     if (!isPlaying) return undefined;
+    let lastUiClockUpdateMs = 0;
     const interval = setInterval(() => {
       if (timelineScrubRef.current.active) return;
+      const now = Date.now();
       const currentMs = Math.max(0, Number(audioManager.getCurrentTime() || 0));
       const currentSec = currentMs / 1000;
       currentTimeSecRef.current = currentSec;
-      setCurrentTimeSec(currentSec);
+      if (now - lastUiClockUpdateMs >= 200) {
+        lastUiClockUpdateMs = now;
+        setCurrentTimeSec(currentSec);
+      }
 
       const duration = durationSecRef.current;
       if (duration > 0) {
@@ -2012,7 +2051,7 @@ function PlayerDashboard({
           playbackRate: playbackSpeedRef.current,
         });
       }
-      if (Date.now() - lastPersistedAtRef.current >= 1000) {
+      if (now - lastPersistedAtRef.current >= 1000) {
         persistLastPlayed(undefined, {
           positionSec: currentSec,
           durationSec: duration,
@@ -2639,6 +2678,9 @@ function PlayerDashboard({
       disabled,
     } = config;
     if (disabled) return;
+    if (kind === 'speed' || kind === 'transpose') {
+      void audioManager.ensureStretchNode?.();
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     const numMin = Number(min);
     const numMax = Number(max);
@@ -2714,6 +2756,9 @@ function PlayerDashboard({
     const pendingRevert = pendingDoubleClickRevertRef.current;
     pendingDoubleClickRevertRef.current = null;
     if (disabled) return;
+    if (kind === 'speed' || kind === 'transpose') {
+      void audioManager.ensureStretchNode?.();
+    }
     let effectiveValue = value;
     if (pendingRevert && pendingRevert.kind === kind && Number.isFinite(Number(pendingRevert.initialValue))) {
       effectiveValue = pendingRevert.initialValue;
