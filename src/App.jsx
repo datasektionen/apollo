@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import useStore from './store/useStore';
 import { useIsMobile } from './hooks/useIsMobile';
+import { useIsStandalone } from './hooks/useIsStandalone';
 import Editor from './components/Editor';
 import HostedLogin from './components/HostedLogin';
 import HostedDashboard from './components/HostedDashboard';
@@ -12,7 +13,6 @@ import LoadProgressDialog from './components/LoadProgressDialog';
 import DistributionLanding from './components/DistributionLanding';
 import UpdateNotificationModal from './components/UpdateNotificationModal';
 import './styles/player-theme.css';
-import { isStandaloneApp } from './utils/platform';
 import { audioManager } from './lib/audioManager';
 import { importFromZIP } from './lib/projectPortability';
 import { deleteProject as deleteCachedProject, getMediaBlob, saveRemoteProjectMeta, storeMediaBlob } from './lib/db';
@@ -271,6 +271,7 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const isMobile = useIsMobile();
+  const isStandalone = useIsStandalone();
   const openAttemptRef = useRef(0);
   const openReturnViewRef = useRef('player');
   const serverDataRequestRef = useRef(0);
@@ -878,9 +879,12 @@ function App() {
       <Routes>
         <Route
           path="/"
-          element={isStandaloneApp() ? <Navigate to="/player" replace /> : <DistributionLanding />}
+          element={isStandalone ? <Navigate to="/player" replace /> : <DistributionLanding />}
         />
-        <Route path="/download" element={<DistributionLanding />} />
+        <Route
+          path="/download"
+          element={isStandalone ? <Navigate to="/player" replace /> : <DistributionLanding />}
+        />
         <Route path="/player" element={playerElement} />
         <Route path="/player/shows/:showId" element={playerElement} />
         <Route path="/player/playlists/:playlistId" element={playerElement} />

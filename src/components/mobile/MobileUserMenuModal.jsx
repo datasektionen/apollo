@@ -10,7 +10,7 @@ import {
   LogOut,
   ChevronRight,
 } from 'lucide-react';
-import { isStandaloneApp } from '../../utils/platform';
+import { useIsStandalone } from '../../hooks/useIsStandalone';
 import { OfflineStorageSettingsPanel, PlaybackDevicesSettingsPanel } from '../SettingsPanels';
 
 export function MobileUserMenuModal({
@@ -44,9 +44,10 @@ export function MobileUserMenuModal({
     }
   };
 
+  const isStandalone = useIsStandalone();
+
   if (!isOpen) return null;
 
-  const isStandalone = isStandaloneApp();
   const userEmail = session?.user?.email || '';
   const isAdmin = Boolean(session?.user?.isAdmin);
 

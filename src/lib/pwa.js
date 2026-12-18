@@ -2,24 +2,13 @@
  * Progressive Web App (PWA) lifecycle and installation management
  */
 
+import { isStandaloneApp } from '../utils/platform';
+
 let deferredInstallPrompt = null;
 const installListeners = new Set();
 
 export function isStandalone() {
-  if (typeof window === 'undefined') return false;
-  try {
-    const hasMatchMedia = typeof window.matchMedia === 'function';
-    return Boolean(
-      (hasMatchMedia && (
-        window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: window-controls-overlay)').matches
-      )) ||
-      window.navigator?.standalone === true ||
-      (typeof document !== 'undefined' && document.referrer?.includes('android-app://'))
-    );
-  } catch {
-    return false;
-  }
+  return isStandaloneApp();
 }
 
 export function isPwaInstallable() {

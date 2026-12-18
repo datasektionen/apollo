@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, AlertTriangle, Sparkles, X } from 'lucide-react';
 import '../styles/player-theme.css';
 import { applyUpdate, isNativePlatform, subscribeVersionStatus } from '../lib/versionManager';
-import { isStandaloneApp } from '../utils/platform';
+import { useIsStandalone } from '../hooks/useIsStandalone';
 import { AndroidIcon } from './icons/PlatformIcons';
 
 export default function UpdateNotificationModal() {
   const [versionState, setVersionState] = useState(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [dismissedSoftUpdate, setDismissedSoftUpdate] = useState(false);
+  const isStandalone = useIsStandalone();
 
   useEffect(() => {
     return subscribeVersionStatus((state) => {
@@ -21,7 +22,6 @@ export default function UpdateNotificationModal() {
   }
 
   const isNative = isNativePlatform();
-  const isStandalone = isStandaloneApp();
   const {
     isForceUpdate,
     isNativeUpdateRequired,

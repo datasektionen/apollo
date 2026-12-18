@@ -111,6 +111,12 @@ export function isNativePlatform() {
   return Boolean(window.Capacitor?.isNativePlatform?.());
 }
 
+export const STANDALONE_DISPLAY_MODE_QUERIES = [
+  '(display-mode: standalone)',
+  '(display-mode: window-controls-overlay)',
+  '(display-mode: minimal-ui)',
+];
+
 export function isStandaloneApp() {
   if (typeof window === 'undefined') return false;
   // Capacitor Android app
@@ -120,10 +126,8 @@ export function isStandaloneApp() {
   // Standalone PWA
   try {
     return Boolean(
-      (typeof window.matchMedia === 'function' && (
-        window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: window-controls-overlay)').matches
-      )) ||
+      (typeof window.matchMedia === 'function' &&
+        STANDALONE_DISPLAY_MODE_QUERIES.some((query) => Boolean(window.matchMedia(query)?.matches))) ||
       window.navigator?.standalone === true ||
       (typeof document !== 'undefined' && document.referrer?.includes('android-app://'))
     );
