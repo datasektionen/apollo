@@ -22,6 +22,7 @@ import { normalizeProjectName, suggestNextUniqueMusicalNumber } from './utils/na
 import { createId } from './utils/id';
 import { installNativeDragGuard } from './utils/nativeDrag';
 import { isPageUnloading } from './utils/pageLifecycle';
+import { writeLastDawShowId } from './utils/dawLastShow';
 import {
   beginOidcLogin,
   bootstrapServerProject,
@@ -463,6 +464,10 @@ function App() {
           latestSeq: Number(payload.latestSeq || 0),
         })
       );
+      const resolvedShowId = projectMeta?.showId || payload?.project?.showId || payload?.snapshot?.showId || null;
+      if (resolvedShowId) {
+        writeLastDawShowId(serverSession, resolvedShowId);
+      }
       setRemoteEditorSession({
         openId: attempt,
         session: serverSession,
@@ -470,7 +475,7 @@ function App() {
         latestSeq: Number(payload.latestSeq || 0),
         projectName: projectMeta?.name || payload?.project?.name || payload?.snapshot?.projectName || '',
         musicalNumber: projectMeta?.musicalNumber || payload?.snapshot?.musicalNumber || '0.0',
-        showId: projectMeta?.showId || payload?.project?.showId || payload?.snapshot?.showId || null,
+        showId: resolvedShowId,
         showName: projectMeta?.showName || payload?.project?.showName || payload?.snapshot?.showName || '',
         projectAccess: payload?.access || null,
       });
@@ -610,6 +615,9 @@ function App() {
       const created = await createServerProject(name, serverSession, { musicalNumber, showId });
       await refreshServerData();
       if (created?.project?.id) {
+        if (showId) {
+          writeLastDawShowId(serverSession, showId);
+        }
         navigate(`/daw/projects/${created.project.id}`);
       }
       return true;
@@ -692,6 +700,9 @@ function App() {
       });
 
       await refreshServerData();
+      if (showId) {
+        writeLastDawShowId(serverSession, showId);
+      }
       navigate(`/daw/projects/${importedProjectId}`);
     } catch (error) {
       setServerError(error.message || 'Failed to import ZIP project to server');

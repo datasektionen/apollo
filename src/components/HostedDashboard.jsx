@@ -45,6 +45,12 @@ import {
   getNoAccessMessage,
   SHOW_SETTINGS_MODES,
 } from '../utils/showSettings';
+import {
+  getDawLastShowUserScope,
+  readLastDawShowId,
+  resolveSelectedDawShow,
+  writeLastDawShowId,
+} from '../utils/dawLastShow';
 
 function formatCollectionMinutes(projects = []) {
   const totalMs = (projects || []).reduce((sum, project) => sum + Math.max(0, Number(project?.durationMs || 0)), 0);
@@ -78,9 +84,14 @@ function HostedDashboard({
   const isStandalone = useIsStandalone();
   const [routerSearchParams, setRouterSearchParams] = inRouter ? useSearchParams() : [null, null];
   const urlShowId = routerSearchParams ? routerSearchParams.get('show') : null;
+  const userScope = getDawLastShowUserScope(session);
   const [newProjectName, setNewProjectName] = useState('');
   const [newMusicalNumber, setNewMusicalNumber] = useState('0.0');
-  const [selectedShowId, setSelectedShowId] = useState('');
+  const [selectedShowState, setSelectedShowState] = useState(() => ({
+    scope: userScope,
+    showId: '',
+  }));
+  const selectedShowId = selectedShowState.scope === userScope ? selectedShowState.showId : '';
   const [showNewProjectDialog, setShowNewProjectDialog] = useState(false);
   const [showDropdownOpen, setShowDropdownOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -123,13 +134,14 @@ function HostedDashboard({
     show.canSeeShow || show.canCreateProjects || show.canManageShow || projectShowIds.has(show.id)
   ));
   const selectableShowIds = selectableShows.map((show) => show.id).join('|');
-  const selectedShow = (
-    (urlShowId && selectableShows.find((show) => String(show.id) === String(urlShowId)))
-    || (selectedShowId && selectableShows.find((show) => String(show.id) === String(selectedShowId)))
-    || (defaultDawShowId && selectableShows.find((show) => String(show.id) === String(defaultDawShowId)))
-    || selectableShows[0]
-    || null
-  );
+  const lastOpenedShowId = readLastDawShowId(session);
+  const selectedShow = resolveSelectedDawShow({
+    selectableShows,
+    urlShowId,
+    selectedShowId,
+    lastShowId: lastOpenedShowId,
+    defaultDawShowId,
+  });
   const canCreateProjectsInSelectedShow = Boolean(selectedShow?.canCreateProjects);
   const canRenameSelectedShow = Boolean(selectedShow?.canManageShow && onRenameShow);
   const visibleProjects = (projects || []).filter((project) => (
@@ -154,11 +166,15 @@ function HostedDashboard({
   };
 
   const handleSelectShow = (showId) => {
-    setSelectedShowId(showId);
+    const normalizedShowId = String(showId || '');
+    setSelectedShowState({ scope: userScope, showId: normalizedShowId });
+    if (normalizedShowId) {
+      writeLastDawShowId(session, normalizedShowId);
+    }
     if (inRouter && setRouterSearchParams) {
       const next = new URLSearchParams(routerSearchParams);
-      if (showId) {
-        next.set('show', showId);
+      if (normalizedShowId) {
+        next.set('show', normalizedShowId);
       } else {
         next.delete('show');
       }
@@ -168,23 +184,44 @@ function HostedDashboard({
 
   useEffect(() => {
     if (!selectableShows.length) {
-      setSelectedShowId('');
+      setSelectedShowState((current) => (
+        current.scope === userScope && current.showId === ''
+          ? current
+          : { scope: userScope, showId: '' }
+      ));
       return;
     }
-    if (urlShowId && selectableShows.some((show) => String(show.id) === String(urlShowId))) {
-      setSelectedShowId(urlShowId);
+
+    const matchedUrlShow = urlShowId
+      ? selectableShows.find((show) => String(show.id) === String(urlShowId))
+      : null;
+    if (matchedUrlShow) {
+      writeLastDawShowId(session, matchedUrlShow.id);
+      setSelectedShowState((current) => (
+        current.scope === userScope && String(current.showId) === String(matchedUrlShow.id)
+          ? current
+          : { scope: userScope, showId: matchedUrlShow.id }
+      ));
       return;
     }
-    setSelectedShowId((current) => (
-      selectableShows.some((show) => show.id === current)
-        ? current
-        : (
-          selectableShows.some((show) => String(show.id) === String(defaultDawShowId))
-            ? defaultDawShowId
-            : selectableShows[0].id
-        )
-    ));
-  }, [defaultDawShowId, selectableShowIds, urlShowId]);
+
+    const storedShowId = readLastDawShowId(session);
+    setSelectedShowState((current) => {
+      const currentForUser = current.scope === userScope ? current.showId : '';
+      const resolved = resolveSelectedDawShow({
+        selectableShows,
+        urlShowId: null,
+        selectedShowId: currentForUser,
+        lastShowId: storedShowId,
+        defaultDawShowId,
+      });
+      const nextId = resolved?.id || '';
+      if (current.scope === userScope && String(current.showId) === String(nextId)) {
+        return current;
+      }
+      return { scope: userScope, showId: nextId };
+    });
+  }, [defaultDawShowId, selectableShowIds, urlShowId, userScope]);
 
   const formatRelativeTime = (timestamp) => {
     const numeric = Number(timestamp);
