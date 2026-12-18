@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { resolvePlatformPwaIconPath } from './shared/pwaIcons.js';
 
 function attachForwardedHeaders(proxy, forwardedProto) {
   const setHeaders = (proxyReq, req) => {
@@ -24,28 +25,22 @@ function defaultBackendOrigin(port) {
   return `http://${host}:${port}`;
 }
 
-const APPLE_UNMASKED_UA_RE = /(com\.apple\.WebKit|CFNetwork|macOS|Macintosh|iPhone|iPad|iPod)/i;
-
-function appleMaskableIconPlugin() {
+function platformPwaIconPlugin() {
   const rewriteMiddleware = (req, res, next) => {
     const pathname = req.url?.split('?')[0];
-    if (pathname === '/apple-touch-icon-precomposed.png') {
-      req.url = '/apple-touch-icon.png';
-      return next();
-    }
-    if (pathname === '/icon-maskable-512.png' || pathname === '/icon-maskable-192.png') {
-      res.setHeader('Vary', 'User-Agent');
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      const ua = req.headers['user-agent'] || '';
-      if (APPLE_UNMASKED_UA_RE.test(ua)) {
-        req.url = pathname === '/icon-maskable-512.png' ? '/icon-512.png' : '/icon-192.png';
+    const resolved = resolvePlatformPwaIconPath(pathname, req.headers['user-agent'] || '');
+    if (resolved) {
+      if (resolved.varyByUserAgent) {
+        res.setHeader('Vary', 'User-Agent');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       }
+      req.url = resolved.target;
     }
     return next();
   };
 
   return {
-    name: 'apollo-apple-maskable-icon',
+    name: 'apollo-platform-pwa-icons',
     configureServer(server) {
       server.middlewares.use(rewriteMiddleware);
     },
@@ -82,7 +77,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react(), appleMaskableIconPlugin()],
+    plugins: [react(), platformPwaIconPlugin()],
     server: {
       host: serverHost,
       port: serverPort,

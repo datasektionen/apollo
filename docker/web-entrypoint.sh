@@ -33,6 +33,20 @@ map $http_user_agent $apollo_maskable_192 {
   default /icon-maskable-192.png;
   ~*(com\.apple\.WebKit|CFNetwork|macOS|Macintosh|iPhone|iPad|iPod) /icon-192.png;
 }
+
+# Windows 10/11 desktop PWAs (Chrome/Edge) convert purpose:"any" PNGs straight
+# into .ico files without rounding corners or applying a mask. Serve a clean
+# transparent gold lyre to Windows desktop clients while preserving the
+# obsidian plate for macOS, iOS, Android, and Linux.
+map $http_user_agent $apollo_any_512 {
+  default /icon-512.png;
+  ~*(Windows[\s_]NT|Win64|WOW64) /icon-windows-512.png;
+}
+
+map $http_user_agent $apollo_any_192 {
+  default /icon-192.png;
+  ~*(Windows[\s_]NT|Win64|WOW64) /icon-windows-192.png;
+}
 EOF
 }
 
@@ -89,6 +103,18 @@ ${APK_CONFIG}
     default_type application/manifest+json;
     add_header Content-Type application/manifest+json;
     add_header Cache-Control "no-cache, no-store, must-revalidate";
+  }
+
+  location = /icon-512.png {
+    add_header Vary "User-Agent" always;
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    try_files \$apollo_any_512 =404;
+  }
+
+  location = /icon-192.png {
+    add_header Vary "User-Agent" always;
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    try_files \$apollo_any_192 =404;
   }
 
   location = /icon-maskable-512.png {
