@@ -193,13 +193,13 @@ if (typeof window !== 'undefined') {
     notifyListeners();
   });
 
-  // 2. Service worker detected new assets in background
+  // 2. Service worker detected new assets in background:
+  // Re-check /api/version instead of blindly forcing isUpdateAvailable = true.
+  // Fresh online launches already boot the latest web bundle via network-first
+  // navigation, so a background SW update must not flash a false banner that
+  // disappears when checkForUpdates() runs 2.5s later.
   window.addEventListener('apollo:pwa-update-available', () => {
-    state = {
-      ...state,
-      isUpdateAvailable: true,
-    };
-    notifyListeners();
+    checkForUpdates().catch(() => {});
   });
 
   // 3. Tab visibility check

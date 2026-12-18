@@ -6,6 +6,7 @@ import {
   getVersionState,
   subscribeVersionStatus,
 } from '../versionManager';
+import { APP_VERSION } from '../../config/version';
 import * as serverApi from '../serverApi';
 
 describe('Version Manager', () => {
@@ -72,14 +73,47 @@ describe('Version Manager', () => {
     unsub();
   });
 
-  it('handles service worker update available event', () => {
-    let captured = null;
+  it('re-checks server version on service worker update instead of flashing false positives when already on latest version', async () => {
+    // 1. Fresh online launch already booted latest APP_VERSION -> SW update must NOT flash banner
+    const fetchSpy = vi.spyOn(serverApi, 'fetchServerVersion').mockResolvedValue({
+      version: APP_VERSION,
+      minSupportedVersion: '0.4.0',
+      minSupportedNativeBuild: 1,
+      apkUrl: '/apollo.apk',
+    });
+
+    // Reset state to clean baseline first
+    await checkForUpdates();
+    fetchSpy.mockClear();
+
+    let captured = getVersionState();
     const unsub = subscribeVersionStatus((state) => {
       captured = state;
     });
 
     window.dispatchEvent(new CustomEvent('apollo:pwa-update-available'));
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(captured.isChecking).toBe(false);
+    });
+    expect(captured.isUpdateAvailable).toBe(false);
+
+    // 2. Already-open session behind a bumped server version -> SW update prompts immediately with new version
+    fetchSpy.mockResolvedValueOnce({
+      version: '0.9.0',
+      minSupportedVersion: '0.4.0',
+      minSupportedNativeBuild: 1,
+      apkUrl: '/apollo.apk',
+    });
+
+    window.dispatchEvent(new CustomEvent('apollo:pwa-update-available'));
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(captured.isChecking).toBe(false);
+    });
     expect(captured.isUpdateAvailable).toBe(true);
+    expect(captured.isForceUpdate).toBe(false);
+    expect(captured.serverVersion).toBe('0.9.0');
 
     unsub();
   });
